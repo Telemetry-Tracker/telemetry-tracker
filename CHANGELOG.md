@@ -11,6 +11,10 @@ Contributors: add user-facing changes under **[Unreleased]** in your PR to `deve
 
 ## [Unreleased]
 
+---
+
+## [1.22.41] - 2026-12-05
+
 ### Changed
 
 - **Next.js Server Components render error page** (/error-tracking/nextjs/server-components-render-error): new section for people who see Minified React error #441 in an app they use (what it means, what they can check, what to send the developer), with an Open Higgsfield "Generation failed" subsection checked against its source; the "different digest" FAQ is now shown on the page as well as in FAQPage JSON-LD, plus an app-user FAQ (7 questions); meta description adds the app-user angle. ([#982](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/982))
