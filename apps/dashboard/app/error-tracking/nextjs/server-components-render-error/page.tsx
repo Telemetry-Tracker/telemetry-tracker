@@ -18,7 +18,7 @@ const TITLE = "Minified React Error #441: Find the Real Next.js Error";
 const H1 =
   'Next.js "An error occurred in the Server Components render": find the real error behind the digest';
 const DESCRIPTION =
-  'Seeing Minified React error #441 or "An error occurred in the Server Components render"? Use the digest to find the real server error and capture it.';
+  'Seeing Minified React error #441 or "An error occurred in the Server Components render"? Use the digest to find the real server error, or see what to do when an app you use shows it.';
 
 const FAQ = [
   {
@@ -40,6 +40,11 @@ const FAQ = [
     question: "Why does the same error have a different digest?",
     answer:
       "The digest is a hash of the error message and stack. The same code throwing the same message gives the same digest, even after a rebuild. A message with a user id or other dynamic value, or a deploy that changed the throwing file, gives a new digest. Search the logs of the deploy the user was on.",
+  },
+  {
+    question: "I only use the app. Can I fix #441 myself?",
+    answer:
+      "Usually not. The real error is in the app's server logs. Retry once, check anything you entered that the server uses (an API key and its format, your account on the service it calls), and send the developer the time, what you did, and the digest if the app shows one.",
   },
   {
     question: "Does this work with the Pages Router?",
@@ -244,7 +249,7 @@ export default function ServerComponentsRenderErrorPage() {
       <MarketingGuideLayout
         kicker="Error tracking"
         title={H1}
-        updated="2026-11"
+        updated="2026-12"
         lede={
           <p>
             In production, Next.js shows &quot;Minified React error #441&quot; (&quot;An error
@@ -303,6 +308,62 @@ export default function ServerComponentsRenderErrorPage() {
           Route Handlers (<code>route.ts</code>) do not use this redaction. The client gets a 500
           and no digest.
         </aside>
+
+        <h2 id="app-users">Seeing #441 in an app you use, not one you build</h2>
+        <p>
+          If a web app shows &quot;Minified React error #441&quot; inside its own message, for
+          example &quot;Generation failed — Minified React error #441 … Try again&quot;, the
+          app&apos;s server failed while handling your request and Next.js replaced the real
+          message before it reached your browser. Neither you nor the app&apos;s screen can see the
+          cause. Only the app&apos;s server logs have it.
+        </p>
+        <ul>
+          <li>Retry once. A timeout or rate limit on a service the app calls can clear.</li>
+          <li>
+            Check what you entered that the server uses: an API key and its format, or your account
+            and balance on the service the app calls. Any hint next to the error is a guess, because
+            the app cannot read the hidden message either.
+          </li>
+          <li>
+            Report it to the developer with the time, what you did, and the digest if the app shows
+            one. The digest points them to the exact log line.
+          </li>
+        </ul>
+        <h3>Open Higgsfield: &quot;Generation failed — Minified React error #441&quot;</h3>
+        <p>
+          <a
+            href="https://github.com/wide-trace/open-higgsfield"
+            className="text-brand hover:underline"
+            rel="nofollow noopener"
+          >
+            Open Higgsfield
+          </a>{" "}
+          is an open-source image and video studio built on Next.js 16. Each generation runs in a
+          Server Action that calls the generation API with the platform key you saved. In its
+          source, a refused API response (for example a rejected key) and a missing server setting
+          are both thrown inside that action, so a production build shows them all as #441.
+          &quot;Check the key in the sidebar&quot; is the app&apos;s fixed hint on every failure,
+          not a diagnosis.
+        </p>
+        <ul>
+          <li>
+            Press <strong>Add key</strong> and paste the platform key again as{" "}
+            <code>id:secret</code>, the format the app requires.
+          </li>
+          <li>
+            Self-hosting: set <code>HF_API_BASE_URL</code> on the server. Without it every generation
+            throws <code>Missing HF_API_BASE_URL</code>. Your deployment&apos;s server log has the
+            real error, and the app logs each API response as{" "}
+            <code>[platform] response</code> with its status and body.
+          </li>
+          <li>
+            Hosted version: only the maintainers can read its logs. As of 5 December 2026 the
+            project&apos;s issues about this error (#15, #30) are open without a maintainer answer.
+          </li>
+        </ul>
+        <p className="text-sm text-muted-foreground">
+          Checked against the Open Higgsfield source and README on 5 December 2026.
+        </p>
 
         <h2>Step 1: Get the digest and find it in your server logs</h2>
         <p>
@@ -826,6 +887,20 @@ export default function ServerComponentsRenderErrorPage() {
             react.dev/errors/441
           </a>{" "}
           decodes it.
+        </p>
+        <h3>Why does the same error have a different digest?</h3>
+        <p>
+          The digest is a hash of the error message and stack. The same code throwing the same
+          message gives the same digest, even after a rebuild. A message with a user id or other
+          dynamic value, or a deploy that changed the throwing file, gives a new digest. Search the
+          logs of the deploy the user was on.
+        </p>
+        <h3>I only use the app. Can I fix #441 myself?</h3>
+        <p>
+          Usually not. The real error is in the app&apos;s server logs. Retry once, check anything
+          you entered that the server uses (an API key and its format, your account on the service
+          it calls), and send the developer the time, what you did, and the digest if the app shows
+          one.
         </p>
         <h3>Does this work with the Pages Router?</h3>
         <p>
