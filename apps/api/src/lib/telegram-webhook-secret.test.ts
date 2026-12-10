@@ -43,6 +43,6 @@ describe("Telegram destination secrets", () => {
   });
   it("redacts raw and URL-encoded credentials", () => {
     expect(redactTelegramSecret(url)).toBe("https://api.telegram.org/bot[redacted]/sendMessage");
-    expect(redactTelegramSecret(url.replace(token, token.replace(":", "%3A")))).not.toContain("Fake_Token");
+    expect(redactTelegramSecret(url.replace(token, token.replaceAll(":", "%3A")))).not.toContain("Fake_Token");
   });
 });
