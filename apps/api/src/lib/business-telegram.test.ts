@@ -12,11 +12,7 @@ const tackoKeyId = randomUUID();
 const config = {
   projectId, webhookId, tackoKeyId, digest: true,
   internalDomains: ["tacko.test"], internalEmails: ["owner@example.test"],
-  events: [
-    { app: "AI Chat Handoff", kinds: ["extension_installed"] },
-    { app: "Telemetry Tracker", kinds: ["app_connected", "registration"] },
-    { app: "SeriesKeeper", kinds: ["checkout_started"] },
-  ],
+
 };
 const settings = businessSettings({ BUSINESS_TELEGRAM: JSON.stringify(config) })!;
 const event = { app: "Tacko", environment: "production", platform: "chrome-extension", name: "extension_installed",
@@ -86,7 +82,7 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("business outbo
       const payment = { app: "SeriesKeeper", kind: "payment_succeeded" as const, key: "payment-fixture", money: { minor: 1900, currency: "USD" as const } };
       expect(await prisma.$transaction(tx => enqueueBusinessSignal(tx, settings, payment))).toBe(true);
       expect(await prisma.$transaction(tx => enqueueBusinessSignal(tx, settings, payment))).toBe(false);
-      expect(await prisma.alertWebhookDelivery.count({ where: { webhook_id: webhookId } })).toBe(1);
+      expect(await prisma.alertWebhookDelivery.count({ where: { webhook_id: webhookId } })).toBe(0);
       expect(await enqueueAlertWebhookDeliveries(prisma, { projectId, dedupeKey: "dev:test", alertEventId: randomUUID() })).toBe(0);
       const now = new Date("2099-12-10T20:01:00Z");
       const sample = new Date("2099-12-10T19:59:00Z");
@@ -110,9 +106,9 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("business outbo
       const worker = { prisma, now: () => now, sendImpl: send };
       const a = await processNextAlertWebhookDelivery(worker);
       const b = await processNextAlertWebhookDelivery(worker);
-      expect([a.status, b.status]).toEqual(["failed", "failed"]);
-      expect([a, b].map(r => r.status === "failed" && r.terminal)).toEqual(["DEAD", "DEAD"]);
-      expect(send).toHaveBeenCalledTimes(2);
+      expect([a.status, b.status]).toEqual(["failed", "idle"]);
+      expect([a, b].map(r => r.status === "failed" && r.terminal)).toEqual(["DEAD", false]);
+      expect(send).toHaveBeenCalledTimes(1);
       expect(JSON.stringify(send.mock.calls.map(x => x[0].body))).not.toMatch(/private@example.test|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/);
       expect((await processNextAlertWebhookDelivery(worker)).status).toBe("idle");
     } finally {

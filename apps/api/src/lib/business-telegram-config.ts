@@ -21,7 +21,6 @@ const Settings = z.object({
   webhookId: z.string().uuid(),
   tackoKeyId: z.string().uuid().optional(),
   tackoApp: z.string().min(1).max(100).default("Tacko"),
-  events: z.array(z.object({ app: z.string().refine((value) => appNames.includes(value)), kinds: z.array(z.enum(kinds)).max(kinds.length) })).max(40),
   digest: z.boolean().default(false),
   internalDomains: z.array(z.string().regex(/^[a-z0-9.-]+$/i)).max(50).default([]),
   internalEmails: z.array(z.string().email()).max(50).default([]),

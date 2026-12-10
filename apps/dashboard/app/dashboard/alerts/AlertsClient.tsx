@@ -147,6 +147,7 @@ export function AlertsClient({
   piiSettingsLoadError = null,
   canEdit,
   emailChannelEnabled = true,
+  eventOptions = { apps: [], events: [] },
 }: {
   initialSettings: ProjectAlertSettings;
   initialEvents: AlertEventRow[];
@@ -159,6 +160,7 @@ export function AlertsClient({
   canEdit: boolean;
   /** Master email channel. Off means listed alert recipients never get mail. */
   emailChannelEnabled?: boolean;
+  eventOptions?: import("@/lib/alert-rules").AlertEventOptions;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -589,6 +591,7 @@ export function AlertsClient({
                 draft={ruleDraft}
                 onChange={setRuleDraft}
                 destinations={destinationOptions}
+                eventOptions={eventOptions}
                 pending={rulePending}
                 onSubmit={submitAlertRule}
                 onCancel={editingRuleId ? resetRuleEditor : undefined}

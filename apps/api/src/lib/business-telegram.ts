@@ -72,10 +72,6 @@ export function eventBusinessSignal(settings: Settings, projectId: string, keyId
     ...(kind === "payment_succeeded" ? { money: businessMoney(event.notification_amount_minor, event.notification_currency) } : {}) } : null;
 }
 
-function allowed(settings: Settings, s: Signal) {
-  return settings.events.some(x => x.app === s.app && x.kinds.includes(s.kind));
-}
-
 async function enqueue(tx: Prisma.TransactionClient, settings: Settings, key: string, title: string, body: string, send = true, money?: Money) {
   const dest = !send ? null : await tx.projectWebhook.findFirst({
     where: { id: settings.webhookId, project_id: settings.projectId, provider: "TELEGRAM", enabled: true, deleted_at: null,
@@ -99,13 +95,12 @@ async function enqueue(tx: Prisma.TransactionClient, settings: Settings, key: st
 }
 
 export async function enqueueBusinessSignal(tx: Prisma.TransactionClient, settings: Settings, s: Signal) {
-  const send = allowed(settings, s);
-  if (!send && !settings.digest) return false;
+  if (!settings.digest) return false;
   const secret = process.env.BUSINESS_TELEGRAM_DEDUPE_SECRET;
   if (!secret || !/^[a-f0-9]{64}$/i.test(secret)) return false;
   const hash = createHmac("sha256", Buffer.from(secret, "hex"))
     .update(JSON.stringify([s.app, s.kind, s.key])).digest("hex");
-  return enqueue(tx, settings, `business:signal:${hash}`, titles[s.kind], s.app, send, s.kind === "payment_succeeded" ? s.money : undefined);
+  return enqueue(tx, settings, `business:signal:${hash}`, titles[s.kind], s.app, false, s.kind === "payment_succeeded" ? s.money : undefined);
 }
 
 export async function isExternalBusinessProject(prisma: Prisma.TransactionClient, settings: Settings, projectId: string) {
@@ -126,7 +121,7 @@ export async function notifyNativeBusiness(prisma: PrismaClient, kind: Kind, key
   const settings = businessSettings();
   if (!settings || options.enabled === false || (options.email && internalBusinessEmail(settings, options.email))) return;
   const signal = { app: native, kind, key, money: options.money };
-  if (allowed(settings, signal) || settings.digest) await prisma.$transaction(async tx => {
+  if (settings.digest) await prisma.$transaction(async tx => {
     if (options.orgId && !await isExternalBusinessOrg(tx, settings, options.orgId)) return;
     await enqueueBusinessSignal(tx, settings, signal);
   });

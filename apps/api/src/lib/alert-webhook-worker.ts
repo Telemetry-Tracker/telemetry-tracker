@@ -19,7 +19,6 @@ import {
 import {
   claimNextAlertWebhookDelivery,
   abandonExpiredTestWebhookDeliveries,
-  abandonExpiredBusinessDeliveries,
   completeAlertWebhookDelivery,
   failAlertWebhookDeliveryAttempt,
   finalizeAlertWebhookDeliverySuccess,
@@ -51,8 +50,6 @@ export async function processNextAlertWebhookDelivery(
 
   // Best-effort: clear stuck test rows before claiming real work (no re-POST).
   await abandonExpiredTestWebhookDeliveries(deps.prisma, { now });
-
-  if ((deps.env ?? process.env).BUSINESS_TELEGRAM) await abandonExpiredBusinessDeliveries(deps.prisma, now);
 
   const job = await claimNextAlertWebhookDelivery(deps.prisma, {
     workerId,
@@ -190,6 +187,7 @@ async function deliverClaimedAlertWebhook(
       error: deliveryBody.error,
     };
   }
+  const noAmbiguousRetry = business || (webhook.provider === "TELEGRAM" && job.dedupeKey.startsWith("immediate:event:"));
   const bodyJson = deliveryBody.body;
   const signature =
     webhook.signing_secret && providerUsesSigningSecret(webhook.provider)
@@ -270,7 +268,7 @@ async function deliverClaimedAlertWebhook(
   const terminal = await failAlertWebhookDeliveryAttempt(deps.prisma, {
     deliveryId: job.id,
     workerId,
-    attempt: business && result.httpStatus !== 429 ? WEBHOOK_MAX_ATTEMPTS : job.attempt,
+    attempt: noAmbiguousRetry && result.httpStatus !== 429 ? WEBHOOK_MAX_ATTEMPTS : job.attempt,
     httpStatus: result.httpStatus,
     error: business ? "Telegram delivery failed or unconfirmed" : result.error,
     now: nowFn(),

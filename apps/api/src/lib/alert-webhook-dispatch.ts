@@ -824,7 +824,7 @@ export async function enqueueAlertWebhookDeliveries(
     return 0;
   }
   const business = businessSettings();
-  const excluded = !input.businessOnly && business?.projectId === input.projectId ? business.webhookId : undefined;
+  const excluded = !input.businessOnly && input.webhookIds === undefined && business?.projectId === input.projectId ? business.webhookId : undefined;
   const webhooks = await prisma.projectWebhook.findMany({
     where: {
       project_id: input.projectId,
