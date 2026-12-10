@@ -1,7 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { appNames, businessSettings, native, products, type Kind, type Settings } from "./business-telegram-config.js";
 export { businessSettings } from "./business-telegram-config.js";
+import { collectProductRollups } from "./business-product-rollups.js";
 import { enqueueAlertWebhookDeliveries } from "./alert-webhook-dispatch.js";
 
 const titles: Record<Kind, string> = {
@@ -100,7 +101,10 @@ async function enqueue(tx: Prisma.TransactionClient, settings: Settings, key: st
 export async function enqueueBusinessSignal(tx: Prisma.TransactionClient, settings: Settings, s: Signal) {
   const send = allowed(settings, s);
   if (!send && !settings.digest) return false;
-  const hash = createHash("sha256").update(JSON.stringify([s.app, s.kind, s.key])).digest("hex");
+  const secret = process.env.BUSINESS_TELEGRAM_DEDUPE_SECRET;
+  if (!secret || !/^[a-f0-9]{64}$/i.test(secret)) return false;
+  const hash = createHmac("sha256", Buffer.from(secret, "hex"))
+    .update(JSON.stringify([s.app, s.kind, s.key])).digest("hex");
   return enqueue(tx, settings, `business:signal:${hash}`, titles[s.kind], s.app, send, s.kind === "payment_succeeded" ? s.money : undefined);
 }
 
@@ -206,11 +210,13 @@ export async function enqueueBusinessDigest(prisma: PrismaClient, now = new Date
       new Intl.NumberFormat("sl-SI", { style: "currency", currency: row.currency }).format(Number(row.minor) / 100)
     ).join(" + ")}`] : [];
   });
+  const extraProducts = await collectProductRollups(day);
   const lines = [
     "Od včeraj ob 21.00 do danes ob 21.00 po slovenskem času.",
     ...(nativeSummary ? [`Telemetry Tracker: ${nativeSummary.registrations} registracij · ${nativeSummary.projects} prvih integracij projektov · ${nativeSummary.apps} aplikacij s prvo telemetrijo.`] : []),
     ...(web[0]?.total ? [`Tacko: ${web[0].total} zabeleženih ogledov strani (ne unikatni obiskovalci).`] : []),
     ...details,
+    ...extraProducts,
     ...(gross.length ? ["Zabeležena bruto plačila (delni zajem, pred vračili in provizijami):", ...gross] : []),
     "Prikazani so le zabeleženi, potrjeni signali. Označeni interni/testni promet je izločen; neoznačenega ni mogoče vedno ločiti.",
     "Unikatni obiskovalci, neto prihodki in metrike brez potrjenega vira: ni podatka.",

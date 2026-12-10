@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { businessDigestSlot, businessSettings, enqueueBusinessDigest, enqueueBusinessSignal, eventBusinessSignal, internalBusinessEmail } from "./business-telegram.js";
 import { enqueueAlertWebhookDeliveries } from "./alert-webhook-dispatch.js";
 import { processNextAlertWebhookDelivery } from "./alert-webhook-worker.js";
+import { formatProductRollup } from "./business-product-rollups.js";
 import { prisma } from "./db.js";
 
 const projectId = randomUUID();
@@ -46,6 +47,12 @@ describe("internal business Telegram", () => {
     expect(eventBusinessSignal(settings, projectId, undefined, { ...sale, name: "checkout_started" })).toBeNull();
     expect(eventBusinessSignal(settings, projectId, tackoKeyId, { ...sale, name: "checkout_started", notification_key: undefined })).toBeNull();
   });
+  it("formats only aggregate counts, distinguishes true zero from missing data", () => {
+    expect(formatProductRollup("Unjica", { signups: 0, active: 3, editions: 0 })).toContain("0 novih prijav");
+    expect(formatProductRollup("Unjica", { signups: 0, active: 3, editions: 0, email: "private@example.test" })).toContain("ni preverjenih");
+    expect(formatProductRollup("Besedolov", { players: 2, words: 4, registrations: 0 })).toContain("2 aktivnih");
+    expect(formatProductRollup("Besedolov", undefined)).toContain("ni preverjenih");
+  });
   it("uses 21:00 Ljubljana in winter and summer", () => {
     expect(businessDigestSlot(new Date("2026-12-10T19:59:59Z"))).toBeNull();
     expect(businessDigestSlot(new Date("2026-12-10T20:00:00Z"))).toBe("2026-12-10");
@@ -59,6 +66,7 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("business outbo
   it("dedupes concurrent receipts, excludes the destination from regular alerts and queues one aggregate digest", async () => {
     const org = await prisma.organization.create({ data: { name: "Business Telegram fixture" } });
     vi.stubEnv("BUSINESS_TELEGRAM", JSON.stringify(config));
+    vi.stubEnv("BUSINESS_TELEGRAM_DEDUPE_SECRET", "5".repeat(64));
     try {
       await prisma.project.create({ data: { id: projectId, organization_id: org.id, name: "Tacko fixture", slug: "tacko-fixture" } });
       await prisma.projectWebhook.create({ data: { id: webhookId, project_id: projectId,
