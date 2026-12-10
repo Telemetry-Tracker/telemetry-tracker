@@ -1,3 +1,4 @@
+import { businessSettings } from "./business-telegram-config.js";
 /**
  * Alert webhook delivery worker — claim PENDING/FAILED rows, DNS-pin SSRF check, POST, retry/DEAD.
  */
@@ -18,6 +19,7 @@ import {
 import {
   claimNextAlertWebhookDelivery,
   abandonExpiredTestWebhookDeliveries,
+  abandonExpiredBusinessDeliveries,
   completeAlertWebhookDelivery,
   failAlertWebhookDeliveryAttempt,
   finalizeAlertWebhookDeliverySuccess,
@@ -50,6 +52,8 @@ export async function processNextAlertWebhookDelivery(
   // Best-effort: clear stuck test rows before claiming real work (no re-POST).
   await abandonExpiredTestWebhookDeliveries(deps.prisma, { now });
 
+  if ((deps.env ?? process.env).BUSINESS_TELEGRAM) await abandonExpiredBusinessDeliveries(deps.prisma, now);
+
   const job = await claimNextAlertWebhookDelivery(deps.prisma, {
     workerId,
     now,
@@ -80,7 +84,11 @@ async function deliverClaimedAlertWebhook(
     },
   });
 
-  if (!webhook || !webhook.enabled) {
+  const business = job.dedupeKey.startsWith("business:");
+  const target = business ? businessSettings(deps.env) : null;
+  if (!webhook || !webhook.enabled || (business && (
+    webhook.provider !== "TELEGRAM" || target?.projectId !== job.projectId || target.webhookId !== job.webhookId
+  ))) {
     const terminal = await failAlertWebhookDeliveryAttempt(deps.prisma, {
       deliveryId: job.id,
       workerId,
@@ -262,9 +270,9 @@ async function deliverClaimedAlertWebhook(
   const terminal = await failAlertWebhookDeliveryAttempt(deps.prisma, {
     deliveryId: job.id,
     workerId,
-    attempt: job.attempt,
+    attempt: business && result.httpStatus !== 429 ? WEBHOOK_MAX_ATTEMPTS : job.attempt,
     httpStatus: result.httpStatus,
-    error: result.error,
+    error: business ? "Telegram delivery failed or unconfirmed" : result.error,
     now: nowFn(),
   });
 
@@ -272,6 +280,6 @@ async function deliverClaimedAlertWebhook(
     status: "failed",
     deliveryId: job.id,
     terminal: terminal ?? "DEAD",
-    error: result.error,
+    error: business ? "Telegram delivery failed or unconfirmed" : result.error,
   };
 }

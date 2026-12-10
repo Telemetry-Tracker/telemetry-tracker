@@ -518,6 +518,9 @@ model AlertEvent {
   title       String
   body        String
   href        String?
+  /// Optional charge totals from verified business payment signals. Never in alert channel payloads.
+  business_amount_minor Int?
+  business_currency     String?
   dedupe_key  String        @map("dedupe_key")
   fired_at    DateTime      @default(now()) @map("fired_at")
   webhook_deliveries AlertWebhookDelivery[]

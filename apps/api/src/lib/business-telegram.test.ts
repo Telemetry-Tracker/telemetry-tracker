@@ -1,0 +1,106 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
+import { businessDigestSlot, businessSettings, enqueueBusinessDigest, enqueueBusinessSignal, eventBusinessSignal, internalBusinessEmail } from "./business-telegram.js";
+import { enqueueAlertWebhookDeliveries } from "./alert-webhook-dispatch.js";
+import { processNextAlertWebhookDelivery } from "./alert-webhook-worker.js";
+import { prisma } from "./db.js";
+
+const projectId = randomUUID();
+const webhookId = randomUUID();
+const tackoKeyId = randomUUID();
+const config = {
+  projectId, webhookId, tackoKeyId, digest: true,
+  internalDomains: ["tacko.test"], internalEmails: ["owner@example.test"],
+  events: [
+    { app: "AI Chat Handoff", kinds: ["extension_installed"] },
+    { app: "Telemetry Tracker", kinds: ["app_connected", "registration"] },
+    { app: "SeriesKeeper", kinds: ["checkout_started"] },
+  ],
+};
+const settings = businessSettings({ BUSINESS_TELEGRAM: JSON.stringify(config) })!;
+const event = { app: "Tacko", environment: "production", platform: "chrome-extension", name: "extension_installed",
+  anonymous_id: "a".repeat(32), properties: { reason: "install", name: "private@example.test" } };
+
+describe("internal business Telegram", () => {
+  it("fails closed when no configuration or on arbitrary product labels", () => {
+    expect(businessSettings({})).toBeNull();
+    expect(businessSettings({ BUSINESS_TELEGRAM: "{" })).toBeNull();
+    expect(eventBusinessSignal(settings, projectId, tackoKeyId, { ...event, name: "checkout_started", platform: "web",
+      notification_key: "a".repeat(64), properties: { product: "private@example.test" } })).toBeNull();
+  });
+  it("distinguishes fresh install and first use from updates, QA and other projects", () => {
+    expect(eventBusinessSignal(settings, projectId, tackoKeyId, event)).toEqual({ app: "AI Chat Handoff", kind: "extension_installed", key: event.anonymous_id });
+    expect(eventBusinessSignal(settings, projectId, tackoKeyId, { ...event, name: "first_successful_use" })?.kind).toBe("first_successful_use");
+    expect(eventBusinessSignal(settings, projectId, tackoKeyId, { ...event, properties: { reason: "update" } })).toBeNull();
+    expect(eventBusinessSignal(settings, projectId, tackoKeyId, { ...event, properties: { reason: "install", internal: true } })).toBeNull();
+    expect(eventBusinessSignal(settings, projectId, tackoKeyId, { ...event, environment: "preview" })).toBeNull();
+    expect(eventBusinessSignal(settings, randomUUID(), tackoKeyId, event)).toBeNull();
+    expect(eventBusinessSignal(settings, projectId, randomUUID(), event)).toBeNull();
+    expect(internalBusinessEmail(settings, "TEST@tacko.test")).toBe(true);
+    expect(internalBusinessEmail(settings, "Owner@example.test")).toBe(true);
+  });
+  it("requires a trusted server token for sales and distinguishes checkout from payment", () => {
+    const sale = { ...event, platform: "web", properties: { product: "serieskeeper" }, notification_key: "b".repeat(64) };
+    expect(eventBusinessSignal(settings, projectId, tackoKeyId, { ...sale, name: "checkout_started" })?.kind).toBe("checkout_started");
+    expect(eventBusinessSignal(settings, projectId, tackoKeyId, { ...sale, name: "serieskeeper_preorder_paid" })?.kind).toBe("payment_succeeded");
+    expect(eventBusinessSignal(settings, projectId, undefined, { ...sale, name: "checkout_started" })).toBeNull();
+    expect(eventBusinessSignal(settings, projectId, tackoKeyId, { ...sale, name: "checkout_started", notification_key: undefined })).toBeNull();
+  });
+  it("uses 21:00 Ljubljana in winter and summer", () => {
+    expect(businessDigestSlot(new Date("2026-12-10T19:59:59Z"))).toBeNull();
+    expect(businessDigestSlot(new Date("2026-12-10T20:00:00Z"))).toBe("2026-12-10");
+    expect(businessDigestSlot(new Date("2026-07-10T18:59:59Z"))).toBeNull();
+    expect(businessDigestSlot(new Date("2026-07-10T19:00:00Z"))).toBe("2026-07-10");
+    expect(businessDigestSlot(new Date("2026-07-10T22:00:00Z"))).toBeNull();
+  });
+});
+
+describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("business outbox on Postgres", () => {
+  it("dedupes concurrent receipts, excludes the destination from regular alerts and queues one aggregate digest", async () => {
+    const org = await prisma.organization.create({ data: { name: "Business Telegram fixture" } });
+    vi.stubEnv("BUSINESS_TELEGRAM", JSON.stringify(config));
+    try {
+      await prisma.project.create({ data: { id: projectId, organization_id: org.id, name: "Tacko fixture", slug: "tacko-fixture" } });
+      await prisma.projectWebhook.create({ data: { id: webhookId, project_id: projectId,
+        provider: "TELEGRAM", url: "https://api.telegram.org/bot123:test/sendMessage", config: { chatId: "123" } } });
+      const s = eventBusinessSignal(settings, projectId, tackoKeyId, event)!;
+      const run = () => prisma.$transaction(tx => enqueueBusinessSignal(tx, settings, s));
+      expect((await Promise.all([run(), run(), run()])).filter(Boolean)).toHaveLength(1);
+      const payment = { app: "SeriesKeeper", kind: "payment_succeeded" as const, key: "payment-fixture", money: { minor: 1900, currency: "USD" as const } };
+      expect(await prisma.$transaction(tx => enqueueBusinessSignal(tx, settings, payment))).toBe(true);
+      expect(await prisma.$transaction(tx => enqueueBusinessSignal(tx, settings, payment))).toBe(false);
+      expect(await prisma.alertWebhookDelivery.count({ where: { webhook_id: webhookId } })).toBe(1);
+      expect(await enqueueAlertWebhookDeliveries(prisma, { projectId, dedupeKey: "dev:test", alertEventId: randomUUID() })).toBe(0);
+      const now = new Date("2099-12-10T20:01:00Z");
+      const sample = new Date("2099-12-10T19:59:00Z");
+      await prisma.alertEvent.updateMany({ where: { project_id: projectId }, data: { fired_at: sample } });
+      await prisma.event.createMany({ data: [
+        { project_id: projectId, app: "Tacko", name: "page_view", platform: "web", environment: "production", created_at: sample },
+        { project_id: projectId, app: "Tacko", name: "page_view", platform: "web", environment: "production", created_at: sample, properties: { internal: true } },
+      ] });
+      const first = await enqueueBusinessDigest(prisma, now);
+      expect(first).toBe(true);
+      expect(await enqueueBusinessDigest(prisma, now)).toBe(false);
+      const report = await prisma.alertEvent.findFirstOrThrow({ where: { project_id: projectId, dedupe_key: { startsWith: "business:digest:" } } });
+      expect(report.body).toContain("Tacko: 1 zabeleženih ogledov");
+      expect(report.body).toContain("AI Chat Handoff: nova namestitev razširitve 1");
+      expect(report.body).toContain("Zabeležena bruto plačila");
+      expect(report.body).toMatch(/SeriesKeeper: 19,00/);
+      expect(report.body).not.toContain("private@example.test");
+      expect(report.body).not.toContain(event.anonymous_id);
+
+      const send = vi.fn(async (_value: { body: string }) => ({ ok: false as const, httpStatus: null, error: "timeout" }));
+      const worker = { prisma, now: () => now, sendImpl: send };
+      const a = await processNextAlertWebhookDelivery(worker);
+      const b = await processNextAlertWebhookDelivery(worker);
+      expect([a.status, b.status]).toEqual(["failed", "failed"]);
+      expect([a, b].map(r => r.status === "failed" && r.terminal)).toEqual(["DEAD", "DEAD"]);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(send.mock.calls.map(x => x[0].body))).not.toMatch(/private@example.test|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/);
+      expect((await processNextAlertWebhookDelivery(worker)).status).toBe("idle");
+    } finally {
+      vi.unstubAllEnvs();
+      await prisma.organization.delete({ where: { id: org.id } });
+    }
+  });
+});

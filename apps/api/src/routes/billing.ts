@@ -1,3 +1,4 @@
+import { notifyNativeBusiness } from "../lib/business-telegram.js";
 import type { FastifyInstance, FastifyPluginOptions } from "fastify";
 import Stripe from "stripe";
 import { PlanTier, Prisma } from "@prisma/client";
@@ -249,6 +250,9 @@ export async function billingRoutes(
       if (!checkout.url) {
         return reply.status(500).send({ error: "Could not create checkout session" });
       }
+      await notifyNativeBusiness(prisma, "checkout_started", checkout.id, { enabled: checkout.livemode, orgId }).catch(() =>
+        request.log.warn("Could not enqueue business checkout notification")
+      );
       return reply.send({ url: checkout.url });
     }
   );

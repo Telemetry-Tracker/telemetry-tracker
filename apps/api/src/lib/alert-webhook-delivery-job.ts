@@ -113,6 +113,7 @@ export async function claimNextAlertWebhookDelivery(
         AND "next_attempt_at" <= ${input.now}
         AND ("lease_expires_at" IS NULL OR "lease_expires_at" < ${input.now})
         AND "dedupe_key" NOT LIKE 'webhook:test:%'
+        AND NOT ("status" = 'PROCESSING' AND "dedupe_key" LIKE 'business:%')
       ORDER BY "next_attempt_at" ASC, "created_at" ASC
       LIMIT 1
       FOR UPDATE SKIP LOCKED
@@ -308,4 +309,13 @@ export async function failAlertWebhookDeliveryAttempt(
   });
   if (result.count === 0) return null;
   return isDead ? "DEAD" : "FAILED";
+}
+
+
+/** Telegram has no caller-supplied idempotency key. A dead worker may have sent its POST. */
+export async function abandonExpiredBusinessDeliveries(prisma: PrismaClient, now: Date) {
+  await prisma.alertWebhookDelivery.updateMany({
+    where: { status: "PROCESSING", dedupe_key: { startsWith: "business:" }, lease_expires_at: { lt: now } },
+    data: { status: "DEAD", error: "Delivery outcome unknown; not retried to avoid duplicates", lease_owner: null, lease_expires_at: null },
+  });
 }

@@ -1,3 +1,4 @@
+import { businessSettings } from "./business-telegram-config.js";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import https from "node:https";
@@ -808,6 +809,7 @@ export type EnqueueAlertWebhookInput = {
    * Empty array skips webhook fan-out. When omitted, all enabled project webhooks.
    */
   webhookIds?: string[];
+  businessOnly?: boolean;
 };
 
 /**
@@ -821,14 +823,18 @@ export async function enqueueAlertWebhookDeliveries(
   if (input.webhookIds !== undefined && input.webhookIds.length === 0) {
     return 0;
   }
+  const business = businessSettings();
+  const excluded = !input.businessOnly && business?.projectId === input.projectId ? business.webhookId : undefined;
   const webhooks = await prisma.projectWebhook.findMany({
     where: {
       project_id: input.projectId,
       deleted_at: null,
       enabled: true,
-      ...(input.webhookIds !== undefined
-        ? { id: { in: input.webhookIds } }
-        : {}),
+      ...(input.webhookIds !== undefined || excluded ? { id: {
+        ...(input.webhookIds !== undefined ? { in: input.webhookIds } : {}),
+        ...(excluded ? { not: excluded } : {}),
+      } } : {}),
+      ...(input.businessOnly ? { provider: "TELEGRAM" as const } : {}),
     },
     select: { id: true },
   });
