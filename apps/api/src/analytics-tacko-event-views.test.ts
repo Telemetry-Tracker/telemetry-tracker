@@ -34,7 +34,7 @@ describe("analytics_tacko_event_* migration", () => {
 
   it("never selects raw identifiers or the properties blob", () => {
     const selects = migration
-      .split("FROM \"Event\" e")
+      .split("FROM public.\"Event\" e")
       .slice(0, 2)
       .map((part) => part.slice(part.lastIndexOf("SELECT")));
     for (const select of selects) {
@@ -128,6 +128,59 @@ describe.skipIf(!runDbIntegration)("analytics_tacko_event_* views (integration)"
     const columns = Object.keys(rows[0]);
     expect(columns).not.toContain("anonymous_id");
     expect(columns).not.toContain("properties");
+  });
+
+  it("never exposes another project's events, even with app = 'Tacko'", async () => {
+    const otherOrg = "a0000000-0000-4000-8000-0000000000f3";
+    const otherProject = "a0000000-0000-4000-8000-0000000000f4";
+    await prisma.organization.create({ data: { id: otherOrg, name: "other-tenant" } });
+    await prisma.project.create({ data: { id: otherProject, organization_id: otherOrg, name: "other", slug: "other-tenant-project" } });
+    try {
+      await prisma.event.create({ data: { project_id: otherProject, app: "Tacko", platform: "web", name: "install_click", properties: { source: "other-tenant-secret" } } });
+      for (const view of ["analytics_tacko_event_daily", "analytics_tacko_event_15min"]) {
+        const rows = await prisma.$queryRawUnsafe<Row[]>(`SELECT * FROM public.${view}`);
+        expect(JSON.stringify(rows, (_k, v) => (typeof v === "bigint" ? v.toString() : v))).not.toContain("other-tenant-secret");
+      }
+    } finally {
+      await prisma.project.deleteMany({ where: { id: otherProject } });
+      await prisma.organization.deleteMany({ where: { id: otherOrg } });
+    }
+  });
+
+  it("a role with SELECT on the two views only can read the views and nothing else", async () => {
+    const role = "analytics_view_test_ro";
+    let created = false;
+    try {
+      await prisma.$executeRawUnsafe(`DROP ROLE IF EXISTS ${role}`);
+      await prisma.$executeRawUnsafe(`CREATE ROLE ${role} NOLOGIN`);
+      created = true;
+    } catch {
+      return; // the CI/dev user cannot create roles; the static test and the local-Postgres run cover this
+    }
+    try {
+      await prisma.$executeRawUnsafe(`GRANT SELECT ON public.analytics_tacko_event_daily, public.analytics_tacko_event_15min TO ${role}`);
+      const as = async (query: string) =>
+        prisma.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(`SET LOCAL ROLE ${role}`);
+          return tx.$queryRawUnsafe(query);
+        });
+      expect(await as("SELECT * FROM public.analytics_tacko_event_daily LIMIT 1")).toBeDefined();
+      expect(await as("SELECT * FROM public.analytics_tacko_event_15min LIMIT 1")).toBeDefined();
+      for (const query of [
+        'SELECT anonymous_id FROM "Event" LIMIT 1',
+        'SELECT properties FROM "Event" LIMIT 1',
+        'SELECT count(*) FROM "Event"',
+        'SELECT * FROM "Project" LIMIT 1',
+        'SELECT * FROM "User" LIMIT 1',
+      ]) {
+        await expect(as(query), query).rejects.toThrow(/permission denied/i);
+      }
+    } finally {
+      if (created) {
+        await prisma.$executeRawUnsafe(`DROP OWNED BY ${role}`);
+        await prisma.$executeRawUnsafe(`DROP ROLE ${role}`);
+      }
+    }
   });
 
   it("15-minute view returns counts for today and no raw columns", async () => {

@@ -59,7 +59,7 @@ SELECT
   COALESCE(jsonb_typeof(e.properties -> 'internal') = 'string' AND (e.properties ->> 'internal') = 'true', false) AS is_internal,
   count(*)::bigint AS events,
   count(DISTINCT e.anonymous_id)::bigint AS unique_anon_ids
-FROM "Event" e
+FROM public."Event" e
 WHERE e.project_id = 'a0000000-0000-4000-8000-000000000002'
   AND e.app = 'Tacko'
 GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11;
@@ -120,7 +120,7 @@ SELECT
   COALESCE(jsonb_typeof(e.properties -> 'internal') = 'string' AND (e.properties ->> 'internal') = 'true', false) AS is_internal,
   count(*)::bigint AS events,
   count(DISTINCT e.anonymous_id)::bigint AS unique_anon_ids
-FROM "Event" e
+FROM public."Event" e
 WHERE e.project_id = 'a0000000-0000-4000-8000-000000000002'
   AND e.app = 'Tacko'
   AND e.created_at >= (now() AT TIME ZONE 'UTC') - interval '14 days'
