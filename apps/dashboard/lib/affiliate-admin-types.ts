@@ -35,7 +35,6 @@ export type AffiliateApplicationRow = {
   createdAt: string;
   updatedAt: string;
   existingAffiliate: { id: string; code: string } | null;
-  suggestedCode: string | null;
 };
 
 export type AffiliateBalance = {

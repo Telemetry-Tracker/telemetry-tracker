@@ -89,6 +89,7 @@ model User {
   audit_events          OrganizationAuditEvent[]
   brief_acknowledgements BriefAcknowledgement[]
   user_referral         UserReferral?
+  affiliate             Affiliate?
 }
 
 model NotificationRead {
@@ -847,6 +848,9 @@ model Affiliate {
   adjustments             AffiliateAdjustment[]
   payouts                 AffiliatePayout[]
   applications            AffiliateApplication[]
+  user_id                 String?   @unique
+  user                    User?     @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  terms_acceptances       AffiliateTermsAcceptance[]
 
   @@index([email_normalized])
   @@index([state])
@@ -974,6 +978,15 @@ model AffiliatePayout {
 
 /// Public affiliate program application from /affiliates (no account needed).
 /// Founder approves (creates an Affiliate) or rejects in the dashboard admin. Applicants are never emailed.
+model AffiliateTermsAcceptance {
+  affiliate_id String
+  affiliate    Affiliate @relation(fields: [affiliate_id], references: [id], onDelete: Restrict)
+  terms_version String
+  accepted_at  DateTime @default(now())
+
+  @@id([affiliate_id, terms_version])
+}
+
 model AffiliateApplication {
   id                String     @id @default(uuid())
   name              String

@@ -11,6 +11,10 @@ Contributors: add user-facing changes under **[Unreleased]** in your PR to `deve
 
 ## [Unreleased]
 
+### Added
+
+- **Aggregated read-only views for the Tacko app** (`analytics_tacko_event_daily`, `analytics_tacko_event_15min`): daily and 15-minute counts by event, platform, reason (install/update), source, path, version, previous version, direction and plan, plus a count of distinct anonymous IDs. Owner-rights barrier views, so `analytics_ro` gets counts without SELECT on `Event.properties` or `Event.anonymous_id`; property values are re-validated in SQL. Migration `20261214100000_analytics_tacko_event_views` grants SELECT only when the `analytics_ro` role exists. Rollback: `DROP VIEW public.analytics_tacko_event_15min, public.analytics_tacko_event_daily;`.
+
 ---
 
 ## [1.22.41] - 2026-12-05

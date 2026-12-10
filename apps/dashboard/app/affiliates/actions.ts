@@ -1,63 +1,32 @@
 "use server";
 
-import { apiFetch } from "@/lib/api-fetch";
-import { API_BASE_URL } from "@/lib/api-url";
-import { AFFILIATE_TERMS_VERSION } from "@/lib/affiliate-program";
+import { dashboardApiFetchFromCookies } from "@/lib/dashboard-api";
+import { AFFILIATE_TERMS_VERSION, isAffiliateProgramEnabled } from "@/lib/affiliate-program";
 
-export type AffiliateApplicationFormInput = {
-  name: string;
-  email: string;
-  websiteUrl: string;
-  promotionPlan: string;
-  acceptTerms: boolean;
-  /** Honeypot — hidden from people; bots fill it. */
-  company_website: string;
-};
+type EnrollmentResult = { ok: true; code: string } | { ok: false; error: string };
 
-export type AffiliateApplicationField = "name" | "email" | "websiteUrl" | "promotionPlan" | "acceptTerms";
+export async function enrollAffiliate(input: {
+  accepted: boolean;
+  termsVersion: string;
+}): Promise<EnrollmentResult> {
+  if (!isAffiliateProgramEnabled()) return { ok: false, error: "Affiliate enrollment is closed." };
+  if (input?.accepted !== true) return { ok: false, error: "Accept the affiliate terms to join." };
+  if (input.termsVersion !== AFFILIATE_TERMS_VERSION) {
+    return { ok: false, error: "The affiliate terms have changed. Reload the page and review the current terms." };
+  }
 
-export type AffiliateApplicationSubmitResult =
-  | { ok: true; message: string }
-  | { ok: false; error: string; fields?: Partial<Record<AffiliateApplicationField, string>> };
-
-const FALLBACK_ERROR = "Something went wrong. Try again in a moment or use the contact page.";
-
-export async function submitAffiliateApplication(
-  input: AffiliateApplicationFormInput
-): Promise<AffiliateApplicationSubmitResult> {
-  let res: Response;
   try {
-    res = await apiFetch(`${API_BASE_URL}/api/affiliate-applications`, {
+    const response = await dashboardApiFetchFromCookies("/api/affiliate-enrollment", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        name: String(input.name ?? ""),
-        email: String(input.email ?? ""),
-        websiteUrl: String(input.websiteUrl ?? ""),
-        promotionPlan: String(input.promotionPlan ?? ""),
-        acceptTerms: input.acceptTerms === true,
-        company_website: String(input.company_website ?? ""),
-        termsVersion: AFFILIATE_TERMS_VERSION,
-      }),
-      cache: "no-store",
-    });
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accepted: input.accepted, termsVersion: input.termsVersion }),
+    }, { omitOrganizationHeader: true, omitProjectHeader: true });
+    const data = (await response.json()) as { code?: string; error?: string };
+    if (response.ok && data.code) return { ok: true, code: data.code };
+    if (response.status === 401) return { ok: false, error: "Sign in again to join the affiliate program." };
+    if (response.status < 500 && data.error) return { ok: false, error: data.error };
   } catch {
-    return { ok: false, error: "Could not reach the server. Check your connection and try again." };
+    // Network failures and unavailable API instances can be retried safely.
   }
-
-  const data = (await res.json().catch(() => ({}))) as {
-    error?: string;
-    message?: string;
-    fields?: Partial<Record<AffiliateApplicationField, string>>;
-  };
-
-  if (!res.ok) {
-    if (res.status === 404) {
-      return { ok: false, error: "Applications are not open right now." };
-    }
-    return { ok: false, error: data.error ?? FALLBACK_ERROR, fields: data.fields };
-  }
-  return { ok: true, message: data.message ?? "Thanks — your application is in." };
+  return { ok: false, error: "Could not create your affiliate link. Please try again." };
 }

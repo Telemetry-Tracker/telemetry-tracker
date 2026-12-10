@@ -111,8 +111,9 @@ export function crossAuthHref(
   const paidPlan = parsePaidPlanQueryParam(searchParams.get("plan"));
   if (paidPlan) params.set("plan", paidPlan);
   
+  const safeNext = normalizePostLoginRedirectPath(searchParams.get("next"));
+  if (target === "/register" && safeNext === "/affiliates") params.set("next", safeNext);
   if (target === "/login") {
-    const safeNext = normalizePostLoginRedirectPath(searchParams.get("next"));
     // When plan is set and no explicit next, point to billing with plan
     if (safeNext) {
       params.set("next", safeNext);

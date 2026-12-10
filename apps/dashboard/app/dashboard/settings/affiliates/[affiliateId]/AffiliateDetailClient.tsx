@@ -21,8 +21,6 @@ import {
   type AffiliateOrganizationRow,
 } from "@/lib/affiliate-admin-types";
 import {
-  AFFILIATE_PAYOUT_MINIMUM_CENTS,
-  AFFILIATE_PAYOUT_MINIMUM_LABEL,
   formatEurCents,
 } from "@/lib/affiliate-program";
 import { recordAffiliatePayoutAction, resolveNeedsAttentionAction, setAffiliateStateAction } from "../actions";
@@ -119,7 +117,7 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
   const openAdjustments = openAdjustmentsTotalCents(affiliate.adjustments);
   const selectedCents = payable.filter((c) => selected.has(c.id)).reduce((s, c) => s + c.remainingCents, 0);
   const amountCents = selectedCents + openAdjustments;
-  const belowMinimum = amountCents < AFFILIATE_PAYOUT_MINIMUM_CENTS;
+  const nonPositivePayout = amountCents <= 0;
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -136,6 +134,7 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
       setError("Select at least one payable commission.");
       return;
     }
+    if (nonPositivePayout) return;
     setError(null);
     startTransition(async () => {
       const result = await recordAffiliatePayoutAction({
@@ -160,7 +159,7 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
   return (
     <Section
       title="Record a payout"
-      description={`Payouts are manual: pay the affiliate first, then record it here. Minimum ${AFFILIATE_PAYOUT_MINIMUM_LABEL}; open clawbacks are deducted automatically.`}
+      description="Payouts are manual. Pay the affiliate first, then record it here. Open clawbacks are deducted automatically."
     >
       {payable.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">Nothing is payable yet.</p>
@@ -213,9 +212,9 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
               />
             </div>
           </div>
-          {belowMinimum ? (
+          {selected.size > 0 && nonPositivePayout ? (
             <p className="text-[12px] text-warning">
-              Below the {AFFILIATE_PAYOUT_MINIMUM_LABEL} minimum — the API will refuse this payout.
+              Selected commissions must leave a positive amount after open clawbacks.
             </p>
           ) : null}
           {error ? (
@@ -223,7 +222,7 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
               {error}
             </p>
           ) : null}
-          <SettingsBtn type="submit" variant="primary" disabled={pending || selected.size === 0}>
+          <SettingsBtn type="submit" variant="primary" disabled={pending || selected.size === 0 || nonPositivePayout}>
             {pending ? "Recording…" : `Record payout of ${formatEurCents(amountCents)}`}
           </SettingsBtn>
         </form>
@@ -245,7 +244,7 @@ export function AffiliateDetailClient({ affiliate }: { affiliate: AffiliateDetai
         <SettingsStat
           label="Payable now"
           value={formatEurCents(affiliate.currentPayableBalanceCents)}
-          hint={affiliate.payoutEligible ? "Ready for payout" : `Below ${AFFILIATE_PAYOUT_MINIMUM_LABEL}`}
+          hint={affiliate.payoutEligible ? "Ready for payout" : "No positive payable balance"}
         />
         <SettingsStat label="Paid" value={formatEurCents(affiliate.paidCents)} />
         <SettingsStat

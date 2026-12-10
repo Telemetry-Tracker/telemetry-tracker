@@ -5,8 +5,7 @@ import { Footer } from "@/app/components/marketing/footer";
 import { Nav } from "@/app/components/marketing/nav";
 import { HOSTED_DASHBOARD_URL, HOSTED_OPERATOR } from "@/lib/hosted-cloud";
 
-const EFFECTIVE = "July 2, 2026";
-const VERSION = "2026.07";
+const VERSION = "2026.12";
 
 type TermsSection = {
   id: string;
@@ -256,6 +255,10 @@ const sections: TermsSection[] = [
           out of or related to these Terms will not exceed one hundred US dollars (US$100) or the
           fees you paid us in the twelve (12) months preceding the claim, whichever is greater.
         </p>
+        <p>
+          The applicable Affiliate Program Terms take precedence over any conflicting
+          provisions of these Terms for affiliate activities.
+        </p>
       </>
     ),
   },
@@ -267,6 +270,11 @@ const sections: TermsSection[] = [
         <p>
           You will defend and indemnify us against any third-party claim arising from Customer Data
           or from your breach of these Terms, to the extent permitted by law.
+        </p>
+        <p>
+          Where the applicable Affiliate Program Terms exclude indemnification for affiliate
+          activities, that exclusion controls. This section applies separately to your own use
+          of the Service.
         </p>
       </>
     ),
@@ -336,7 +344,7 @@ export function TermsPageContent() {
 
             <div className="mt-8 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
               <span className="rounded-full border border-border bg-surface/70 px-3 py-1 backdrop-blur">
-                Effective {EFFECTIVE}
+                Effective on publication
               </span>
               <span className="rounded-full border border-border bg-surface/70 px-3 py-1 backdrop-blur">
                 Version {VERSION}

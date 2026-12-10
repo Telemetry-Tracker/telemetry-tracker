@@ -2,7 +2,6 @@ import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CLOUDFLARE_CIDRS, clientIpKeyGenerator, ingestKeyGenerator, isCloudflareIp, registerIpDiagnostics, resolveClientIp, resolveClientIpDetails } from "./client-ip.js";
-import { applicationRateLimitKey } from "./affiliate-application.js";
 
 const env = { TRUST_RAILWAY_EDGE: "true" };
 const request = (headers: Record<string, string | string[] | undefined> = {}, ip = "10.0.0.1") => ({ ip, headers });
@@ -42,11 +41,6 @@ describe("client IP trust chain", () => {
   it("normalizes equivalent IPv6 and IPv4-mapped identities", () => {
     expect(resolveClientIp(request({}, "::ffff:203.0.113.1"), {})).toBe("203.0.113.1");
     expect(resolveClientIp(request({}, "2001:0db8::1"), {})).toBe(resolveClientIp(request({}, "2001:db8:0:0:0:0:0:1"), {}));
-  });
-  it("keeps authenticated affiliate forwarding ahead of the shared resolver", () => {
-    const req = request({ "x-real-ip": "203.0.113.3", "x-tt-client-ip": "203.0.113.4", "x-tt-client-ip-secret": "test-secret" });
-    expect(applicationRateLimitKey(req, { ...env, AFFILIATE_CLIENT_IP_FORWARD_SECRET: "test-secret" })).toBe("affiliate-application:203.0.113.4");
-    expect(applicationRateLimitKey(req, env)).toBe("affiliate-application:203.0.113.3");
   });
 });
 
