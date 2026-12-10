@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { AlertRuleEditor } from "./AlertRuleEditor";
 import {
   createDefaultAlertRuleDraft,
   draftFromAlertRule,
+  validateAlertRuleDraft,
   type AlertRuleFormDraft,
 } from "@/lib/alert-rules";
 
@@ -27,7 +28,14 @@ function Harness({
         onDraft(d);
       }}
       destinations={[{ id: "telegram-fixture", label: "Private Telegram", kind: "Telegram", enabled: true }]}
-      eventOptions={{ apps: ["First app", "Second app"], events: [{ app: "First app", name: "order_created" }, { app: "Second app", name: "file_saved" }] }}
+      eventOptions={{
+        apps: ["First app", "Second app"],
+        events: [
+          { app: "First app", name: "order_created" },
+          { app: "First app", name: "order_completed" },
+          { app: "Second app", name: "file_saved" },
+        ],
+      }}
       pending={false}
       onSubmit={() => {}}
       submitLabel="Create rule"
@@ -86,19 +94,68 @@ describe("AlertRuleEditor heartbeat conditions", () => {
   });
 });
 
-it("selects an existing app and event and hides the periodic-rule settings", () => {
+it("searches and saves multiple exact app/event pairs and notification channels", () => {
   const onDraft = vi.fn();
   render(<Harness initial={createDefaultAlertRuleDraft()} onDraft={onDraft} />);
+  fireEvent.change(screen.getByLabelText("Rule name"), { target: { value: "New activity" } });
   fireEvent.change(screen.getByLabelText("Condition 1 type"), { target: { value: "EVENT_RECEIVED" } });
-  fireEvent.change(screen.getByLabelText("Application"), { target: { value: "Second app" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "First app" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Second app" }));
   expect(screen.queryByLabelText("Cooldown minutes")).toBeNull();
-  const field = screen.getByLabelText("Existing event");
-  const suggestions = document.getElementById(field.getAttribute("list")!);
-  expect(suggestions?.querySelector("option")?.value).toBe("file_saved");
-  fireEvent.change(field, { target: { value: "file_saved" } });
-  fireEvent.change(screen.getByLabelText("Event environment"), { target: { value: "production" } });
-  expect(onDraft.mock.calls.at(-1)?.[0]).toMatchObject({
-    conditions: [{ type: "EVENT_RECEIVED", app: "Second app", eventName: "file_saved", environment: "production" }],
-    destinationIds: [],
+
+  const first = screen.getByRole("group", { name: /Events for First app/ });
+  const second = screen.getByRole("group", { name: /Events for Second app/ });
+  expect(within(first).queryByRole("checkbox", { name: "file_saved" })).toBeNull();
+  fireEvent.click(within(first).getByRole("checkbox", { name: "order_created" }));
+  fireEvent.change(within(first).getByRole("searchbox"), { target: { value: "COMPLETED" } });
+  expect(within(first).queryByRole("checkbox", { name: "order_created" })).toBeNull();
+  fireEvent.click(within(first).getByRole("checkbox", { name: "order_completed" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Private Telegram/ }));
+  fireEvent.click(screen.getByLabelText("Project alert email"));
+  const submit = screen.getByRole<HTMLButtonElement>("button", { name: "Create rule" });
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(within(second).getByRole("checkbox", { name: "file_saved" }));
+  expect(submit.disabled).toBe(false);
+
+  expect(validateAlertRuleDraft(onDraft.mock.lastCall![0])).toMatchObject({
+    ok: true,
+    payload: {
+      conditions: [{
+        type: "EVENT_RECEIVED",
+        pairs: [
+          { app: "First app", eventName: "order_created" },
+          { app: "First app", eventName: "order_completed" },
+          { app: "Second app", eventName: "file_saved" },
+        ],
+        environment: null,
+      }],
+      destinationIds: ["telegram-fixture", "project-email"],
+    },
+  });
+});
+
+it("retains a saved legacy pair outside the recent event catalog", () => {
+  const draft = draftFromAlertRule({
+    id: "r",
+    name: "Legacy",
+    enabled: true,
+    destinationIds: ["project-email"],
+    cooldownMinutes: 15,
+    createdAt: "",
+    updatedAt: "",
+    conditions: [{ type: "EVENT_RECEIVED", app: "Old app", eventName: "old_event", environment: "production" }],
+  });
+  render(<Harness initial={draft} onDraft={() => {}} />);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Old app" }).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "old_event" }).checked).toBe(true);
+  expect(validateAlertRuleDraft(draft)).toMatchObject({
+    ok: true,
+    payload: {
+      conditions: [{
+        type: "EVENT_RECEIVED",
+        pairs: [{ app: "Old app", eventName: "old_event" }],
+        environment: "production",
+      }],
+    },
   });
 });
