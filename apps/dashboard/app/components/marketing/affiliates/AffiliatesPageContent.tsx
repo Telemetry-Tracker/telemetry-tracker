@@ -2,13 +2,13 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Footer } from "@/app/components/marketing/footer";
 import { Nav } from "@/app/components/marketing/nav";
-import { AffiliateApplicationForm } from "@/app/components/marketing/affiliates/AffiliateApplicationForm";
+import { AffiliateEnrollment } from "@/app/components/marketing/affiliates/AffiliateEnrollment";
 import {
   AFFILIATE_COMMISSION_HOLD_DAYS,
   AFFILIATE_COMMISSION_PERCENT,
   AFFILIATE_EARNING_EXAMPLES,
   AFFILIATE_ELIGIBLE_PLAN_TIERS,
-  AFFILIATE_PAYOUT_MINIMUM_LABEL,
+  AFFILIATE_TERMS_VERSION,
   AFFILIATE_PLAN_LABELS,
   AFFILIATE_REFERRAL_WINDOW_DAYS,
   commissionPerInvoiceCents,
@@ -47,14 +47,14 @@ const audiences = [
 
 const steps: { title: string; body: ReactNode }[] = [
   {
-    title: "Apply",
-    body: "Tell us who you are and where you’ll recommend Telemetry Tracker. No account needed. We review every application by hand.",
+    title: "Join",
+    body: "Sign in and accept the Affiliate Program Terms to get your link instantly.",
   },
   {
     title: "Share your link",
     body: (
       <>
-        Approved affiliates get a personal code. Add <code>?ref=yourcode</code> to any page on
+        Your link includes a personal code. Add <code>?ref=yourcode</code> to any page on
         telemetry-tracker.com — the homepage, pricing, docs, or a comparison guide.
       </>
     ),
@@ -69,7 +69,7 @@ const steps: { title: string; body: ReactNode }[] = [
   },
   {
     title: "Get paid",
-    body: `Each commission is held for ${AFFILIATE_COMMISSION_HOLD_DAYS} days (refund and chargeback window). Once your payable balance reaches ${AFFILIATE_PAYOUT_MINIMUM_LABEL}, we pay it out manually.`,
+    body: `Each commission is held for ${AFFILIATE_COMMISSION_HOLD_DAYS} days (refund and chargeback window). Payable balances are paid manually.`,
   },
 ];
 
@@ -100,7 +100,7 @@ const rules: ReactNode[] = [
     link earns nothing.
   </>,
   <>
-    <strong>{AFFILIATE_COMMISSION_HOLD_DAYS}-day hold, {AFFILIATE_PAYOUT_MINIMUM_LABEL} minimum.</strong>{" "}
+    <strong>{AFFILIATE_COMMISSION_HOLD_DAYS}-day hold.</strong>{" "}
     Refunds, chargebacks, and lost disputes reverse the related commission. Payouts are manual for
     now.
   </>,
@@ -125,7 +125,7 @@ const faqs: { q: string; a: ReactNode }[] = [
   },
   {
     q: "When and how do I get paid?",
-    a: `Commissions become payable ${AFFILIATE_COMMISSION_HOLD_DAYS} days after the invoice is paid. When your payable balance is at least ${AFFILIATE_PAYOUT_MINIMUM_LABEL}, we send a manual payout and confirm the details with you by email.`,
+    a: `Commissions become payable ${AFFILIATE_COMMISSION_HOLD_DAYS} days after the invoice is paid. There is no minimum payout amount. We pay manually and confirm the details with you by email.`,
   },
   {
     q: "Can I bid on ‘Telemetry Tracker’ in search ads?",
@@ -159,12 +159,18 @@ function CheckIcon() {
   );
 }
 
-export function AffiliatesPageContent({ isAuthenticated = false }: { isAuthenticated?: boolean }) {
+export function AffiliatesPageContent({
+  isAuthenticated,
+  affiliate,
+}: {
+  isAuthenticated: boolean;
+  affiliate: { code: string; state: string } | null;
+}) {
   const stats = [
     { value: pct, label: "recurring commission" },
     { value: `${AFFILIATE_REFERRAL_WINDOW_DAYS} days`, label: "referral window" },
     { value: `${AFFILIATE_COMMISSION_HOLD_DAYS} days`, label: "commission hold" },
-    { value: AFFILIATE_PAYOUT_MINIMUM_LABEL, label: "minimum payout" },
+    { value: "No minimum", label: "manual payouts" },
   ];
 
   return (
@@ -196,7 +202,7 @@ export function AffiliatesPageContent({ isAuthenticated = false }: { isAuthentic
                 href="#apply"
                 className="inline-flex items-center gap-1.5 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.02]"
               >
-                Apply to the program
+                Get your affiliate link
               </a>
               <Link
                 href="/affiliates/terms"
@@ -325,7 +331,7 @@ export function AffiliatesPageContent({ isAuthenticated = false }: { isAuthentic
                 <Link href="/affiliates/terms" className="text-foreground underline-offset-4 hover:underline">
                   affiliate terms
                 </Link>{" "}
-                are the full version you agree to when you apply.
+                are the full terms you agree to when you join.
               </p>
             </div>
             <ul className="space-y-4 text-sm leading-relaxed text-muted-foreground [&_strong]:font-medium [&_strong]:text-foreground">
@@ -342,17 +348,13 @@ export function AffiliatesPageContent({ isAuthenticated = false }: { isAuthentic
         <section id="apply" aria-labelledby="apply-heading" className="scroll-mt-28 border-t border-border bg-surface/30">
           <div className="mx-auto grid max-w-6xl gap-12 px-6 py-24 lg:grid-cols-[1fr_1.3fr]">
             <div>
-              <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Apply</p>
+              <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Join</p>
               <h2 id="apply-heading" className="mt-3 text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
                 Join the affiliate program.
               </h2>
               <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-                Takes two minutes. We read every application and get back to approved affiliates by
-                email with a personal referral link like{" "}
-                <code className="rounded bg-surface-elevated px-1 font-mono text-[12px] text-foreground">
-                  telemetry-tracker.com/?ref=yourname
-                </code>
-                .
+                Sign in to your Telemetry Tracker account and accept the terms. Your personal
+                referral link will be available immediately.
               </p>
               <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
                 Questions first?{" "}
@@ -363,7 +365,17 @@ export function AffiliatesPageContent({ isAuthenticated = false }: { isAuthentic
               </p>
             </div>
             <div className="relative rounded-2xl border border-border bg-background p-6 sm:p-8">
-              <AffiliateApplicationForm />
+              {isAuthenticated ? (
+                <AffiliateEnrollment key={AFFILIATE_TERMS_VERSION} termsVersion={AFFILIATE_TERMS_VERSION} affiliate={affiliate} />
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-sm">You need a Telemetry Tracker account to join.</p>
+                  <div className="flex flex-wrap gap-4 text-sm">
+                    <Link href="/login?next=%2Faffiliates" className="underline">Sign in</Link>
+                    <Link href="/register?next=%2Faffiliates" className="underline">Create an account</Link>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </section>

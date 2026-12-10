@@ -39,28 +39,6 @@ function requireUuid(id: string): string | null {
   return UUID_RE.test(trimmed) ? trimmed : null;
 }
 
-export async function approveAffiliateApplicationAction(input: {
-  applicationId: string;
-  code: string;
-  note?: string;
-}): Promise<AdminActionResult<{ affiliateId: string; code: string }>> {
-  const id = requireUuid(input.applicationId);
-  if (!id) return { ok: false, error: "Invalid application id" };
-  return call(`/api/meta/affiliates/applications/${id}/approve`, "POST", {
-    code: input.code,
-    note: input.note ?? "",
-  });
-}
-
-export async function rejectAffiliateApplicationAction(input: {
-  applicationId: string;
-  note?: string;
-}): Promise<AdminActionResult> {
-  const id = requireUuid(input.applicationId);
-  if (!id) return { ok: false, error: "Invalid application id" };
-  return call(`/api/meta/affiliates/applications/${id}/reject`, "POST", { note: input.note ?? "" });
-}
-
 export async function createAffiliateAction(input: {
   name: string;
   email: string;

@@ -20,16 +20,13 @@ import {
   type AffiliateListRow,
 } from "@/lib/affiliate-admin-types";
 import {
-  AFFILIATE_PAYOUT_MINIMUM_LABEL,
   affiliateReferralUrl,
   formatEurCents,
   isValidAffiliateCodeFormat,
   suggestAffiliateCodeFromName,
 } from "@/lib/affiliate-program";
 import {
-  approveAffiliateApplicationAction,
   createAffiliateAction,
-  rejectAffiliateApplicationAction,
   setAffiliateStateAction,
 } from "./actions";
 import { CopyButton, ReferralLinksPanel } from "./ReferralLinksPanel";
@@ -47,112 +44,6 @@ function statusTone(status: string): "warning" | "success" | "muted" {
   return "muted";
 }
 
-function ApplicationReview({ application }: { application: AffiliateApplicationRow }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [code, setCode] = useState(application.suggestedCode ?? suggestAffiliateCodeFromName(application.name));
-  const [note, setNote] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [approvedCode, setApprovedCode] = useState<string | null>(null);
-  const codeValid = isValidAffiliateCodeFormat(code);
-  const codeId = `approve-code-${application.id}`;
-  const noteId = `review-note-${application.id}`;
-
-  function approve() {
-    if (!codeValid) {
-      setError(CODE_HINT);
-      return;
-    }
-    setError(null);
-    startTransition(async () => {
-      const result = await approveAffiliateApplicationAction({ applicationId: application.id, code, note });
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      setApprovedCode(result.code);
-      toast.success(`Approved — affiliate code “${result.code}” created`);
-    });
-  }
-
-  function reject() {
-    setError(null);
-    startTransition(async () => {
-      const result = await rejectAffiliateApplicationAction({ applicationId: application.id, note });
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      toast.success("Application rejected");
-      router.refresh();
-    });
-  }
-
-  if (approvedCode) {
-    return (
-      <div className="space-y-3">
-        <p className="text-[13px]">
-          Approved. Send {application.name} their referral link (we don&apos;t email applicants
-          automatically):
-        </p>
-        <ReferralLinksPanel code={approvedCode} />
-        <SettingsBtn type="button" size="sm" onClick={() => router.refresh()}>
-          Done
-        </SettingsBtn>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label htmlFor={codeId} className="text-[12px] text-muted-foreground">
-            Referral code
-          </label>
-          <SettingsInput
-            id={codeId}
-            mono
-            value={code}
-            maxLength={64}
-            onChange={(e) => setCode(e.target.value)}
-            aria-invalid={!codeValid}
-            aria-describedby={`${codeId}-hint`}
-          />
-          <p id={`${codeId}-hint`} className="mt-1 text-[11px] text-muted-foreground">
-            {codeValid ? (
-              <>
-                Link: <code className="break-all">{affiliateReferralUrl(code)}</code>
-              </>
-            ) : (
-              CODE_HINT
-            )}
-          </p>
-        </div>
-        <div>
-          <label htmlFor={noteId} className="text-[12px] text-muted-foreground">
-            Internal note (optional)
-          </label>
-          <SettingsInput id={noteId} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-        </div>
-      </div>
-      {error ? (
-        <p role="alert" className="text-[13px] text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        <SettingsBtn type="button" variant="primary" size="sm" disabled={pending} onClick={approve}>
-          {pending ? "Saving…" : "Approve & create affiliate"}
-        </SettingsBtn>
-        <SettingsBtn type="button" variant="danger" size="sm" disabled={pending} onClick={reject}>
-          Reject
-        </SettingsBtn>
-      </div>
-    </div>
-  );
-}
-
 function ApplicationsSection({
   status,
   applications,
@@ -163,8 +54,8 @@ function ApplicationsSection({
   const [openId, setOpenId] = useState<string | null>(null);
   return (
     <Section
-      title="Applications"
-      description="From the public /affiliates form. Applicants are never emailed automatically."
+      title="Historical applications"
+      description="Read-only records from the former application process."
     >
       <nav aria-label="Filter applications by status" className="mb-4 flex flex-wrap gap-1.5">
         {AFFILIATE_APPLICATION_FILTERS.map((f) => (
@@ -244,7 +135,6 @@ function ApplicationsSection({
                         </>
                       ) : null}
                     </dl>
-                    {a.status === "pending" ? <ApplicationReview application={a} /> : null}
                     {a.status === "approved" && a.affiliateCode ? (
                       <div className="space-y-2">
                         <ReferralLinksPanel code={a.affiliateCode} />
@@ -308,7 +198,7 @@ function AffiliatesTable({ affiliates }: { affiliates: AffiliateListRow[] }) {
   return (
     <Section
       title="Affiliates"
-      description={`Pending = in the hold period. Payable = past the hold, net of open clawbacks; payouts need at least ${AFFILIATE_PAYOUT_MINIMUM_LABEL}.`}
+      description="Pending commissions are in the hold period. Payable balances are net of open clawbacks."
     >
       {affiliates.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">No affiliates yet.</p>

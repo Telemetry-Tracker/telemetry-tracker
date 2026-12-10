@@ -8,8 +8,9 @@ import {
   AFFILIATE_DEEP_LINK_DESTINATIONS,
   AFFILIATE_EARNING_EXAMPLES,
   AFFILIATE_ELIGIBLE_PLAN_TIERS,
-  AFFILIATE_PAYOUT_MINIMUM_CENTS,
-  AFFILIATE_PAYOUT_MINIMUM_LABEL,
+  AFFILIATE_TERMS_VERSION,
+  PREVIOUS_AFFILIATE_TERMS_VERSION,
+  affiliateTermsPath,
   AFFILIATE_REFERRAL_WINDOW_DAYS,
   affiliateReferralUrl,
   commissionPerInvoiceCents,
@@ -50,11 +51,11 @@ describe("affiliate program constants match the API commission engine", () => {
     expect(raw.replace(/\s+as const$/, "")).toBe(JSON.stringify(AFFILIATE_ELIGIBLE_PLAN_TIERS).replace(/,/g, ", "));
   });
 
-  it("payout minimum", () => {
-    expect(Number(apiConst("affiliate-payout.ts", "PAYOUT_MINIMUM_CENTS"))).toBe(
-      AFFILIATE_PAYOUT_MINIMUM_CENTS
-    );
-    expect(AFFILIATE_PAYOUT_MINIMUM_LABEL).toBe(formatEurCents(5000));
+  it("publishes the same terms edition the enrollment API accepts", () => {
+    expect(apiConst("../routes/affiliate-enrollment.ts", "CURRENT_AFFILIATE_TERMS_VERSION"))
+      .toBe(JSON.stringify(AFFILIATE_TERMS_VERSION));
+    expect(affiliateTermsPath(PREVIOUS_AFFILIATE_TERMS_VERSION)).toBe("/affiliates/terms/2026-10-06");
+    expect(affiliateTermsPath(AFFILIATE_TERMS_VERSION)).not.toBe(affiliateTermsPath(PREVIOUS_AFFILIATE_TERMS_VERSION));
   });
 
   it("referral window (API attribution + dashboard cookie)", () => {

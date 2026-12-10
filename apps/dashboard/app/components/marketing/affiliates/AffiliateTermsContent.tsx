@@ -6,10 +6,11 @@ import { Nav } from "@/app/components/marketing/nav";
 import {
   AFFILIATE_COMMISSION_HOLD_DAYS,
   AFFILIATE_COMMISSION_PERCENT,
-  AFFILIATE_PAYOUT_MINIMUM_LABEL,
   AFFILIATE_REFERRAL_WINDOW_DAYS,
   AFFILIATE_TERMS_UPDATED,
   AFFILIATE_TERMS_VERSION,
+  affiliateTermsPath,
+  PREVIOUS_AFFILIATE_TERMS_VERSION,
 } from "@/lib/affiliate-program";
 import { HOSTED_OPERATOR } from "@/lib/hosted-cloud";
 
@@ -23,10 +24,12 @@ export const AFFILIATE_TERMS_SECTIONS = [
   { id: "self-referrals", title: "5. No self-referrals" },
   { id: "promotion", title: "6. How you may promote" },
   { id: "reversals", title: "7. Refunds, chargebacks, and disputes" },
-  { id: "payouts", title: "8. Hold, minimum, and payouts" },
+  { id: "payouts", title: "8. Hold and payouts" },
   { id: "good-standing", title: "9. Good standing, abuse, and removal" },
-  { id: "changes", title: "10. Changes to these terms" },
-  { id: "contact", title: "11. Contact" },
+  { id: "affiliate-liability", title: "10. Affiliate liability and indemnification" },
+  { id: "law", title: "11. Governing law and jurisdiction" },
+  { id: "changes", title: "12. Changes to these terms" },
+  { id: "contact", title: "13. Contact" },
 ] as const;
 
 const title = (id: (typeof AFFILIATE_TERMS_SECTIONS)[number]["id"]) =>
@@ -64,8 +67,7 @@ export function AffiliateTermsContent({ isAuthenticated = false }: { isAuthentic
                   <span className="font-medium">Short version.</span> Earn {pct} of hosted Pro and
                   Business subscription revenue from customers you refer, for as long as they keep
                   paying and you play fair. No self-referrals, no brand-keyword ads, no spam.
-                  Refunds and chargebacks reverse commissions. Payouts are manual once you reach{" "}
-                  {AFFILIATE_PAYOUT_MINIMUM_LABEL}.
+                  Refunds and chargebacks reverse commissions. Payable balances are paid manually.
                 </p>
               </div>
 
@@ -74,16 +76,29 @@ export function AffiliateTermsContent({ isAuthenticated = false }: { isAuthentic
                   <p>
                     These affiliate terms (&quot;Terms&quot;) apply to the Telemetry Tracker
                     affiliate program run by {HOSTED_OPERATOR}, the operator of the hosted cloud at
-                    telemetry-tracker.com (&quot;we&quot;, &quot;us&quot;). By applying, you
-                    (&quot;affiliate&quot;) accept these Terms. Joining requires our approval; we
-                    may decline any application.
+                    telemetry-tracker.com (&quot;we&quot;, &quot;us&quot;). If you are new to the program,
+                    you can use your registered account to join by explicitly accepting these
+                    Terms. They apply from the time you accept them to create your affiliate link.
                   </p>
                   <p>
-                    These Terms sit alongside our general{" "}
+                    If you are already in the program under the{" "}
+                    <Link href={affiliateTermsPath(PREVIOUS_AFFILIATE_TERMS_VERSION)} className="text-brand hover:underline">
+                      October 6, 2026 terms
+                    </Link>
+                    , we will give you at least 30 days&apos; notice by email. The earlier terms
+                    continue to apply until the later of the effective date in your notice and the
+                    date you expressly accept this version. This version applies only to activity
+                    on or after that later date.
+                  </p>
+                  <p>
+                    These Terms govern your affiliate activities and take precedence over any
+                    conflicting provisions of our{" "}
                     <Link href="/terms" className="text-brand hover:underline">Terms of Service</Link>{" "}
-                    and{" "}
-                    <Link href="/privacy" className="text-brand hover:underline">Privacy Policy</Link>.
-                    Nothing here makes you our employee, agent, or partner.
+                    for those activities. The Terms of Service apply separately when you use
+                    Telemetry Tracker as a user or customer. Our{" "}
+                    <Link href="/privacy" className="text-brand hover:underline">Privacy Policy</Link>{" "}
+                    explains how we handle personal data. Nothing here makes you our employee,
+                    agent, or partner.
                   </p>
                 </LegalSection>
 
@@ -159,6 +174,12 @@ export function AffiliateTermsContent({ isAuthenticated = false }: { isAuthentic
                 </LegalSection>
 
                 <LegalSection id="promotion" title={title("promotion")}>
+                  <p>
+                    You retain editorial independence. Subject to these Terms and applicable law,
+                    you are free to publish independent listings and guides, honest reviews and
+                    comparisons, and criticism of Telemetry Tracker. Critical opinions alone do
+                    not affect your good standing under section 9.
+                  </p>
                   <ul>
                     <li>
                       <strong>No brand-keyword bidding.</strong> Do not bid on &quot;Telemetry
@@ -199,13 +220,9 @@ export function AffiliateTermsContent({ isAuthenticated = false }: { isAuthentic
                       after the invoice is paid before it becomes payable.
                     </li>
                     <li>
-                      We pay out once your payable balance is at least{" "}
-                      <strong>{AFFILIATE_PAYOUT_MINIMUM_LABEL}</strong>. Smaller balances roll over.
-                    </li>
-                    <li>
-                      <strong>Payouts are manual</strong> for now. When your balance first reaches
-                      the minimum, we&apos;ll ask for your payout details by email, and may ask for
-                      information we need to pay you lawfully.
+                      <strong>Payouts are manual.</strong> There is no minimum payout amount. We
+                      will contact you by email for payout details and may ask for information
+                      we need to pay you lawfully.
                     </li>
                     <li>You are responsible for your own taxes on commissions you receive.</li>
                   </ul>
@@ -221,13 +238,62 @@ export function AffiliateTermsContent({ isAuthenticated = false }: { isAuthentic
                   </p>
                 </LegalSection>
 
+                <LegalSection id="affiliate-liability" title={title("affiliate-liability")}>
+                  <p>
+                    In your role as an affiliate, you are not responsible for Telemetry Tracker&apos;s
+                    functionality, availability, reliability, or security, including product defects,
+                    service interruptions, or data loss. You are not responsible for customer
+                    disputes arising from use of Telemetry Tracker or for third-party claims to the
+                    extent they arise from the operation of Telemetry Tracker itself.
+                  </p>
+                  <p>
+                    <Link href="/terms#indemnification" className="text-brand hover:underline">
+                      Section 12 (Indemnification) of the Terms of Service
+                    </Link>{" "}
+                    does not apply to affiliate activities under these Terms, including ordinary,
+                    compliant promotion. You have no obligation to defend or indemnify us or pay our
+                    legal fees or expenses solely because you list, promote, review, compare, or
+                    recommend Telemetry Tracker.
+                  </p>
+                  <p>
+                    You remain responsible for your own unlawful conduct, including fraud,
+                    intentional misrepresentation, misleading advertising, intellectual property
+                    infringement, and violations of applicable affiliate disclosure requirements.
+                  </p>
+                  <p>
+                    To the extent permitted by law, your total aggregate liability to us arising
+                    from or relating to these Terms or your affiliate activities, regardless of the
+                    legal basis of the claim, is limited to the greater of <strong>EUR 500</strong>{" "}
+                    or the total affiliate commissions we paid you during the 12 months immediately
+                    before we first notify you in writing of a claim subject to this cap. The
+                    cap applies collectively to all claims subject to it. Within that cap we
+                    include any indemnification amounts, defence costs, and legal fees or expenses
+                    you are otherwise legally required to pay us in connection with a claim
+                    subject to the cap. This clause creates no duty to defend, indemnify, or
+                    reimburse us. The cap does not apply to liability arising from your fraud,
+                    wilful misconduct, or gross negligence, or to liability that cannot legally
+                    be limited.
+                  </p>
+                </LegalSection>
+
+                <LegalSection id="law" title={title("law")}>
+                  <p>
+                    The laws of the Republic of Slovenia govern these Terms. The competent courts
+                    in Koper, Slovenia have exclusive jurisdiction over disputes arising out of or
+                    relating to these Terms or participation in the affiliate program. Mandatory
+                    law applies where it requires a different forum or gives either party rights
+                    that cannot be waived. This clause takes precedence over section 13 of the
+                    Terms of Service for those disputes.
+                  </p>
+                </LegalSection>
+
                 <LegalSection id="changes" title={title("changes")}>
                   <p>
-                    We may change these Terms or the program. We&apos;ll give approved affiliates{" "}
+                    We may change these Terms or the program. We&apos;ll give existing affiliates{" "}
                     <strong>30 days&apos; notice by email</strong> of material changes and update the
                     date at the top of this page. Changes never affect commission you have already
-                    earned. Continuing to participate after a change takes effect means you accept
-                    it.
+                    earned. Unless we require express acceptance for a particular change,
+                    continuing to participate after that change takes effect means you accept it.
                   </p>
                 </LegalSection>
 
@@ -238,7 +304,7 @@ export function AffiliateTermsContent({ isAuthenticated = false }: { isAuthentic
                     <Link href="/contact" className="text-brand hover:underline">contact page</Link>.
                     Ready to join?{" "}
                     <Link href="/affiliates#apply" className="text-brand hover:underline">
-                      Apply on the affiliate program page
+                      Join on the affiliate program page
                     </Link>
                     .
                   </p>

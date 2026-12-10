@@ -5,7 +5,6 @@
  * `affiliate-program.test.ts`, which reads the API source and fails if they drift:
  *   - DEFAULT_COMMISSION_RATE_BPS / COMMISSION_HOLD_DAYS / HOSTED_PAID_PLAN_TIERS
  *     (apps/api/src/lib/affiliate-commission.ts)
- *   - PAYOUT_MINIMUM_CENTS (apps/api/src/lib/affiliate-payout.ts)
  *   - REFERRAL_ATTRIBUTION_WINDOW_DAYS (apps/api/src/lib/organization-attribution.ts)
  * Prices come from PLAN_LIST_PRICES_EUR — the same source the pricing page renders.
  */
@@ -19,8 +18,6 @@ export const AFFILIATE_COMMISSION_PERCENT = AFFILIATE_COMMISSION_RATE_BPS / 100;
 export const AFFILIATE_REFERRAL_WINDOW_DAYS = 60;
 /** Each commission is held this long after the invoice is paid before it becomes payable. */
 export const AFFILIATE_COMMISSION_HOLD_DAYS = 30;
-/** Minimum payable balance before a (manual) payout. */
-export const AFFILIATE_PAYOUT_MINIMUM_CENTS = 5000;
 /** Hosted plans whose subscription revenue earns commission. Self-hosted never does. */
 export const AFFILIATE_ELIGIBLE_PLAN_TIERS = ["PRO", "BUSINESS"] as const;
 export type AffiliateEligiblePlanTier = (typeof AFFILIATE_ELIGIBLE_PLAN_TIERS)[number];
@@ -30,12 +27,13 @@ export const AFFILIATE_PLAN_LABELS: Record<AffiliateEligiblePlanTier, string> = 
   BUSINESS: "Business",
 };
 
-/** Bump (and update AFFILIATE_TERMS_UPDATED) whenever /affiliates/terms changes materially. */
-export const AFFILIATE_TERMS_VERSION = "2026-10-06";
-export const AFFILIATE_TERMS_UPDATED = "October 6, 2026";
+/** Archive the previous edition and update the API enrollment version when publishing new terms. */
+export const AFFILIATE_TERMS_VERSION = "2026-12-14";
+export const AFFILIATE_TERMS_UPDATED = "December 14, 2026";
+export const PREVIOUS_AFFILIATE_TERMS_VERSION = "2026-10-06";
 
 /**
- * Public affiliate program (pages, links, application form, founder admin).
+ * Public affiliate program (pages, links, self-service enrollment, founder admin).
  * Requires the `?ref=` capture flag AND the separate launch flag
  * `NEXT_PUBLIC_AFFILIATE_PROGRAM_PUBLIC=true`, so the program stays dark until launch
  * even where referral capture is already on. The program pages 404 when it is off.
@@ -61,7 +59,9 @@ export function formatEurCents(cents: number): string {
   return eurFormatter(whole ? 0 : 2).format(cents / 100);
 }
 
-export const AFFILIATE_PAYOUT_MINIMUM_LABEL = formatEurCents(AFFILIATE_PAYOUT_MINIMUM_CENTS);
+export function affiliateTermsPath(version: string): string {
+  return `/affiliates/terms/${encodeURIComponent(version)}`;
+}
 
 /** List price of an eligible plan in cents (monthly; there are no annual plans today). */
 export function planMonthlyPriceCents(plan: AffiliateEligiblePlanTier): number {

@@ -8,6 +8,11 @@ import {
   resolvePostLoginPath,
 } from "./auth-href";
 
+it("keeps affiliate enrollment as the destination when switching to registration", () => {
+  expect(crossAuthHref("/register", new URLSearchParams("next=%2Faffiliates")))
+    .toBe("/register?next=%2Faffiliates");
+});
+
 describe("normalizePostLoginRedirectPath", () => {
   it("accepts legitimate relative paths and preserves query strings", () => {
     expect(normalizePostLoginRedirectPath("/dashboard/overview")).toBe(

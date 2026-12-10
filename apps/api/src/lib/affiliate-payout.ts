@@ -5,8 +5,6 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { effectiveCommissionState } from "./affiliate-commission.js";
 import { lockAffiliateForUpdate } from "./affiliate-lock.js";
 
-export const PAYOUT_MINIMUM_CENTS = 5000;
-
 export type AffiliateBalance = {
   pendingCents: number;
   payableCents: number;
@@ -66,7 +64,7 @@ export async function computeAffiliateBalance(
     paidCents,
     adjustmentCents,
     currentPayableBalanceCents,
-    payoutEligible: currentPayableBalanceCents >= PAYOUT_MINIMUM_CENTS,
+    payoutEligible: currentPayableBalanceCents > 0,
   };
 }
 
@@ -82,7 +80,6 @@ export type MarkPayoutPaidInput = {
 };
 
 export type MarkPayoutPaidRefuseCode =
-  | "below_minimum"
   | "amount_mismatch"
   | "overpay"
   | "not_payable"
@@ -238,11 +235,8 @@ export async function markAffiliatePayoutPaid(
       if (input.amountCents > netPayable || expected > netPayable) {
         return refused("overpay", "amountCents exceeds the affiliate's payable balance");
       }
-      if (expected < PAYOUT_MINIMUM_CENTS) {
-        return refused(
-          "below_minimum",
-          `Payout requires at least ${PAYOUT_MINIMUM_CENTS} cents payable`
-        );
+      if (expected <= 0) {
+        return refused("invalid_selection", "Payout amount must be positive after open adjustments");
       }
 
       const currency = commissions[0]?.currency ?? "eur";

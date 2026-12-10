@@ -10,7 +10,6 @@ import {
   postPayoutClawbackDelta,
   resolveCommissionPlanEligibility,
 } from "./affiliate-commission.js";
-import { PAYOUT_MINIMUM_CENTS } from "./affiliate-payout.js";
 
 describe("eligibleNetPaidCents", () => {
   it("excludes tax from amount_paid", () => {
@@ -119,13 +118,6 @@ describe("effectiveCommissionState", () => {
         remaining_cents: 0,
       })
     ).toBe("voided");
-  });
-});
-
-describe("payout threshold", () => {
-  it("treats €49.99 as ineligible and €50.00 as eligible", () => {
-    expect(4999 >= PAYOUT_MINIMUM_CENTS).toBe(false);
-    expect(5000 >= PAYOUT_MINIMUM_CENTS).toBe(true);
   });
 });
 
