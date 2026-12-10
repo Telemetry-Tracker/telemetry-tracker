@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import {
   Field,
   FieldGroup,
@@ -34,6 +36,57 @@ const inputClass =
 const narrowInputClass =
   "w-28 rounded-md border border-border bg-background px-2 py-1.5 text-[13px] disabled:opacity-50";
 
+function SearchableCheckboxList({
+  label,
+  options,
+  selected,
+  disabled,
+  onToggle,
+}: {
+  label: string;
+  options: string[];
+  selected: string[];
+  disabled: boolean;
+  onToggle: (value: string, checked: boolean) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const values = [...new Set([...options, ...selected])].sort((a, b) => a.localeCompare(b));
+  const visible = values.filter(value => value.toLowerCase().includes(search.trim().toLowerCase()));
+  const selectedValues = new Set(selected);
+  return (
+    <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-1">
+      <legend className="text-[12px] text-muted-foreground">
+        {label} ({selected.length} selected)
+      </legend>
+      <input
+        type="search"
+        aria-label={`Search ${label}`}
+        placeholder="Search…"
+        className={inputClass}
+        value={search}
+        onChange={e => setSearch(e.target.value)}
+      />
+      <div className="max-h-40 overflow-y-auto rounded-md border border-border p-2">
+        {visible.length === 0 ? (
+          <p className="text-[12px] text-muted-foreground">
+            {search.trim() ? "No matches" : "No options available"}
+          </p>
+        ) : visible.map(value => (
+          <label key={value} className="flex items-start gap-2 py-1 text-[13px] [overflow-wrap:anywhere]">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={selectedValues.has(value)}
+              onChange={e => onToggle(value, e.target.checked)}
+            />
+            {value}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function AlertRuleEditor({
   mode,
   draft,
@@ -66,7 +119,7 @@ export function AlertRuleEditor({
     (id) => id !== PROJECT_EMAIL_DESTINATION_ID && !knownChannelIds.has(id)
   );
   const instant = draft.conditions.some(c => c.type === "EVENT_RECEIVED");
-  const apps = [...new Set([...eventOptions.apps, ...eventOptions.events.map(e => e.app)])].sort();
+  const apps = [...eventOptions.apps, ...eventOptions.events.map(e => e.app)];
   const canAddCondition = !instant && draft.conditions.length < MAX_ALERT_RULE_CONDITIONS;
 
   function updateCondition(
@@ -121,8 +174,8 @@ export function AlertRuleEditor({
       </Field>
 
       <Field
-        label="Conditions (AND)"
-        hint={`Every condition must match. Up to ${MAX_ALERT_RULE_CONDITIONS} conditions. "No events (heartbeat)" alerts when an expected event — e.g. trackEvent("signup_verified") — has not arrived for a number of hours.`}
+        label={instant ? "Condition" : "Conditions (AND)"}
+        hint={instant ? undefined : `Every condition must match. Up to ${MAX_ALERT_RULE_CONDITIONS} conditions. "No events (heartbeat)" alerts when an expected event — e.g. trackEvent("signup_verified") — has not arrived for a number of hours.`}
       >
         <div className="flex flex-col gap-3">
           {draft.conditions.length === 0 ? (
@@ -152,7 +205,7 @@ export function AlertRuleEditor({
                       className={`${inputClass} max-w-xs`}
                       aria-label={`Condition ${index + 1} type`}
                     >
-                      <option value="EVENT_RECEIVED">{conditionTypeLabel("EVENT_RECEIVED")}</option>
+                      <option value="EVENT_RECEIVED" disabled={draft.conditions.length > 1}>{conditionTypeLabel("EVENT_RECEIVED")}</option>
                       <option value="ERROR_COUNT">
                         {conditionTypeLabel("ERROR_COUNT")}
                       </option>
@@ -173,33 +226,41 @@ export function AlertRuleEditor({
                 </div>
                 {condition.type === "EVENT_RECEIVED" ? (
                   <div className="flex flex-col gap-3">
-                    <label className="text-[12px] text-muted-foreground">
-                      Application
-                      <select className={inputClass} aria-label="Application" disabled={pending} value={condition.app}
-                        onChange={e => updateCondition(index, { app: e.target.value, eventName: "" })}>
-                        <option value="">Select an application</option>
-                        {[...new Set([...apps, ...(condition.app ? [condition.app] : [])])].map(app =>
-                          <option key={app} value={app}>{app}</option>
-                        )}
-                      </select>
-                    </label>
-                    <label className="text-[12px] text-muted-foreground">
-                      Existing event (exact name)
-                      <input className={inputClass} aria-label="Existing event" list={`alert-events-${condition.key}`}
-                        maxLength={MAX_ALERT_RULE_EVENT_NAME_LENGTH} value={condition.eventName}
-                        disabled={pending || !condition.app}
-                        onChange={e => updateCondition(index, { eventName: e.target.value })} />
-                      <datalist id={`alert-events-${condition.key}`}>
-                        {eventOptions.events.filter(e => e.app === condition.app).map(e => <option key={e.name} value={e.name} />)}
-                      </datalist>
-                    </label>
+                    <SearchableCheckboxList
+                      label="Applications"
+                      options={apps}
+                      selected={condition.selections.map(s => s.app)}
+                      disabled={pending}
+                      onToggle={(app, checked) => updateCondition(index, {
+                        selections: checked
+                          ? [...condition.selections, { app, eventNames: [] }]
+                          : condition.selections.filter(s => s.app !== app),
+                      })}
+                    />
+                    {condition.selections.map(selection => (
+                      <SearchableCheckboxList
+                        key={selection.app}
+                        label={`Events for ${selection.app}`}
+                        options={eventOptions.events.filter(e => e.app === selection.app).map(e => e.name)}
+                        selected={selection.eventNames}
+                        disabled={pending}
+                        onToggle={(eventName, checked) => updateCondition(index, {
+                          selections: condition.selections.map(s => s.app === selection.app ? {
+                            ...s,
+                            eventNames: checked
+                              ? [...s.eventNames, eventName]
+                              : s.eventNames.filter(name => name !== eventName),
+                          } : s),
+                        })}
+                      />
+                    ))}
                     <label className="text-[12px] text-muted-foreground">
                       Environment (optional)
                       <input className={inputClass} aria-label="Event environment" maxLength={64}
                         value={condition.environment} disabled={pending}
                         onChange={e => updateCondition(index, { environment: e.target.value })} placeholder="production" />
                     </label>
-                    <p className="text-[12px] text-muted-foreground">Only new matching events trigger. Recipients see the rule name, not event contents. Keep personal data out of the rule name.</p>
+                    <p className="text-[12px] text-muted-foreground">Any selected application and event pair can trigger an alert. Recipients see the rule, application, and event names.</p>
                   </div>
                 ) : condition.type === "NO_EVENTS" ? (
                   <>
@@ -499,7 +560,7 @@ export function AlertRuleEditor({
             !draft.name.trim() ||
             draft.conditions.length === 0 ||
             draft.conditions.some(
-              (c) => (c.type === "EVENT_RECEIVED" && (!c.app.trim() || !c.eventName.trim())) ||
+              (c) => (c.type === "EVENT_RECEIVED" && (!c.selections.length || c.selections.some(s => !s.eventNames.length))) ||
                 c.type === "NO_EVENTS" &&
                 c.eventScope === "specific" &&
                 !c.eventName.trim()

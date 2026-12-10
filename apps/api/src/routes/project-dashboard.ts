@@ -1523,9 +1523,12 @@ export async function projectDashboardRoutes(
       listProjectApps(prisma, projectId),
       prisma.$queryRaw<{ app: string; name: string }[]>`
         SELECT DISTINCT app, name FROM (
-          SELECT app, name FROM "Event" WHERE project_id = ${projectId}
+          SELECT app, name, properties FROM "Event" WHERE project_id = ${projectId}
           ORDER BY created_at DESC LIMIT 10000
-        ) recent WHERE length(name) BETWEEN 1 AND 200 ORDER BY app, name LIMIT 1000
+        ) recent
+        WHERE length(name) BETWEEN 1 AND 200
+          AND NOT COALESCE(properties->'internal' IN ('true', '"true"', '1', '"1"'), false)
+        ORDER BY app, name LIMIT 1000
       `,
     ]);
     return reply.send({ apps: apps.map(x => x.name), events: seen });

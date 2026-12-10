@@ -26,14 +26,24 @@ export async function listInstantEventBindings(
     orderBy: { id: "asc" },
     select: { name: true, id: true, conditions: true, destination_ids: true },
   });
+  const rules = candidates.flatMap(candidate => {
+    const { conditions, skippedUnknown } = parseStoredConditions(candidate.conditions);
+    const condition = conditions[0];
+    if (skippedUnknown || conditions.length !== 1 || condition?.type !== "EVENT_RECEIVED") return [];
+    const pairs = "pairs" in condition ? condition.pairs : [condition];
+    return [{
+      candidate,
+      environment: condition.environment,
+      pairKeys: new Set(pairs.map(({ app, eventName }) => JSON.stringify([app, eventName]))),
+    }];
+  });
+
   const result = new Map<string, Binding[]>();
   for (const e of tuples) {
     const bindings = new Map<string, Binding>();
-    for (const candidate of candidates) {
-      const parsed = parseStoredConditions(candidate.conditions);
-      const c = parsed.conditions[0];
-      if (parsed.skippedUnknown || parsed.conditions.length !== 1 || c?.type !== "EVENT_RECEIVED" ||
-        c.app !== e.app || c.eventName !== e.name || (c.environment !== null && c.environment !== e.environment)) continue;
+    const pairKey = JSON.stringify([e.app, e.name]);
+    for (const { candidate, environment, pairKeys } of rules) {
+      if (!pairKeys.has(pairKey) || (environment !== null && environment !== e.environment)) continue;
       if (!Array.isArray(candidate.destination_ids)) continue;
       for (const destination of candidate.destination_ids) {
         if (typeof destination !== "string" || (destination !== "project-email" && !/^[0-9a-f-]{36}$/i.test(destination))) continue;
@@ -49,12 +59,12 @@ export function instantTriggerKey(e: Trigger) {
   return JSON.stringify([e.app, e.name, e.environment]);
 }
 
-const body = "The event selected in this alert rule was received.";
 const href = "/dashboard/alerts";
 export async function enqueueInstantEventAlerts(tx: Prisma.TransactionClient, projectId: string, eventId: string,
   trigger: Trigger, notificationKey: string | undefined, bindings: Binding[]) {
   const emails: DashboardNotificationItem[] = [];
   if (eventIsInternal(trigger.properties)) return emails;
+  const body = `Event received: ${trigger.name} (application: ${trigger.app}).`;
   for (const binding of bindings) {
     const hash = createHash("sha256").update(JSON.stringify([
       // Using an opaque optional receipt, not the ingest API credential.

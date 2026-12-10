@@ -91,29 +91,39 @@ describe.skipIf(!runDbIntegration)("POST /ingest/event with API key (integration
     });
     expect(count).toBe(1);
   });
-  it("uses the same project event rule and destination for single and batch ingest replays", async () => {
+  it("matches selected app/event pairs in single and batch ingest and dedupes replays", async () => {
     const project = await prisma.project.findFirstOrThrow({ where: { organization_id: organizationId! } });
     const destination = await prisma.projectWebhook.create({ data: {
       project_id: project.id, url: "https://example.test/alert",
     } });
     const event = { app: "connected-app", name: "work.completed", environment: "production",
       notification_key: randomBytes(32).toString("hex"), properties: { note: "do not forward this" } };
+    const otherEvent = { ...event, app: "second-app", name: "file.saved" };
     expect((await createAlertRule(prisma, project.id, {
       name: "New completed work", destinationIds: [destination.id],
-      conditions: [{ type: "EVENT_RECEIVED", app: event.app, eventName: event.name, environment: event.environment }],
+      conditions: [{
+        type: "EVENT_RECEIVED",
+        pairs: [event, otherEvent].map(({ app, name }) => ({ app, eventName: name })),
+        environment: event.environment,
+      }],
     })).ok).toBe(true);
     const headers = { authorization: `Bearer ${fullKey}` };
     const first = await app!.inject({ method: "POST", url: "/ingest/event", headers, payload: event });
     const again = await app!.inject({ method: "POST", url: "/ingest/batch", headers, payload: { events: [
-      event, { ...event, app: "different-app" }, { ...event, environment: "preview" },
+      event, otherEvent, { ...event, app: otherEvent.app }, { ...event, environment: "preview" },
     ] } });
     expect([first.statusCode, again.statusCode]).toEqual([204, 204]);
-    expect(await prisma.alertWebhookDelivery.count({ where: { project_id: project.id, webhook_id: destination.id } })).toBe(1);
-    const alert = await prisma.alertEvent.findFirstOrThrow({ where: {
+    expect(await prisma.alertWebhookDelivery.count({ where: { project_id: project.id, webhook_id: destination.id } })).toBe(2);
+    const alert = await prisma.alertEvent.findMany({ where: {
       project_id: project.id, dedupe_key: { startsWith: "immediate:event:" },
     } });
-    expect(alert.title).toBe("New completed work");
-    expect(alert.body).not.toContain("do not forward this");
+    expect(alert).toHaveLength(2);
+    for (const { app, name } of [event, otherEvent]) {
+      expect(alert).toEqual(expect.arrayContaining([
+        expect.objectContaining({ title: "New completed work", body: expect.stringContaining(`${name} (application: ${app})`) }),
+      ]));
+    }
+    for (const row of alert) expect(row.body).not.toContain("do not forward this");
   });
 
 });

@@ -99,6 +99,19 @@ describe("channel payload builders", () => {
     expect(parsed.blocks).toHaveLength(1);
   });
 
+  it("escapes event labels that Slack could interpret as mentions", () => {
+    const payload = JSON.parse(buildSlackIncomingWebhookBody({
+      ...sample,
+      body: "Event received: a&b (application: <!channel>).",
+    }));
+    expect(payload.text).toContain("a&amp;b (application: &lt;!channel&gt;)");
+    expect(payload.link_names).toBe(false);
+    expect(payload.blocks[0].text).toMatchObject({
+      verbatim: true,
+      text: expect.stringContaining("&lt;!channel&gt;"),
+    });
+  });
+
   it("builds Discord embeds with rule field", () => {
     const parsed = JSON.parse(buildDiscordWebhookBody(sample)) as {
       embeds: Array<{ title: string; fields: Array<{ name: string }> }>;
