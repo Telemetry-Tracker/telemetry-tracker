@@ -221,3 +221,9 @@ Parent vision: [#493](https://github.com/Telemetry-Tracker/telemetry-tracker/iss
 | Additional conditions + scheduled evaluation | [#534](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/534) | Shipped (v1.15.2) |
 | Integrate built-in spike/quota into AlertRule | [#535](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/535) | Shipped (v1.15.2) |
 | Release v1.15.0 | [#536](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/536) | Shipped |
+
+### Event received (immediate)
+
+In **Alerts → Custom rules**, choose **Event received**, then the connected application and its event name. The editor suggests existing names from recent telemetry. The optional environment is an exact match; leave it blank for any environment. Choose your existing Delivery destinations and/or project alert email. These rules fire on new ingested events only, not on history, and are not periodic or combined with time-window conditions. Events explicitly marked `properties.internal = true` (or `"true"`) are ignored.
+
+The existing delivery queue receives at most one alert per matching destination and occurrence, even if rules overlap. For retried sends, clients can supply the same top-level `notification_key` for the same occurrence (a 64-character hexadecimal opaque receipt, never an email, raw identifier, or API key). Without it, a separately ingested record may be a genuine repeat and is treated as new. Channel messages use the authored rule name and a generic message, not submitted properties, user identifiers, or raw telemetry. Keep the rule name free of personal information. The 21:00 business digest is separate.

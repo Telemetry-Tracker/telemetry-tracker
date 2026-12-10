@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { createApp } from "./app.js";
+import { createAlertRule } from "./lib/alert-rules.js";
 import { hashApiKeySecret } from "./lib/api-key-auth.js";
 import { prisma } from "./lib/db.js";
 
@@ -90,6 +91,31 @@ describe.skipIf(!runDbIntegration)("POST /ingest/event with API key (integration
     });
     expect(count).toBe(1);
   });
+  it("uses the same project event rule and destination for single and batch ingest replays", async () => {
+    const project = await prisma.project.findFirstOrThrow({ where: { organization_id: organizationId! } });
+    const destination = await prisma.projectWebhook.create({ data: {
+      project_id: project.id, url: "https://example.test/alert",
+    } });
+    const event = { app: "connected-app", name: "work.completed", environment: "production",
+      notification_key: randomBytes(32).toString("hex"), properties: { note: "do not forward this" } };
+    expect((await createAlertRule(prisma, project.id, {
+      name: "New completed work", destinationIds: [destination.id],
+      conditions: [{ type: "EVENT_RECEIVED", app: event.app, eventName: event.name, environment: event.environment }],
+    })).ok).toBe(true);
+    const headers = { authorization: `Bearer ${fullKey}` };
+    const first = await app!.inject({ method: "POST", url: "/ingest/event", headers, payload: event });
+    const again = await app!.inject({ method: "POST", url: "/ingest/batch", headers, payload: { events: [
+      event, { ...event, app: "different-app" }, { ...event, environment: "preview" },
+    ] } });
+    expect([first.statusCode, again.statusCode]).toEqual([204, 204]);
+    expect(await prisma.alertWebhookDelivery.count({ where: { project_id: project.id, webhook_id: destination.id } })).toBe(1);
+    const alert = await prisma.alertEvent.findFirstOrThrow({ where: {
+      project_id: project.id, dedupe_key: { startsWith: "immediate:event:" },
+    } });
+    expect(alert.title).toBe("New completed work");
+    expect(alert.body).not.toContain("do not forward this");
+  });
+
 });
 
 describe.skipIf(!runDbIntegration)("POST /ingest/session concurrent requests (TT-031)", () => {
