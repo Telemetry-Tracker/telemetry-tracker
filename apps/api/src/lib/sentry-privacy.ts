@@ -1,4 +1,3 @@
-import { redactTelegramSecret } from "./telegram-webhook-secret.js";
 /**
  * Privacy filter for Sentry events. Keep in sync with
  * `apps/dashboard/lib/sentry-privacy.ts`.
@@ -133,7 +132,8 @@ function dropUnscannedEntries(record: JsonObject, keys: string[], from: number):
 }
 
 function redactCheckInSecrets(value: string): string {
-  value = redactTelegramSecret(value);
+  value = value.replace(/\bbot\d+(?::|%3a)[a-z0-9_-]+/gi, "bot[redacted]")
+    .replace(/\btelegram:v1:[a-z0-9_-]+/gi, "telegram:[redacted]");
   return value.replace(/ttc_[a-zA-Z0-9_%.-]+/g, "[redacted]")
     .replace(/(\/checkin\/)[^\s/?#"<>]+/gi, "$1[redacted]");
 }
