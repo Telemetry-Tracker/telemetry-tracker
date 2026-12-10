@@ -4,12 +4,22 @@ import { z } from "zod";
 const n = z.number().int().nonnegative().safe();
 const unjica = z.object({ signups: n, active: n, editions: n }).strict();
 const besedolov = z.object({ players: n, words: n, registrations: n }).strict();
-const sources = [
-  { label: "Unjica", variable: "BUSINESS_UNJICA_READ_URL",
-    describe: (row: z.infer<typeof unjica>) => `${row.signups} novih prijav na novice · ${row.active} aktivnih naročnikov · ${row.editions} odposlanih izdaj` },
-  { label: "Besedolov", variable: "BUSINESS_BESEDOLOV_READ_URL",
-    describe: (row: z.infer<typeof besedolov>) => `${row.players} aktivnih igralcev · ${row.words} najdenih besed · ${row.registrations} novih računov brez gostov (trenutni posnetek današnje plošče; računi do 21.00)` },
-] as const;
+const BESEDOLOV_DIGEST_URL = "https://besedolov-api.tacko.io/api/game/business-digest";
+
+export async function readBesedolovRollup(token: string, day: string, fetchImpl: typeof fetch = fetch) {
+  if (!/^[a-f0-9]{64}$/.test(token)) return null;
+  const response = await fetchImpl(BESEDOLOV_DIGEST_URL, {
+    headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(4500),
+  });
+  if (!response.ok) return null;
+  const body = await response.text();
+  if (body.length > 1024) return null;
+  const row = besedolov.extend({ day: z.literal(day) }).strict().safeParse(JSON.parse(body));
+  if (!row.success) return null;
+  const { players, words, registrations } = row.data;
+  return { players, words, registrations };
+}
 
 async function querySource(url: string, day: string) {
   const dsn = new URL(url);
@@ -34,17 +44,19 @@ async function querySource(url: string, day: string) {
 export function formatProductRollup(product: "Unjica" | "Besedolov", value: unknown): string {
   if (product === "Unjica") {
     const row = unjica.safeParse(value);
-    return row.success ? `Unjica: ${sources[0].describe(row.data)}.` : "Unjica: ni preverjenih podatkov.";
+    return row.success ? `Unjica: ${row.data.signups} novih prijav na novice · ${row.data.active} aktivnih naročnikov · ${row.data.editions} odposlanih izdaj.` : "Unjica: ni preverjenih podatkov.";
   }
   const row = besedolov.safeParse(value);
-  return row.success ? `Besedolov: ${sources[1].describe(row.data)}.` : "Besedolov: ni preverjenih podatkov.";
+  return row.success ? `Besedolov: ${row.data.players} aktivnih igralcev · ${row.data.words} najdenih besed · ${row.data.registrations} novih računov brez gostov (trenutni posnetek današnje plošče; računi do 21.00).` : "Besedolov: ni preverjenih podatkov.";
 }
 
 export async function collectProductRollups(day: string, env = process.env) {
-  return Promise.all(sources.map(async ({ label, variable }) => {
-    const url = env[variable];
-    if (!url) return formatProductRollup(label, null);
-    try { return formatProductRollup(label, await querySource(url, day)); }
+  const sources = [
+    { label: "Unjica" as const, read: () => env.BUSINESS_UNJICA_READ_URL && querySource(env.BUSINESS_UNJICA_READ_URL, day) },
+    { label: "Besedolov" as const, read: () => env.BUSINESS_BESEDOLOV_READ_TOKEN && readBesedolovRollup(env.BUSINESS_BESEDOLOV_READ_TOKEN, day) },
+  ];
+  return Promise.all(sources.map(async ({ label, read }) => {
+    try { return formatProductRollup(label, await read()); }
     catch {
       // Do not log DSNs, query responses, or errors that can contain credentials.
       console.warn(`Business digest: ${label} aggregate unavailable`);

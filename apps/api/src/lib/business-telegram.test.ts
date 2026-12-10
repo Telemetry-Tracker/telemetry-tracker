@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { businessDigestSlot, businessSettings, enqueueBusinessDigest, enqueueBusinessSignal, eventBusinessSignal, internalBusinessEmail } from "./business-telegram.js";
 import { enqueueAlertWebhookDeliveries } from "./alert-webhook-dispatch.js";
 import { processNextAlertWebhookDelivery } from "./alert-webhook-worker.js";
-import { formatProductRollup } from "./business-product-rollups.js";
+import { formatProductRollup, readBesedolovRollup } from "./business-product-rollups.js";
 import { prisma } from "./db.js";
 
 const projectId = randomUUID();
@@ -52,6 +52,15 @@ describe("internal business Telegram", () => {
     expect(formatProductRollup("Unjica", { signups: 0, active: 3, editions: 0, email: "private@example.test" })).toContain("ni preverjenih");
     expect(formatProductRollup("Besedolov", { players: 2, words: 4, registrations: 0 })).toContain("2 aktivnih");
     expect(formatProductRollup("Besedolov", undefined)).toContain("ni preverjenih");
+  });
+  it("does not follow redirects or accept stale and extra Besedolov data", async () => {
+    const day = "2026-12-10";
+    const json = (body: object) => vi.fn(async () => Response.json(body));
+    const valid = json({ day, players: 2, words: 4, registrations: 0 });
+    expect(await readBesedolovRollup("a".repeat(64), day, valid)).toEqual({ players: 2, words: 4, registrations: 0 });
+    expect(valid).toHaveBeenCalledWith("https://besedolov-api.tacko.io/api/game/business-digest", expect.objectContaining({ redirect: "error" }));
+    expect(await readBesedolovRollup("a".repeat(64), day, json({ day: "2026-12-09", players: 2, words: 4, registrations: 0 }))).toBeNull();
+    expect(await readBesedolovRollup("a".repeat(64), day, json({ day, players: 2, words: 4, registrations: 0, email: "private@example.test" }))).toBeNull();
   });
   it("uses 21:00 Ljubljana in winter and summer", () => {
     expect(businessDigestSlot(new Date("2026-12-10T19:59:59Z"))).toBeNull();
