@@ -1,9 +1,12 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID, scrypt } from "node:crypto";
+import { promisify } from "node:util";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { appNames, businessSettings, native, products, type Kind, type Settings } from "./business-telegram-config.js";
 export { businessSettings } from "./business-telegram-config.js";
 import { collectProductRollups } from "./business-product-rollups.js";
 import { enqueueAlertWebhookDeliveries } from "./alert-webhook-dispatch.js";
+
+const scryptAsync = promisify(scrypt);
 
 const titles: Record<Kind, string> = {
   extension_installed: "Nova namestitev razširitve", registration: "Nova registracija",
@@ -98,8 +101,8 @@ export async function enqueueBusinessSignal(tx: Prisma.TransactionClient, settin
   if (!settings.digest) return false;
   const secret = process.env.BUSINESS_TELEGRAM_DEDUPE_SECRET;
   if (!secret || !/^[a-f0-9]{64}$/i.test(secret)) return false;
-  const hash = createHmac("sha256", Buffer.from(secret, "hex"))
-    .update(JSON.stringify([s.app, s.kind, s.key])).digest("hex");
+  const receipt = JSON.stringify([s.app, s.kind, s.key]);
+  const hash = (await scryptAsync(receipt, Buffer.from(secret, "hex"), 32) as Buffer).toString("hex");
   return enqueue(tx, settings, `business:signal:${hash}`, titles[s.kind], s.app, false, s.kind === "payment_succeeded" ? s.money : undefined);
 }
 
