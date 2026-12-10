@@ -109,37 +109,22 @@ Founder admin (`AFFILIATE_ADMIN_EMAILS`):
 - Create affiliate (name / email / code), disable, inspect orgs / commissions / adjustments / balances.
 - **Email is optional on create.** If the affiliate has no email, attributing an org sets `needs_attention` with `affiliate_email_unknown` (a **payout hold**: commissions are skipped until the founder adds an email and resolves the hold). Prefer supplying email when creating the affiliate.
 - Payable balance = `sum(payable commissions' remaining_cents)` + `sum(open post-payout adjustments)`. Pre-payout partial refunds are not subtracted twice. `paidCents` is the sum of **paid** commissions' `remaining_cents` (what was actually paid out), not the original `amount_cents`.
-- Eligible when payable ≥ €50 (5000 minor units).
+- Any positive net payable balance is eligible. The commission hold and adjustment rules still apply.
 - `POST /api/meta/affiliates/:id/payouts` — select commissions; every unsettled clawback is auto-included. `amountCents` must equal selected remaining + those clawbacks (`amount_mismatch` if clawbacks are omitted from the amount; `overpay` if amount exceeds true net payable). Concurrent submit without an idempotency key returns `already_paid` (no phantom payout). Idempotent via `idempotencyKey`. Disabled affiliates may still be paid already-earned commissions. Individual commission rows are preserved as `paid`.
 
 There is no automated Wise/SEPA/PayPal payout.
 
-## Public program page and applications
+## Public program and terms rollout
 
-All of this additionally requires the launch flags `NEXT_PUBLIC_AFFILIATE_PROGRAM_PUBLIC=true` (dashboard, build-time; declared as a Dockerfile `ARG`) and `AFFILIATE_APPLICATIONS_ENABLED=true` (API), on top of `NEXT_PUBLIC_AFFILIATES_ENABLED` and the API affiliate flag. Referral capture can therefore stay on while the public program stays dark. With any of these flags off, `/affiliates` and `/affiliates/terms` 404, the footer link / pricing / docs mentions are not rendered, the sitemap omits them, and `POST /api/affiliate-applications` returns 404.
+The dashboard uses `NEXT_PUBLIC_AFFILIATES_ENABLED=true` and `NEXT_PUBLIC_AFFILIATE_PROGRAM_PUBLIC=true` (build-time). The authenticated enrollment API uses the affiliate feature flag (including Stripe configuration) and the existing `AFFILIATE_APPLICATIONS_ENABLED=true` rollout flag. Referral capture can stay on independently of public enrollment.
 
-- **`/affiliates`** — public, indexable landing page (canonical + Open Graph, listed in `sitemap.xml`, not disallowed in `robots.txt`; no FAQ JSON-LD because the site does not use that pattern). Earning examples are computed from `PLAN_LIST_PRICES_EUR` in `apps/dashboard/lib/plan-pricing.ts` (the pricing page's source of truth: Pro €15/mo, Business €99/mo — monthly billing only) and the program constants in `apps/dashboard/lib/affiliate-program.ts`. A parity test (`lib/affiliate-program.test.ts`) fails if those constants drift from the API engine (`DEFAULT_COMMISSION_RATE_BPS`, `COMMISSION_HOLD_DAYS`, `PAYOUT_MINIMUM_CENTS`, `REFERRAL_ATTRIBUTION_WINDOW_DAYS`, `HOSTED_PAID_PLAN_TIERS`).
-- **`/affiliates/terms`** — program terms; every number is rendered from the same constants. `AFFILIATE_TERMS_VERSION` is stored on each application.
-- **Discoverability** — footer link "Affiliate Program — Earn 30%" (marketing site + docs share the footer), one line under the pricing tiers, one line on the docs home. Never inside the product dashboard.
-- **Application form** (no account needed) → `POST /api/affiliate-applications` via a dashboard server action. Fields: name, email, website/profile URL, how they will promote TT, required terms checkbox. Stored in `AffiliateApplication` (`pending` / `approved` / `rejected`).
-  - Validation + length limits (name 100, email 254, URL 300 http(s) only, promotion 20–1000 chars).
-  - Honeypot field `company_website`: silently accepted, nothing stored.
-  - Per-IP rate limit (default 5 per 10 minutes, `RATE_LIMIT_AFFILIATE_APPLICATION_MAX`). The dashboard calls the API server-side, so the server action forwards the visitor IP (from `x-real-ip` / first `x-forwarded-for` hop, validated) in `x-tt-client-ip`; the API keys the limit on it and falls back to the socket IP. Because that header could be spoofed by a direct API caller, a global DB cap (`AFFILIATE_APPLICATIONS_MAX_PER_HOUR`, default 30) backstops it.
-  - Dedupe: one pending application per normalized email (Gmail dot/+tag rules) via the unique `pending_email_key` column, which is NULL once reviewed (so a rejected applicant can re-apply). Duplicates get the same success response.
-  - **Applicants are never emailed.** Optional founder notification: set `AFFILIATE_APPLICATION_NOTIFY_EMAILS` (comma-separated) and transactional email; unset = no email.
-- **Founder admin UI** — `/dashboard/settings/affiliates` (Settings → Founder → Affiliates). The page calls `GET /api/meta/affiliates/access` server-side and 404s unless it returns 200; the nav item is only rendered for admins. No banners elsewhere in the product dashboard.
-  - Applications: filter by status, details, approve with a suggested editable code (format checked client-side, uniqueness by the API → 409 `code_taken`), reject with optional note. Approve creates the `Affiliate` in the same transaction and links `affiliate_id`.
-  - After approval / creation: referral URL `https://telemetry-tracker.com/?ref=CODE` with a copy button plus copyable deep links (below).
-  - Affiliates table: name/email, code, referred orgs, paying orgs, pending (hold), payable (net of open clawbacks), paid; copy link; disable / enable.
-  - "Create affiliate directly" (invited partner or a test affiliate for a production attribution check).
-  - Affiliate detail `/dashboard/settings/affiliates/:id`: referred orgs with resolve-needs-attention (reason required), commissions, record payout (selected payable commissions + open clawbacks, idempotency key), payouts, adjustments.
-
-Admin API added for the UI (same `AFFILIATE_ADMIN_EMAILS` gate: 404 flag off, 401 no session, 403 not allowlisted):
-
-- `GET /api/meta/affiliates/access`
-- `GET /api/meta/affiliates/applications?status=pending|approved|rejected|all`
-- `POST /api/meta/affiliates/applications/:id/approve` `{ code, note? }` → 201 `{ affiliateId, code }`; 409 `code_taken` / `not_pending`
-- `POST /api/meta/affiliates/applications/:id/reject` `{ note? }`
+- New affiliates sign in or register at `/affiliates`. The checkbox links to the exact terms edition and submits its version. The dashboard and API both reject stale versions. Creation of the affiliate and its acceptance timestamp is atomic. Retrying returns the same link.
+- The canonical terms are at `/affiliates/terms`. Archive each previous edition at its versioned URL before changing the current version. Keep the dashboard and API version constants in sync. The parity test guards this.
+- Historical applications, acceptance versions, timestamps, links, and review outcomes remain available read-only at `/dashboard/settings/affiliates?status=all`. There is no public applications endpoint or founder approval queue. The founder can still manage existing accounts and record payouts.
+- Legacy affiliates retain their links. Self-service does not claim an affiliate by email alone. Support can help a legacy affiliate recover the existing link after confirming their identity.
+- Publish the revised edition as soon as the release and legal text are approved. Apply the additive migration before routing enrollment traffic. New affiliates can accept version `2026-12-10` immediately upon publication. The version date identifies the edition. It does not schedule activation.
+- Email each existing affiliate the full revised terms or immutable edition URL and an effective date at least 30 days after their notice is delivered. Keep the notice and express acceptance separately from the original application records. The old edition applies until the later of the date stated in the notice and express acceptance. If notice is delayed or bounces, recalculate the date. Resolve any pending applications individually.
+- Payout eligibility is independent of terms version. Subject to legal approval, offer existing affiliates a separate voluntary early payout of a positive balance below EUR 50 after the usual hold and adjustments. Confirm payout details and that the affiliate wants to receive it. Neither the offer nor receipt counts as assent to the revised terms. Preserve the formal notice period for any material contractual change to the threshold.
 
 ### Verified `?ref=` destinations
 
@@ -171,10 +156,7 @@ Clears a genuine hold (`needs_attention`). Refuses `REJECTED` / `EXPIRED`. Never
 ```bash
 # AFFILIATES_ENABLED=true
 # AFFILIATE_ADMIN_EMAILS=founder@example.com
-# Public application form (optional tuning)
-# RATE_LIMIT_AFFILIATE_APPLICATION_MAX=5        # per client IP per 10 minutes
-# AFFILIATE_APPLICATIONS_MAX_PER_HOUR=30        # global cap across all IPs
-# AFFILIATE_APPLICATION_NOTIFY_EMAILS=founder@example.com   # unset = no notification; applicants are never emailed
+# AFFILIATE_APPLICATIONS_ENABLED=true          # signed-in self-service enrollment
 ```
 
 **Dashboard:**
@@ -195,13 +177,13 @@ Forward migration `20261005180000_affiliate_rewardful_to_native` converts those 
 - `AffiliateAdjustment` / `AffiliatePayout`
 - `WebhookEvent` (unchanged; created by `20261004180000`)
 
-Production tables are expected **empty** (flags never enabled; Rewardful never used). The forward migration still uses ALTER / ADD COLUMN / backfill / DROP so leftover rows cannot block NOT NULL.
+The original Rewardful tables were expected to be empty at the time of the native migration. The forward migration used ALTER / ADD COLUMN / backfill / DROP so leftover rows would not block NOT NULL.
 
 **Local/CI:** any database that already applied the *edited* (native) checksum of `20261004180000` will fail Prisma’s checksum check against the restored original. Reset (`prisma migrate reset`) or `prisma migrate resolve` as appropriate. Fresh databases apply original `20261004180000` then the forward migration.
 
 Additive migration `20261006120000_add_affiliate_applications` creates `AffiliateApplication` (status `CHECK` pending/approved/rejected, `terms_version`, `terms_accepted_at`, `reviewed_by`, `reviewed_at`, `review_note`, nullable `affiliate_id` FK → `Affiliate` `ON DELETE SET NULL`, unique `pending_email_key`, indexes on `(status, created_at)`, `email_normalized`, `affiliate_id`). No existing table or column is changed.
 
-Do **not** enable feature flags from this PR. Do **not** run production migrations until the founder explicitly enables the program.
+Migration `20261214090000_affiliate_self_service` adds optional account ownership to `Affiliate` and creates `AffiliateTermsAcceptance`. Existing affiliate codes, ledger entries, and historical application acceptances require no backfill. Apply the migration only as part of the approved rollout.
 
 ## Testing
 

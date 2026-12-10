@@ -17,7 +17,7 @@ import {
   signStripeEvent,
   snapshotEnv,
 } from "./affiliate-test-helpers.js";
-import { PAYOUT_MINIMUM_CENTS, markAffiliatePayoutPaid } from "../lib/affiliate-payout.js";
+import { markAffiliatePayoutPaid } from "../lib/affiliate-payout.js";
 import {
   applyDisputeToCommission,
   applyRefundToCommission,
@@ -909,11 +909,25 @@ testSuite("Native affiliate integration", () => {
       ).toBe("voided");
     });
 
-    it("enforces the €50 payout threshold and mark-as-paid idempotency", async () => {
+    it("allows a one-cent payout under the archived affiliate edition and preserves payout idempotency", async () => {
       const affiliate = await createAffiliate({ code: `threshold-${Date.now()}` });
       const adminEmail = `founder-th-${Date.now()}@example.com`;
       process.env.AFFILIATE_ADMIN_EMAILS = adminEmail;
       const admin = await registerUser({ email: adminEmail });
+
+      const legacyAcceptance = await prisma.affiliateApplication.create({
+        data: {
+          affiliate_id: affiliate.id,
+          name: "Legacy affiliate",
+          email: `${affiliate.code}@example.com`,
+          email_normalized: `${affiliate.code}@example.com`,
+          website_url: "https://example.com",
+          promotion_plan: "Editorial reviews",
+          terms_version: "2026-10-06",
+          terms_accepted_at: new Date("2026-10-06T12:00:00Z"),
+          status: "approved",
+        },
+      });
 
       const small = await prisma.affiliateCommission.create({
         data: {
@@ -928,9 +942,9 @@ testSuite("Native affiliate integration", () => {
             })()
           ),
           stripe_invoice_id: `in_th_small_${Date.now()}`,
-          eligible_base_cents: 16663,
-          amount_cents: 4999,
-          remaining_cents: 4999,
+          eligible_base_cents: 4,
+          amount_cents: 1,
+          remaining_cents: 1,
           currency: "eur",
           state: "pending",
           invoice_paid_at: new Date(),
@@ -938,37 +952,34 @@ testSuite("Native affiliate integration", () => {
         },
       });
       testCommissionIds.push(small.id);
-      const tooSmall = await app.inject({
-        method: "POST",
-        url: `/api/meta/affiliates/${affiliate.id}/payouts`,
+      const balance = await app.inject({
+        method: "GET",
+        url: `/api/meta/affiliates/${affiliate.id}`,
         headers: { cookie: `telemetry_session=${admin.sessionId}` },
-        payload: { commissionIds: [small.id], amountCents: 4999 },
       });
-      expect(tooSmall.statusCode).toBe(400);
-      expect(JSON.parse(tooSmall.body).code).toBe("below_minimum");
-
-      await prisma.affiliateCommission.update({
-        where: { id: small.id },
-        data: { amount_cents: 5000, remaining_cents: 5000, eligible_base_cents: 16667 },
-      });
+      expect(balance.json().payoutEligible).toBe(true);
       const key = `idem-${small.id}`;
       const first = await app.inject({
         method: "POST",
         url: `/api/meta/affiliates/${affiliate.id}/payouts`,
         headers: { cookie: `telemetry_session=${admin.sessionId}` },
-        payload: { commissionIds: [small.id], amountCents: PAYOUT_MINIMUM_CENTS, idempotencyKey: key },
+        payload: { commissionIds: [small.id], amountCents: 1, idempotencyKey: key },
       });
       const second = await app.inject({
         method: "POST",
         url: `/api/meta/affiliates/${affiliate.id}/payouts`,
         headers: { cookie: `telemetry_session=${admin.sessionId}` },
-        payload: { commissionIds: [small.id], amountCents: PAYOUT_MINIMUM_CENTS, idempotencyKey: key },
+        payload: { commissionIds: [small.id], amountCents: 1, idempotencyKey: key },
       });
       expect(first.statusCode).toBe(200);
       expect(second.statusCode).toBe(200);
       expect(JSON.parse(second.body).idempotent).toBe(true);
       expect(JSON.parse(first.body).payoutId).toBe(JSON.parse(second.body).payoutId);
       expect(await prisma.affiliatePayout.count({ where: { affiliate_id: affiliate.id } })).toBe(1);
+      expect(await prisma.affiliateTermsAcceptance.count({ where: { affiliate_id: affiliate.id } })).toBe(0);
+      expect(await prisma.affiliateApplication.findUnique({ where: { id: legacyAcceptance.id } }))
+        .toEqual(legacyAcceptance);
+      await prisma.affiliateApplication.delete({ where: { id: legacyAcceptance.id } });
     });
 
     async function founderAdmin() {

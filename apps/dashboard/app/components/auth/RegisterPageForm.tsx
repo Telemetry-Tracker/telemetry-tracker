@@ -102,6 +102,8 @@ export function RegisterPageForm({ serverChoice }: RegisterPageFormProps) {
         router.push("/dashboard/overview");
       } else if (paidPlan) {
         router.push(`/dashboard/settings/organization?plan=${paidPlan}`);
+      } else if (searchParams.get("next") === "/affiliates") {
+        router.push("/affiliates");
       } else {
         router.push("/dashboard/settings/organization");
       }

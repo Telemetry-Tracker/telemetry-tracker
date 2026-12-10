@@ -38,7 +38,7 @@ export default async function AffiliatesAdminPage({
     <>
       <SettingsPageHeader
         title="Affiliates"
-        description="Founder-only. Review applications, share referral links, and record manual payouts."
+        description="Founder-only. View historical applications, share referral links, and record manual payouts."
       />
       <AffiliatesAdminClient
         status={status}

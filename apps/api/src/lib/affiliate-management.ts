@@ -17,6 +17,7 @@ export type CreateAffiliateInput = {
   name: string;
   email?: string | null;
   code?: string | null;
+  userId?: string;
 };
 
 export type CreateAffiliateResult =
@@ -29,7 +30,7 @@ export type UpdateAffiliateInput = {
   state?: "active" | "disabled";
 };
 
-/** Works with the root client or inside `prisma.$transaction` (application approval). */
+/** Works with the root client or inside `prisma.$transaction` (self-service enrollment). */
 type AffiliateDb = PrismaClient | Prisma.TransactionClient;
 
 function trimName(raw: string): string | null {
@@ -68,18 +69,6 @@ async function allocateUniqueCode(
   return { kind: "taken" };
 }
 
-/**
- * Suggest an unused code derived from a display name (founder can edit before approving).
- * Advisory only: uniqueness is re-checked (and enforced by the unique index) on create.
- */
-export async function suggestUniqueAffiliateCode(
-  prisma: AffiliateDb,
-  name: string
-): Promise<string | null> {
-  const allocated = await allocateUniqueCode(prisma, null, name);
-  return allocated.kind === "ok" ? allocated.code : null;
-}
-
 export async function createAffiliate(
   prisma: AffiliateDb,
   input: CreateAffiliateInput
@@ -108,6 +97,7 @@ export async function createAffiliate(
       email,
       email_normalized: email ? normalizeEmailForSelfReferralCheck(email) : null,
       state: "active",
+      user_id: input.userId,
       commission_rate_bps: DEFAULT_COMMISSION_RATE_BPS,
     },
     select: { id: true, code: true },

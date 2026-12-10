@@ -6,8 +6,7 @@ import { Nav } from "@/app/components/marketing/nav";
 import { isAffiliateProgramEnabled } from "@/lib/affiliate-program";
 import { HOSTED_DASHBOARD_URL, HOSTED_OPERATOR } from "@/lib/hosted-cloud";
 
-const EFFECTIVE = "October 11, 2026";
-const VERSION = "2026.10";
+const VERSION = "2026.12";
 
 const principles = [
   {
@@ -157,7 +156,7 @@ export function PrivacyPageContent() {
 
             <div className="mt-8 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
               <span className="rounded-full border border-border bg-surface/70 px-3 py-1 backdrop-blur">
-                Effective {EFFECTIVE}
+                Effective on publication
               </span>
               <span className="rounded-full border border-border bg-surface/70 px-3 py-1 backdrop-blur">
                 Version {VERSION}
@@ -255,20 +254,17 @@ export function PrivacyPageContent() {
                     contains personal data.
                   </p>
                   {isAffiliateProgramEnabled() ? (
-                    // Founder review: added with the public affiliate application form.
                     <p id="affiliate-applications" className="scroll-mt-28">
-                      <span className="text-foreground/85">Affiliate program applications.</span> If
-                      you apply at{" "}
+                      <span className="text-foreground/85">Affiliate program.</span> When you
+                      join at{" "}
                       <Link href="/affiliates" className="text-foreground/85 hover:text-foreground">
                         /affiliates
                       </Link>
-                      , {HOSTED_OPERATOR} stores the name, email, website or profile URL and
-                      promotion description you submit, plus when you accepted the affiliate terms,
-                      to review the application and, if approved, to run your affiliate account
-                      (attribution, commission and payout records). No account is required. Your IP
-                      address is used only transiently for rate limiting and is not stored with the
-                      application. We do not email applicants automatically. You can ask us to delete
-                      your application at any time via the contact address below.
+                      , {HOSTED_OPERATOR} uses your account details to issue your referral link and
+                      stores the version of the affiliate terms you accepted and when you accepted
+                      them. We use these records to administer the program, including referrals,
+                      commissions and payouts. We also retain historical applications and acceptance
+                      records from the former application process.
                     </p>
                   ) : null}
                   <p>

@@ -15,10 +15,8 @@ import { markAffiliatePayoutPaid } from "../lib/affiliate-payout.js";
 import { resolveNeedsAttentionAsValid } from "../lib/resolve-needs-attention.js";
 import { AUDIT_ACTIONS, recordUserAuditEvents } from "../lib/audit-log.js";
 import {
-  approveAffiliateApplication,
   listAffiliateApplicationsForAdmin,
   parseApplicationStatusFilter,
-  rejectAffiliateApplication,
 } from "../lib/affiliate-application.js";
 
 const UUID_RE =
@@ -52,74 +50,6 @@ export async function affiliatesAdminRoutes(
       }
       const applications = await listAffiliateApplicationsForAdmin(prisma, status);
       return reply.send({ status, applications });
-    }
-  );
-
-  app.post<{ Params: { applicationId: string } }>(
-    "/meta/affiliates/applications/:applicationId/approve",
-    async (request, reply) => {
-      const admin = await requireAffiliateAdmin(request, reply);
-      if (!admin) return;
-      const applicationId = request.params.applicationId.trim();
-      if (!UUID_RE.test(applicationId)) {
-        return reply.status(400).send({ error: "Invalid application id" });
-      }
-      const body = (request.body ?? {}) as { code?: unknown; note?: unknown };
-      const result = await approveAffiliateApplication(prisma, {
-        applicationId,
-        actorUserId: admin.userId,
-        code: typeof body.code === "string" ? body.code : "",
-        note: body.note,
-      });
-      if (result.kind === "not_found") {
-        return reply.status(404).send({ error: "Application not found" });
-      }
-      if (result.kind === "refused") {
-        const status = result.code === "code_taken" || result.code === "not_pending" ? 409 : 400;
-        return reply.status(status).send({ error: result.message, code: result.code });
-      }
-      await recordUserAuditEvents(
-        prisma,
-        admin.userId,
-        AUDIT_ACTIONS.AFFILIATE_APPLICATION_APPROVED,
-        `application ${result.applicationId} affiliate ${result.affiliateId} code=${result.code}`
-      );
-      return reply.status(201).send({
-        applicationId: result.applicationId,
-        affiliateId: result.affiliateId,
-        code: result.code,
-      });
-    }
-  );
-
-  app.post<{ Params: { applicationId: string } }>(
-    "/meta/affiliates/applications/:applicationId/reject",
-    async (request, reply) => {
-      const admin = await requireAffiliateAdmin(request, reply);
-      if (!admin) return;
-      const applicationId = request.params.applicationId.trim();
-      if (!UUID_RE.test(applicationId)) {
-        return reply.status(400).send({ error: "Invalid application id" });
-      }
-      const body = (request.body ?? {}) as { note?: unknown };
-      const result = await rejectAffiliateApplication(prisma, {
-        applicationId,
-        actorUserId: admin.userId,
-        note: body.note,
-      });
-      if (result.kind === "not_found") {
-        return reply.status(404).send({ error: "Application not found" });
-      }
-      if (result.kind === "refused") {
-        return reply.status(409).send({ error: result.message, code: result.code });
-      }
-      await recordUserAuditEvents(
-        prisma,
-        admin.userId,
-        AUDIT_ACTIONS.AFFILIATE_APPLICATION_REJECTED,
-        `application ${result.applicationId}`
-      );
-      return reply.send({ applicationId: result.applicationId, status: "rejected" });
     }
   );
 

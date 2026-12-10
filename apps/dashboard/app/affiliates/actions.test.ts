@@ -1,39 +1,43 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { submitAffiliateApplication } from "./actions";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AFFILIATE_TERMS_VERSION, PREVIOUS_AFFILIATE_TERMS_VERSION } from "@/lib/affiliate-program";
+import { dashboardApiFetchFromCookies } from "@/lib/dashboard-api";
+import { enrollAffiliate } from "./actions";
 
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ "x-real-ip": "203.0.113.7" }),
-}));
+vi.mock("@/lib/dashboard-api", () => ({ dashboardApiFetchFromCookies: vi.fn() }));
 
-const input = {
-  name: "Ada", email: "ada@example.com", websiteUrl: "https://example.com",
-  promotionPlan: "A weekly newsletter for developers.", acceptTerms: true, company_website: "",
-};
+const api = vi.mocked(dashboardApiFetchFromCookies);
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
-});
+describe("affiliate enrollment action", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_AFFILIATES_ENABLED", "true");
+    vi.stubEnv("NEXT_PUBLIC_AFFILIATE_PROGRAM_PUBLIC", "true");
+    api.mockReset();
+  });
+  afterEach(() => vi.unstubAllEnvs());
 
-describe("affiliate application IP forwarding", () => {
-  it("sends the shared secret and visitor IP from the server action", async () => {
-    vi.stubEnv("AFFILIATE_CLIENT_IP_FORWARD_SECRET", "test-forward-secret");
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
-    vi.stubGlobal("fetch", fetch);
-    expect((await submitAffiliateApplication(input)).ok).toBe(true);
-    const options = fetch.mock.calls[0][1];
-    expect(Object.fromEntries(new Headers(options.headers))).toMatchObject({
-      "x-tt-client-ip": "203.0.113.7", "x-tt-client-ip-secret": "test-forward-secret",
-    });
-    expect(options.body).not.toContain("test-forward-secret");
+  it("sends the accepted edition without replacing it", async () => {
+    api.mockResolvedValue(Response.json({ code: "ref-example" }, { status: 201 }));
+    const acceptance = { accepted: true, termsVersion: AFFILIATE_TERMS_VERSION };
+    expect(await enrollAffiliate(acceptance)).toEqual({ ok: true, code: "ref-example" });
+    expect(api).toHaveBeenCalledWith(
+      "/api/affiliate-enrollment",
+      expect.objectContaining({ method: "POST", body: JSON.stringify(acceptance) }),
+      { omitOrganizationHeader: true, omitProjectHeader: true }
+    );
   });
 
-  it("omits forwarding credentials when the secret is unset", async () => {
-    vi.stubEnv("AFFILIATE_CLIENT_IP_FORWARD_SECRET", "");
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
-    vi.stubGlobal("fetch", fetch);
-    await submitAffiliateApplication(input);
-    expect(Object.fromEntries(new Headers(fetch.mock.calls[0][1].headers))).toEqual({ "content-type": "application/json" });
+  it("rejects stale and unchecked forms without posting", async () => {
+    expect(await enrollAffiliate({ accepted: true, termsVersion: PREVIOUS_AFFILIATE_TERMS_VERSION }))
+      .toMatchObject({ ok: false, error: expect.stringContaining("Reload") });
+    expect(await enrollAffiliate({ accepted: false, termsVersion: AFFILIATE_TERMS_VERSION }))
+      .toMatchObject({ ok: false });
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("passes through the API conflict during a mixed-version deployment", async () => {
+    api.mockResolvedValue(Response.json({ error: "Reload and review the current terms." }, { status: 409 }));
+    expect(await enrollAffiliate({ accepted: true, termsVersion: AFFILIATE_TERMS_VERSION }))
+      .toEqual({ ok: false, error: "Reload and review the current terms." });
   });
 });
