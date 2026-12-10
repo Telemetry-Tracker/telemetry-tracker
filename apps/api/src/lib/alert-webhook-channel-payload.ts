@@ -188,20 +188,26 @@ export function telegramConfigFromJson(
   return parsed.ok ? parsed.config : null;
 }
 
+function escapeSlackText(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
 export function buildSlackIncomingWebhookBody(input: AlertChannelPayloadInput): string {
   const href = absoluteChannelHref(input.href);
   const rule = RULE_LABEL[input.rule] ?? input.rule;
-  const lines = [`*${input.title}*`, input.body, `_${rule}_`];
+  const lines = [`*${escapeSlackText(input.title)}*`, escapeSlackText(input.body), `_${rule}_`];
   if (href) {
     lines.push(`<${href}|Open in Telemetry Tracker>`);
   }
   return JSON.stringify({
-    text: `${input.title}\n${input.body}`,
+    text: escapeSlackText(`${input.title}\n${input.body}`),
+    link_names: false,
     blocks: [
       {
         type: "section",
         text: {
           type: "mrkdwn",
+          verbatim: true,
           text: lines.join("\n"),
         },
       },

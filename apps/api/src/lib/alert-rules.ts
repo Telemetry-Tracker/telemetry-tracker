@@ -121,12 +121,12 @@ export type NoEventsCondition = {
   eventName?: string | null;
 };
 
+type AlertEventPair = { app: string; eventName: string };
+
 export type EventReceivedCondition = {
   type: "EVENT_RECEIVED";
-  app: string;
-  eventName: string;
   environment: string | null;
-};
+} & (AlertEventPair | { pairs: AlertEventPair[] });
 
 export type HeartbeatCondition = {
   type: "HEARTBEAT";
@@ -231,22 +231,37 @@ const heartbeatConditionSchema = z.object({
   environment: environmentSchema,
 });
 
-const eventReceivedConditionSchema = z.object({
+const MAX_ALERT_EVENT_PAIRS = 1000;
+
+const eventReceivedBaseSchema = z.object({
   type: z.literal("EVENT_RECEIVED"),
-  app: z.string().trim().min(1).max(128),
-  eventName: z.string().trim().min(1).max(MAX_ALERT_RULE_EVENT_NAME_LENGTH),
   environment: environmentSchema,
 });
 
-const conditionSchema = z.discriminatedUnion("type", [
-  errorCountConditionSchema,
-  errorRateConditionSchema,
-  sessionDropConditionSchema,
-  newErrorGroupConditionSchema,
-  affectedUsersConditionSchema,
-  quotaPercentConditionSchema,
-  noEventsConditionSchema,
-  heartbeatConditionSchema,
+const eventReceivedConditionSchema = z.union([
+  eventReceivedBaseSchema.extend({
+    pairs: z.array(z.object({
+      app: z.string().min(1).max(128),
+      eventName: z.string().min(1).max(MAX_ALERT_RULE_EVENT_NAME_LENGTH),
+    })).min(1).max(MAX_ALERT_EVENT_PAIRS),
+  }).strict(),
+  eventReceivedBaseSchema.extend({
+    app: z.string().trim().min(1).max(128),
+    eventName: z.string().trim().min(1).max(MAX_ALERT_RULE_EVENT_NAME_LENGTH),
+  }).strict(),
+]);
+
+const conditionSchema = z.union([
+  z.discriminatedUnion("type", [
+    errorCountConditionSchema,
+    errorRateConditionSchema,
+    sessionDropConditionSchema,
+    newErrorGroupConditionSchema,
+    affectedUsersConditionSchema,
+    quotaPercentConditionSchema,
+    noEventsConditionSchema,
+    heartbeatConditionSchema,
+  ]),
   eventReceivedConditionSchema,
 ]);
 
@@ -360,7 +375,7 @@ function normalizeCondition(
         ...(c.eventName ? { eventName: c.eventName } : {}),
       };
     case "EVENT_RECEIVED":
-      return { type: c.type, app: c.app, eventName: c.eventName, environment: c.environment };
+      return c;
     case "HEARTBEAT":
       return {
         type: "HEARTBEAT",
