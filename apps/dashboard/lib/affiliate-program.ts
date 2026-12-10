@@ -28,8 +28,8 @@ export const AFFILIATE_PLAN_LABELS: Record<AffiliateEligiblePlanTier, string> = 
 };
 
 /** Archive the previous edition and update the API enrollment version when publishing new terms. */
-export const AFFILIATE_TERMS_VERSION = "2026-12-14";
-export const AFFILIATE_TERMS_UPDATED = "December 14, 2026";
+export const AFFILIATE_TERMS_VERSION = "2026-12-10";
+export const AFFILIATE_TERMS_UPDATED = "December 10, 2026";
 export const PREVIOUS_AFFILIATE_TERMS_VERSION = "2026-10-06";
 
 /**

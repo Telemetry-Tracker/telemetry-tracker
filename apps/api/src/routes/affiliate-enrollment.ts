@@ -7,7 +7,7 @@ import { isAffiliateFeatureEnabled } from "../lib/affiliates-feature-flag.js";
 import { prisma } from "../lib/db.js";
 
 // Kept in sync with the published dashboard edition by affiliate-program.test.ts.
-export const CURRENT_AFFILIATE_TERMS_VERSION = "2026-12-14";
+export const CURRENT_AFFILIATE_TERMS_VERSION = "2026-12-10";
 
 const affiliateSelect = { code: true, state: true } as const;
 

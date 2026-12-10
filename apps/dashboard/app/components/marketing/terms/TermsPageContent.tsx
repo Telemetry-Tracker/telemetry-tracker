@@ -5,7 +5,6 @@ import { Footer } from "@/app/components/marketing/footer";
 import { Nav } from "@/app/components/marketing/nav";
 import { HOSTED_DASHBOARD_URL, HOSTED_OPERATOR } from "@/lib/hosted-cloud";
 
-const EFFECTIVE = "December 14, 2026";
 const VERSION = "2026.12";
 
 type TermsSection = {
@@ -345,7 +344,7 @@ export function TermsPageContent() {
 
             <div className="mt-8 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
               <span className="rounded-full border border-border bg-surface/70 px-3 py-1 backdrop-blur">
-                Effective {EFFECTIVE}
+                Effective on publication
               </span>
               <span className="rounded-full border border-border bg-surface/70 px-3 py-1 backdrop-blur">
                 Version {VERSION}

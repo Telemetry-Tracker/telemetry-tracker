@@ -909,11 +909,25 @@ testSuite("Native affiliate integration", () => {
       ).toBe("voided");
     });
 
-    it("allows a one-cent payout and preserves mark-as-paid idempotency", async () => {
+    it("allows a one-cent payout under the archived affiliate edition and preserves payout idempotency", async () => {
       const affiliate = await createAffiliate({ code: `threshold-${Date.now()}` });
       const adminEmail = `founder-th-${Date.now()}@example.com`;
       process.env.AFFILIATE_ADMIN_EMAILS = adminEmail;
       const admin = await registerUser({ email: adminEmail });
+
+      const legacyAcceptance = await prisma.affiliateApplication.create({
+        data: {
+          affiliate_id: affiliate.id,
+          name: "Legacy affiliate",
+          email: `${affiliate.code}@example.com`,
+          email_normalized: `${affiliate.code}@example.com`,
+          website_url: "https://example.com",
+          promotion_plan: "Editorial reviews",
+          terms_version: "2026-10-06",
+          terms_accepted_at: new Date("2026-10-06T12:00:00Z"),
+          status: "approved",
+        },
+      });
 
       const small = await prisma.affiliateCommission.create({
         data: {
@@ -962,6 +976,10 @@ testSuite("Native affiliate integration", () => {
       expect(JSON.parse(second.body).idempotent).toBe(true);
       expect(JSON.parse(first.body).payoutId).toBe(JSON.parse(second.body).payoutId);
       expect(await prisma.affiliatePayout.count({ where: { affiliate_id: affiliate.id } })).toBe(1);
+      expect(await prisma.affiliateTermsAcceptance.count({ where: { affiliate_id: affiliate.id } })).toBe(0);
+      expect(await prisma.affiliateApplication.findUnique({ where: { id: legacyAcceptance.id } }))
+        .toEqual(legacyAcceptance);
+      await prisma.affiliateApplication.delete({ where: { id: legacyAcceptance.id } });
     });
 
     async function founderAdmin() {
