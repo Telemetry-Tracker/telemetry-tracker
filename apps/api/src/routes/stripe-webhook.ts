@@ -1,3 +1,4 @@
+import { businessMoney, notifyNativeBusiness } from "../lib/business-telegram.js";
 import type { FastifyInstance } from "fastify";
 import type { Prisma } from "@prisma/client";
 import rateLimit from "@fastify/rate-limit";
@@ -252,6 +253,9 @@ async function processStripeEvent(
             const { notifyBillingAlertEmail } = await import(
               "../lib/notification-email-dispatch.js"
             );
+            if (orgsBefore.length) await notifyNativeBusiness(prisma, "subscription_canceled", sub.id, { enabled: event.livemode, orgId: orgsBefore[0]!.id }).catch(() =>
+              request.log.warn({}, "Could not enqueue business cancellation notification")
+            );
             for (const org of orgsBefore) {
               const periodEndUnix = stripeSubscriptionPeriodEndUnix(sub);
               const periodEnd = periodEndUnix
@@ -269,9 +273,22 @@ async function processStripeEvent(
             break;
           }
           case "invoice.paid": {
+            const invoice = event.data.object as Stripe.Invoice;
+            const details = invoice.parent?.subscription_details;
+            const parent = details?.subscription;
+            const notificationOrgId = details?.metadata?.organization_id;
+            const subscriptionId = typeof parent === "string" ? parent : parent?.id;
+            if (event.livemode && subscriptionId && notificationOrgId && invoice.status === "paid" && invoice.amount_paid > 0) {
+              await notifyNativeBusiness(prisma, "payment_succeeded", invoice.id, { orgId: notificationOrgId, money: businessMoney(invoice.amount_paid, invoice.currency) }).catch(() =>
+                request.log.warn({}, "Could not enqueue business payment notification")
+              );
+              if (invoice.billing_reason === "subscription_create")
+                await notifyNativeBusiness(prisma, "subscription_started", subscriptionId, { orgId: notificationOrgId }).catch(() =>
+                  request.log.warn({}, "Could not enqueue business subscription notification")
+                );
+            }
             const { isAffiliateFeatureEnabled } = await import("../lib/affiliates-feature-flag.js");
             if (!isAffiliateFeatureEnabled()) break;
-            const invoice = event.data.object as Stripe.Invoice;
             await recordCommissionFromInvoice(prisma, invoice, request.log, { stripe });
             break;
           }

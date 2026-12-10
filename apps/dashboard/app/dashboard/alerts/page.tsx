@@ -3,7 +3,7 @@ import {
   fetchProjectAlertEvents,
   fetchProjectAlertSettings,
 } from "@/lib/alert-settings-server";
-import { fetchProjectAlertRules } from "@/lib/alert-rules-server";
+import { fetchAlertEventOptions, fetchProjectAlertRules } from "@/lib/alert-rules-server";
 import {
   fetchProjectWebhookDeliveries,
   fetchProjectWebhooks,
@@ -30,7 +30,7 @@ async function loadCanEdit(): Promise<boolean> {
 }
 
 export default async function AlertsPage() {
-  const [settings, events, rules, webhooks, deliveries, piiResult, canEdit, notificationPrefs] =
+  const [settings, events, rules, webhooks, deliveries, piiResult, canEdit, notificationPrefs, eventOptions] =
     await Promise.all([
       fetchProjectAlertSettings(),
       fetchProjectAlertEvents(),
@@ -40,6 +40,7 @@ export default async function AlertsPage() {
       fetchProjectPiiScrubSettings(),
       loadCanEdit(),
       fetchNotificationPreferences(),
+      fetchAlertEventOptions(),
     ]);
 
   return (
@@ -54,6 +55,7 @@ export default async function AlertsPage() {
       }
       piiSettingsLoadError={piiResult.ok ? null : piiResult.error}
       canEdit={canEdit}
+      eventOptions={eventOptions}
       emailChannelEnabled={notificationPrefs.channels.email}
     />
   );

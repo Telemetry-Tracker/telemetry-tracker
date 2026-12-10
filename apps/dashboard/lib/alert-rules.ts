@@ -30,7 +30,8 @@ export type AlertConditionType =
   | "AFFECTED_USERS"
   | "QUOTA_PERCENT"
   | "NO_EVENTS"
-  | "HEARTBEAT";
+  | "HEARTBEAT"
+  | "EVENT_RECEIVED";
 
 export type ErrorCountCondition = {
   type: "ERROR_COUNT";
@@ -79,6 +80,10 @@ export type NoEventsCondition = {
   eventName?: string | null;
 };
 
+export type EventReceivedCondition = { type: "EVENT_RECEIVED"; app: string; eventName: string; environment: string | null };
+export type EventReceivedConditionDraft = { key: string; type: "EVENT_RECEIVED"; app: string; eventName: string; environment: string };
+export type AlertEventOptions = { apps: string[]; events: { app: string; name: string }[] };
+
 export type HeartbeatCondition = {
   type: "HEARTBEAT";
   windowMinutes: number;
@@ -93,7 +98,8 @@ export type AlertRuleCondition =
   | AffectedUsersCondition
   | QuotaPercentCondition
   | NoEventsCondition
-  | HeartbeatCondition;
+  | HeartbeatCondition
+  | EventReceivedCondition;
 
 export type AlertRuleRow = {
   id: string;
@@ -138,7 +144,8 @@ export type NoEventsConditionDraft = {
 
 export type AlertRuleConditionDraft =
   | ErrorCountConditionDraft
-  | NoEventsConditionDraft;
+  | NoEventsConditionDraft
+  | EventReceivedConditionDraft;
 
 /** Condition types the dashboard editor can author. */
 export type EditableConditionType = AlertRuleConditionDraft["type"];
@@ -205,6 +212,10 @@ export function createEmptyNoEventsCondition(
   };
 }
 
+function createEventReceivedDraft(app = "", eventName = "", environment = ""): EventReceivedConditionDraft {
+  return { key: nextDraftKey(), type: "EVENT_RECEIVED", app, eventName, environment };
+}
+
 export function createDefaultAlertRuleDraft(): AlertRuleFormDraft {
   return {
     name: "",
@@ -250,6 +261,10 @@ export function changeDraftConditionType(
 ): AlertRuleFormDraft {
   const current = draft.conditions[index];
   if (!current || current.type === type) return draft;
+  if (type === "EVENT_RECEIVED") {
+    return { ...draft, conditions: [createEventReceivedDraft("", "", current.environment)],
+      destinationIds: draft.destinationIds.length === 1 && draft.destinationIds[0] === PROJECT_EMAIL_DESTINATION_ID ? [] : draft.destinationIds };
+  }
   const replacement: AlertRuleConditionDraft =
     type === "NO_EVENTS"
       ? createEmptyNoEventsCondition({ environment: current.environment })
@@ -269,7 +284,7 @@ export function updateDraftCondition(
   draft: AlertRuleFormDraft,
   index: number,
   patch: Partial<Omit<ErrorCountConditionDraft, "key" | "type">> &
-    Partial<Omit<NoEventsConditionDraft, "key" | "type">>
+    Partial<Omit<NoEventsConditionDraft, "key" | "type">> & { app?: string }
 ): AlertRuleFormDraft {
   const conditions = draft.conditions.map((c, i) => {
     if (i !== index) return c;
@@ -284,6 +299,9 @@ export function updateDraftCondition(
           ? { environment: patch.environment }
           : {}),
       };
+    }
+    if (c.type === "EVENT_RECEIVED") {
+      return { ...c, app: patch.app ?? c.app, eventName: patch.eventName ?? c.eventName, environment: patch.environment ?? c.environment };
     }
     return {
       ...c,
@@ -322,7 +340,7 @@ export function alertRuleSupportsDashboardEditor(rule: AlertRuleRow): boolean {
   if (rule.conditions.length === 0) return true;
   return rule.conditions.every(
     (c) =>
-      c.type === "ERROR_COUNT" ||
+      c.type === "ERROR_COUNT" || c.type === "EVENT_RECEIVED" ||
       (c.type === "NO_EVENTS" && noEventsConditionIsEditable(c))
   );
 }
@@ -341,6 +359,8 @@ export function draftFromAlertRule(rule: AlertRuleRow): AlertRuleFormDraft {
           environment: c.environment ?? "",
         })
       );
+    } else if (c.type === "EVENT_RECEIVED") {
+      editableConditions.push(createEventReceivedDraft(c.app, c.eventName, c.environment ?? ""));
     } else if (c.type === "NO_EVENTS" && noEventsConditionIsEditable(c)) {
       editableConditions.push(
         createEmptyNoEventsCondition({
@@ -384,6 +404,8 @@ export function conditionTypeLabel(type: AlertConditionType): string {
       return "No events (heartbeat)";
     case "HEARTBEAT":
       return "Heartbeat";
+    case "EVENT_RECEIVED":
+      return "Event received";
     default: {
       const _exhaustive: never = type;
       return _exhaustive;
@@ -422,6 +444,8 @@ function formatConditionSummary(c: AlertRuleCondition): string {
       if (c.eventName) return `no "${c.eventName}" event / ${window}${env}`;
       return `no events / ${window}${env}`;
     }
+    case "EVENT_RECEIVED":
+      return `${c.app} · ${c.eventName}${c.environment ? ` · ${c.environment}` : ""}`;
     case "HEARTBEAT": {
       const env = c.environment ? ` in ${c.environment}` : "";
       return `no telemetry / ${c.windowMinutes}m${env}`;
@@ -513,6 +537,16 @@ export function validateAlertRuleDraft(
   const conditions: AlertRuleCondition[] = [];
   for (let i = 0; i < draft.conditions.length; i++) {
     const c = draft.conditions[i]!;
+    if (c.type === "EVENT_RECEIVED") {
+      const app = c.app.trim();
+      const eventName = c.eventName.trim();
+      const environment = c.environment.trim();
+      if (draft.conditions.length !== 1 || !app || app.length > 128 || !eventName || eventName.length > 200 || environment.length > 64) {
+        return { ok: false, error: "Select one application and enter a valid event name and optional environment" };
+      }
+      conditions.push({ type: "EVENT_RECEIVED", app, eventName, environment: environment || null });
+      continue;
+    }
     if (c.type === "NO_EVENTS") {
       const windowHours = clampInt(
         c.windowHours,
@@ -659,6 +693,8 @@ function isCondition(value: unknown): value is AlertRuleCondition {
           o.eventName === null ||
           typeof o.eventName === "string")
       );
+    case "EVENT_RECEIVED":
+      return typeof o.app === "string" && typeof o.eventName === "string" && isEnvironment(o.environment);
     case "HEARTBEAT":
       return isNonNegativeInt(o.windowMinutes) && isEnvironment(o.environment);
     default:

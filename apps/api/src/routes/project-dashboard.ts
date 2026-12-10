@@ -1512,6 +1512,25 @@ export async function projectDashboardRoutes(
     });
   });
 
+  app.get("/project/alert-event-options", async (request, reply) => {
+    const session = await requireSessionUser(request, reply);
+    if (!session) return;
+    const projectId = await resolveReadProjectIdWithSession(request, reply, session);
+    if (projectId === null) return;
+    const role = await getMembershipRoleForProject(session.userId, projectId);
+    if (!canCreateApiKey(role)) return reply.status(403).send({ error: "Forbidden" });
+    const [apps, seen] = await Promise.all([
+      listProjectApps(prisma, projectId),
+      prisma.$queryRaw<{ app: string; name: string }[]>`
+        SELECT DISTINCT app, name FROM (
+          SELECT app, name FROM "Event" WHERE project_id = ${projectId}
+          ORDER BY created_at DESC LIMIT 10000
+        ) recent WHERE length(name) BETWEEN 1 AND 200 ORDER BY app, name LIMIT 1000
+      `,
+    ]);
+    return reply.send({ apps: apps.map(x => x.name), events: seen });
+  });
+
   app.get("/project/alert-rules", async (request, reply) => {
     const projectId = await resolveReadProjectId(request, reply);
     if (projectId === null) return;

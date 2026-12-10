@@ -1,3 +1,4 @@
+import { notifyNativeBusiness } from "../lib/business-telegram.js";
 import { sanitizeSignupAttribution } from "../lib/signup-attribution.js";
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyPluginOptions } from "fastify";
@@ -197,6 +198,9 @@ export async function authRoutes(
         return reply.status(409).send({ error: "Email already registered" });
       }
       const user = inviteOutcome.user;
+      await notifyNativeBusiness(prisma, "registration", user.id, { email: user.email, orgId: inviteOutcome.organizationId }).catch(() =>
+        request.log.warn("Could not enqueue business registration notification")
+      );
 
       const { notifyTeamMemberJoinedEmail } = await import(
         "../lib/notification-email-dispatch.js"
@@ -256,6 +260,9 @@ export async function authRoutes(
       select: { id: true, email: true, display_name: true },
     });
 
+    await notifyNativeBusiness(prisma, "registration", user.id, { email: user.email }).catch(() =>
+      request.log.warn("Could not enqueue business registration notification")
+    );
     // Capture affiliate referral at registration (if applicable)
     if (referralCode) {
       const { captureUserReferral } = await import("../lib/user-referral-capture.js");

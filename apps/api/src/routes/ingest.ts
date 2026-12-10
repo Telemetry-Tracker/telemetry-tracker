@@ -1,3 +1,5 @@
+import { deliverInstantEmails, enqueueInstantEventAlerts, instantTriggerKey, listInstantEventBindings } from "../lib/event-alerts.js";
+import { businessSettings, enqueueBusinessSignal, eventBusinessSignal, isExternalBusinessProject } from "../lib/business-telegram.js";
 import { recordFirstTelemetry } from "../lib/signup-funnel.js";
 import type {
   FastifyInstance,
@@ -48,6 +50,9 @@ const eventSchema = z.object({
   environment: z.string().optional(),
   release: z.string().optional(),
   name: z.string().min(1),
+  notification_key: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  notification_amount_minor: z.number().int().positive().max(100_000_000).optional(),
+  notification_currency: z.enum(["EUR", "USD"]).optional(),
   user_id: z.string().optional(),
   session_id: z.string().optional(),
   anonymous_id: z.string().optional(),
@@ -145,6 +150,34 @@ function assertIngestAppAllowed(
   return true;
 }
 
+async function storeEvent(request: FastifyRequest, projectId: string, body: z.infer<typeof eventSchema>, notification: Pick<z.infer<typeof eventSchema>, "notification_key" | "notification_amount_minor" | "notification_currency">, preloaded?: Awaited<ReturnType<typeof listInstantEventBindings>>) {
+  const data = {
+    project_id: projectId, app: body.app, platform: body.platform ?? null,
+    environment: normalizeIngestEnvironment(body.environment), release: body.release ?? null,
+    name: body.name, user_id: body.user_id ?? null, session_id: body.session_id ?? null,
+    anonymous_id: body.anonymous_id ?? null, sdk_version: body.sdk_version ?? null,
+    properties: (body.properties ?? undefined) as Prisma.InputJsonValue | undefined,
+  };
+  const settings = businessSettings();
+  const signal = settings && eventBusinessSignal(settings, projectId, request.ingestApiKeyId, {
+    ...data, notification_key: notification.notification_key,
+    notification_amount_minor: notification.notification_amount_minor, notification_currency: notification.notification_currency,
+  });
+  const bindings = (preloaded ?? await listInstantEventBindings(prisma, projectId, [data])).get(instantTriggerKey(data)) ?? [];
+  if ((!signal || !settings?.digest) && !bindings.length) return prisma.event.create({ data });
+  const { row, emails } = await prisma.$transaction(async tx => {
+    const row = await tx.event.create({ data });
+    if (signal && settings?.digest && (signal.kind !== "app_connected" || await isExternalBusinessProject(tx, settings, projectId)))
+      await enqueueBusinessSignal(tx, settings, signal);
+    const emails = await enqueueInstantEventAlerts(tx, projectId, row.id, data, notification.notification_key, bindings);
+    return { row, emails };
+  });
+  if (emails.length) await deliverInstantEmails(prisma, projectId, emails).catch(() =>
+    request.log.warn("Could not enqueue event alert e-mail")
+  );
+  return row;
+}
+
 export async function ingestRoutes(
   app: FastifyInstance,
   _opts: FastifyPluginOptions
@@ -163,21 +196,7 @@ export async function ingestRoutes(
     if (!assertIngestAppAllowed(request, app, reply)) return;
     const planOk = await assertIngestPlanOrReply(prisma, projectId, 1, [app]);
     if (!planOk.ok) return reply.status(planOk.status).send(planOk.body);
-    await prisma.event.create({
-      data: {
-        project_id: projectId,
-        app,
-        platform: body.platform ?? null,
-        environment: normalizeIngestEnvironment(body.environment),
-        release: body.release ?? null,
-        name: body.name,
-        user_id: body.user_id ?? null,
-        session_id: body.session_id ?? null,
-        anonymous_id: body.anonymous_id ?? null,
-        sdk_version: body.sdk_version ?? null,
-        properties: (body.properties ?? undefined) as Prisma.InputJsonValue | undefined,
-      },
-    });
+    await storeEvent(request, projectId, body, parsed.data);
     await recordFirstTelemetry(prisma, projectId);
     void ensureProjectAppsSeenOnIngest(prisma, projectId, [app]).catch(() => {});
     await addIngestUnits(prisma, projectId, 1);
@@ -329,23 +348,12 @@ export async function ingestRoutes(
     const planOk = await assertIngestPlanOrReply(prisma, projectId, n, batchApps);
     if (!planOk.ok) return reply.status(planOk.status).send(planOk.body);
     const denyKeys = await loadProjectPiiDenyKeys(prisma, projectId);
+    const preloaded = await listInstantEventBindings(prisma, projectId, parsed.data.events.map(e => ({
+      app: e.app, name: e.name, environment: normalizeIngestEnvironment(e.environment), properties: e.properties,
+    })));
     for (const raw of parsed.data.events) {
       const body = scrubIngestEventFields(raw, process.env, { denyKeys });
-      await prisma.event.create({
-        data: {
-          project_id: projectId,
-          app: body.app,
-          platform: body.platform ?? null,
-          environment: normalizeIngestEnvironment(body.environment),
-          release: body.release ?? null,
-          name: body.name,
-          user_id: body.user_id ?? null,
-          session_id: body.session_id ?? null,
-          anonymous_id: body.anonymous_id ?? null,
-          sdk_version: body.sdk_version ?? null,
-          properties: (body.properties ?? undefined) as Prisma.InputJsonValue | undefined,
-        },
-      });
+      await storeEvent(request, projectId, body, raw, preloaded);
     }
     if (n > 0) await recordFirstTelemetry(prisma, projectId);
     if (n > 0) {
