@@ -32,21 +32,44 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("event notifica
       const other = await prisma.projectWebhook.create({ data: { project_id: neighbor, provider: "GENERIC", url: "https://example.test/alert" } });
       const event = { app: "Arbitrary connected app", name: "operation.succeeded", environment: "production",
         properties: { email: "private@example.test", message: "content secret" } };
-      const rule = { name: "New outcome", destinationIds: [wh.id],
-        conditions: [{ type: "EVENT_RECEIVED", app: event.app, eventName: event.name, environment: event.environment }] };
+      const secondWebhook = await prisma.projectWebhook.create({ data: {
+        project_id: projectId, provider: "GENERIC", url: "https://example.test/second-alert",
+      } });
+      const secondEvent = { ...event, app: "Another app", name: "file.saved" };
+      const rule = { name: "New outcome", destinationIds: [wh.id, secondWebhook.id],
+        conditions: [{
+          type: "EVENT_RECEIVED",
+          pairs: [event, secondEvent, event].map(({ app, name }) => ({ app, eventName: name })),
+          environment: event.environment,
+        }] };
       expect((await createAlertRule(prisma, projectId, { ...rule, destinationIds: [other.id] })).ok).toBe(false);
       expect((await createAlertRule(prisma, projectId, rule)).ok).toBe(true);
-      expect((await createAlertRule(prisma, projectId, { ...rule, name: "Same channel" })).ok).toBe(true);
+      expect((await createAlertRule(prisma, projectId, {
+        name: "Legacy rule",
+        destinationIds: [wh.id],
+        conditions: [{ type: "EVENT_RECEIVED", app: event.app, eventName: event.name, environment: event.environment }],
+      })).ok).toBe(true);
       expect((await evaluateAlertRulesForProject(prisma, projectId, "scheduled")).fired).toBe(0);
       expect((await listInstantEventBindings(prisma, neighbor, [event])).size).toBe(0);
-      const bindings = (await listInstantEventBindings(prisma, projectId, [event])).get(instantTriggerKey(event))!;
-      expect(bindings).toHaveLength(1);
-      const send = () => prisma.$transaction(tx => enqueueInstantEventAlerts(tx, projectId, randomUUID(), event, "b".repeat(64), bindings));
-      await Promise.all([send(), send(), send()]);
+      const matches = await listInstantEventBindings(prisma, projectId, [
+        event, secondEvent, { ...event, app: secondEvent.app }, { ...event, environment: null },
+      ]);
+      expect(matches.size).toBe(2);
+
+      const send = (trigger: typeof event) => {
+        const bindings = matches.get(instantTriggerKey(trigger))!;
+        expect(bindings).toHaveLength(2);
+        return prisma.$transaction(tx => enqueueInstantEventAlerts(tx, projectId, randomUUID(), trigger, "b".repeat(64), bindings));
+      };
+      await Promise.all([send(event), send(event), send(secondEvent)]);
       const alerts = await prisma.alertEvent.findMany({ where: { project_id: projectId } });
-      expect(alerts).toHaveLength(1);
-      expect(alerts[0]!.body).not.toMatch(/private@example.test|content secret|Arbitrary connected app|operation.succeeded/);
-      expect(await prisma.alertWebhookDelivery.count({ where: { project_id: projectId, webhook_id: wh.id } })).toBe(1);
+      expect(alerts).toHaveLength(4);
+      for (const trigger of [event, secondEvent]) {
+        expect(alerts.filter(alert => alert.body.includes(trigger.app) && alert.body.includes(trigger.name))).toHaveLength(2);
+      }
+      for (const alert of alerts) expect(alert.body).not.toMatch(/private@example.test|content secret/);
+      expect(await prisma.alertWebhookDelivery.count({ where: { project_id: projectId, webhook_id: wh.id } })).toBe(2);
+      expect(await prisma.alertWebhookDelivery.count({ where: { project_id: projectId, webhook_id: secondWebhook.id } })).toBe(2);
     } finally { await prisma.organization.delete({ where: { id: org.id } }); }
   });
 });
