@@ -88,6 +88,8 @@ export function validateProviderWebhookUrl(
   }
   const host = parsed.hostname.toLowerCase();
   const path = parsed.pathname;
+  if (host === "api.telegram.org" && provider !== "TELEGRAM")
+    return { ok: false, error: "Use the Telegram provider to store a Telegram destination securely" };
 
   switch (provider) {
     case "GENERIC":
@@ -143,7 +145,7 @@ export function validateProviderWebhookUrl(
           error: "Telegram URL must use https://api.telegram.org/bot…/sendMessage",
         };
       }
-      if (!/^\/bot[^/]+\/sendMessage\/?$/.test(path)) {
+      if (!/^\/bot\d+:[A-Za-z0-9_-]+\/sendMessage\/?$/.test(path) || parsed.search || parsed.hash || parsed.username || parsed.password || parsed.port) {
         return {
           ok: false,
           error: "Telegram URL path must be /bot<token>/sendMessage",

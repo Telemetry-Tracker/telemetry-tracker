@@ -1,11 +1,9 @@
 import { z } from "zod";
 
-const kinds = [
-  "extension_installed", "registration", "checkout_started", "payment_succeeded",
-  "subscription_started", "subscription_canceled", "first_successful_use",
-  "app_connected", "smart_rescue_first_use",
-] as const;
-export type Kind = typeof kinds[number];
+export type Kind =
+  | "extension_installed" | "registration" | "checkout_started" | "payment_succeeded"
+  | "subscription_started" | "subscription_canceled" | "first_successful_use"
+  | "app_connected" | "smart_rescue_first_use";
 export const products = new Map(Object.entries({
   handoff: "AI Chat Handoff", handoff_folders: "Handoff Folders", "handoff-folders": "Handoff Folders", serieskeeper: "SeriesKeeper",
   smart_rescue_credits: "Smart Rescue", webhook_inbox: "Webhook Inbox & Replay",

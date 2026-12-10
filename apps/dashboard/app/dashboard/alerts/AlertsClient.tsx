@@ -937,7 +937,8 @@ export function AlertsClient({
                 }
               >
                 <input
-                  type="url"
+                  type={webhookProvider === "TELEGRAM" ? "password" : "url"}
+                  autoComplete="off"
                   value={webhookUrl}
                   onChange={(e) => setWebhookUrl(e.target.value)}
                   placeholder={

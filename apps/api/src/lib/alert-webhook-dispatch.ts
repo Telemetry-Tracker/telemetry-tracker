@@ -1,3 +1,4 @@
+import { isEncryptedTelegramUrl, openTelegramUrl, redactTelegramSecret, sealTelegramUrl } from "./telegram-webhook-secret.js";
 import { businessSettings } from "./business-telegram-config.js";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
@@ -434,6 +435,7 @@ export function createPinnedWebhookLookup(pinned: WebhookDnsAddress): (
 }
 
 export function maskWebhookUrl(url: string): string {
+  if (isEncryptedTelegramUrl(url)) return "https://api.telegram.org/***";
   try {
     const parsed = new URL(url);
     const path = parsed.pathname === "/" ? "" : "/***";
@@ -569,7 +571,7 @@ export async function listAlertWebhookDeliveries(
     status: row.status,
     attempt: row.attempt,
     httpStatus: row.http_status,
-    error: row.error,
+    error: row.error == null ? null : redactTelegramSecret(row.error),
     createdAt: row.created_at.toISOString(),
   }));
 }
@@ -638,6 +640,12 @@ export async function createProjectWebhook(
     return { ok: false, error: providerCheck.error, status: 400 };
   }
 
+  let storedUrl = validated.url;
+  if (providerResolved.provider === "TELEGRAM") {
+    try { storedUrl = sealTelegramUrl(validated.url); }
+    catch { return { ok: false, error: "Telegram secure storage is not configured", status: 400 }; }
+  }
+
   const label =
     typeof input.label === "string" && input.label.trim().length > 0
       ? input.label.trim().slice(0, 80)
@@ -670,7 +678,7 @@ export async function createProjectWebhook(
           data: {
             id: randomUUID(),
             project_id: projectId,
-            url: validated.url,
+            url: storedUrl,
             provider: providerResolved.provider,
             config: providerResolved.config,
             label,
@@ -733,6 +741,10 @@ export async function updateProjectWebhook(
       return { ok: false, error: providerCheck.error, status: 400 };
     }
     nextUrl = validated.url;
+    if (existing.provider === "TELEGRAM") {
+      try { nextUrl = sealTelegramUrl(validated.url); }
+      catch { return { ok: false, error: "Telegram secure storage is not configured", status: 400 }; }
+    }
   }
 
   let nextLabel = existing.label;
@@ -905,7 +917,7 @@ export function interpretTelegramBotApiResponse(
       ? `Telegram API error ${errorCode}: ${description}`
       : `Telegram API error: ${description}`
     : "Telegram API returned ok: false";
-  return { ok: false, httpStatus, error: detail.slice(0, 400) };
+  return { ok: false, httpStatus, error: redactTelegramSecret(detail).slice(0, 400) };
 }
 
 function readResponseBodyLimited(
@@ -1053,7 +1065,7 @@ export async function postWebhookOnce(
             ? "Request timed out"
             : e.message
           : "Request failed";
-      resolve({ ok: false, httpStatus: null, error: message.slice(0, 400) });
+      resolve({ ok: false, httpStatus: null, error: (isTelegramHost ? "Telegram connection failed" : message).slice(0, 400) });
     });
 
     req.write(body, "utf8");
@@ -1136,6 +1148,10 @@ export async function sendTestWebhook(
     return { ok: false, error: "Webhook not found", status: 404 };
   }
 
+  let sendUrl: string;
+  try { sendUrl = webhook.provider === "TELEGRAM" ? openTelegramUrl(webhook.url) : webhook.url; }
+  catch { return { ok: false, error: "Telegram destination secret is unavailable", status: 502 }; }
+
   const deliveryId = randomUUID();
   const dedupeKey = `webhook:test:${webhook.id}:${deliveryId}`;
   const channelInput: AlertChannelPayloadInput = {
@@ -1189,7 +1205,7 @@ export async function sendTestWebhook(
   let result: WebhookSendResult;
   try {
     result = await sendImpl({
-      url: webhook.url,
+      url: sendUrl,
       body,
       signature,
       deliveryId,
@@ -1199,6 +1215,10 @@ export async function sendTestWebhook(
     const message =
       e instanceof Error ? e.message.slice(0, 400) : "Request failed";
     result = { ok: false, httpStatus: null, error: message };
+  }
+
+  if (!result.ok && webhook.provider === "TELEGRAM") {
+    result = { ...result, error: "Telegram delivery failed; check the bot, chat ID and Start status" };
   }
 
   // Single-shot test — FAILED (not DEAD) when the destination rejects.

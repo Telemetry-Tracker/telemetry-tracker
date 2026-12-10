@@ -543,7 +543,7 @@ model ProjectWebhook {
   id              String               @id @default(uuid())
   project_id      String               @map("project_id")
   project         Project              @relation(fields: [project_id], references: [id], onDelete: Cascade)
-  /// HTTPS URL (validated on write). May contain a provider-issued secret path segment.
+  /// HTTPS URL (validated on write); Telegram destinations use authenticated ciphertext.
   url             String
   /// Delivery payload format / first-party channel (#223 Slack, #224 Discord, #500 Teams/Telegram).
   provider        AlertWebhookProvider @default(GENERIC)

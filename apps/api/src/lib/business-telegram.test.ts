@@ -1,3 +1,4 @@
+import { sealTelegramUrl } from "./telegram-webhook-secret.js";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { businessDigestSlot, businessSettings, enqueueBusinessDigest, enqueueBusinessSignal, eventBusinessSignal, internalBusinessEmail } from "./business-telegram.js";
@@ -72,10 +73,11 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("business outbo
     const org = await prisma.organization.create({ data: { name: "Business Telegram fixture" } });
     vi.stubEnv("BUSINESS_TELEGRAM", JSON.stringify(config));
     vi.stubEnv("BUSINESS_TELEGRAM_DEDUPE_SECRET", "5".repeat(64));
+    vi.stubEnv("TELEGRAM_WEBHOOK_ENCRYPTION_KEY", "8".repeat(64));
     try {
       await prisma.project.create({ data: { id: projectId, organization_id: org.id, name: "Tacko fixture", slug: "tacko-fixture" } });
       await prisma.projectWebhook.create({ data: { id: webhookId, project_id: projectId,
-        provider: "TELEGRAM", url: "https://api.telegram.org/bot123:test/sendMessage", config: { chatId: "123" } } });
+        provider: "TELEGRAM", url: sealTelegramUrl("https://api.telegram.org/bot123:test/sendMessage"), config: { chatId: "123" } } });
       const s = eventBusinessSignal(settings, projectId, tackoKeyId, event)!;
       const run = () => prisma.$transaction(tx => enqueueBusinessSignal(tx, settings, s));
       expect((await Promise.all([run(), run(), run()])).filter(Boolean)).toHaveLength(1);
