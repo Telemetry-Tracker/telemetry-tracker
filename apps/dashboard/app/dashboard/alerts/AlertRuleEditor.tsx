@@ -23,6 +23,7 @@ import {
   MIN_ERROR_COUNT_THRESHOLD,
   MIN_ERROR_COUNT_WINDOW_MINUTES,
   PROJECT_EMAIL_DESTINATION_ID,
+  type AlertEventOptions,
   type AlertRuleFormDraft,
   type DestinationOption,
   type EditableConditionType,
@@ -38,6 +39,7 @@ export function AlertRuleEditor({
   draft,
   onChange,
   destinations,
+  eventOptions = { apps: [], events: [] },
   pending,
   onSubmit,
   onCancel,
@@ -47,6 +49,7 @@ export function AlertRuleEditor({
   draft: AlertRuleFormDraft;
   onChange: (next: AlertRuleFormDraft) => void;
   destinations: DestinationOption[];
+  eventOptions?: AlertEventOptions;
   pending: boolean;
   onSubmit: () => void;
   onCancel?: () => void;
@@ -62,7 +65,9 @@ export function AlertRuleEditor({
   const orphanDestinationIds = draft.destinationIds.filter(
     (id) => id !== PROJECT_EMAIL_DESTINATION_ID && !knownChannelIds.has(id)
   );
-  const canAddCondition = draft.conditions.length < MAX_ALERT_RULE_CONDITIONS;
+  const instant = draft.conditions.some(c => c.type === "EVENT_RECEIVED");
+  const apps = [...new Set([...eventOptions.apps, ...eventOptions.events.map(e => e.app)])].sort();
+  const canAddCondition = !instant && draft.conditions.length < MAX_ALERT_RULE_CONDITIONS;
 
   function updateCondition(
     index: number,
@@ -147,6 +152,7 @@ export function AlertRuleEditor({
                       className={`${inputClass} max-w-xs`}
                       aria-label={`Condition ${index + 1} type`}
                     >
+                      <option value="EVENT_RECEIVED">{conditionTypeLabel("EVENT_RECEIVED")}</option>
                       <option value="ERROR_COUNT">
                         {conditionTypeLabel("ERROR_COUNT")}
                       </option>
@@ -165,7 +171,37 @@ export function AlertRuleEditor({
                     </SettingsBtn>
                   ) : null}
                 </div>
-                {condition.type === "NO_EVENTS" ? (
+                {condition.type === "EVENT_RECEIVED" ? (
+                  <div className="flex flex-col gap-3">
+                    <label className="text-[12px] text-muted-foreground">
+                      Application
+                      <select className={inputClass} aria-label="Application" disabled={pending} value={condition.app}
+                        onChange={e => updateCondition(index, { app: e.target.value, eventName: "" })}>
+                        <option value="">Select an application</option>
+                        {[...new Set([...apps, ...(condition.app ? [condition.app] : [])])].map(app =>
+                          <option key={app} value={app}>{app}</option>
+                        )}
+                      </select>
+                    </label>
+                    <label className="text-[12px] text-muted-foreground">
+                      Existing event (exact name)
+                      <input className={inputClass} aria-label="Existing event" list={`alert-events-${condition.key}`}
+                        maxLength={MAX_ALERT_RULE_EVENT_NAME_LENGTH} value={condition.eventName}
+                        disabled={pending || !condition.app}
+                        onChange={e => updateCondition(index, { eventName: e.target.value })} />
+                      <datalist id={`alert-events-${condition.key}`}>
+                        {eventOptions.events.filter(e => e.app === condition.app).map(e => <option key={e.name} value={e.name} />)}
+                      </datalist>
+                    </label>
+                    <label className="text-[12px] text-muted-foreground">
+                      Environment (optional)
+                      <input className={inputClass} aria-label="Event environment" maxLength={64}
+                        value={condition.environment} disabled={pending}
+                        onChange={e => updateCondition(index, { environment: e.target.value })} placeholder="production" />
+                    </label>
+                    <p className="text-[12px] text-muted-foreground">Only new matching events trigger. Recipients see the rule name, not event contents. Keep personal data out of the rule name.</p>
+                  </div>
+                ) : condition.type === "NO_EVENTS" ? (
                   <>
                     <fieldset className="mb-3 flex flex-col gap-1.5 text-[12px] text-muted-foreground">
                       <legend className="mb-1">Watch</legend>
@@ -333,7 +369,7 @@ export function AlertRuleEditor({
               </div>
             </div>
           ))}
-          <div>
+          {instant ? null : <div>
             <SettingsBtn
               variant="outline"
               disabled={pending || !canAddCondition}
@@ -343,11 +379,11 @@ export function AlertRuleEditor({
                 ? "Add condition"
                 : `Limit ${MAX_ALERT_RULE_CONDITIONS} conditions`}
             </SettingsBtn>
-          </div>
+          </div>}
         </div>
       </Field>
 
-      <Field
+      {instant ? null : <Field
         label="Cooldown (minutes)"
         hint="Minimum time between alerts from this rule. Heartbeat rules default to their window."
       >
@@ -366,7 +402,7 @@ export function AlertRuleEditor({
           className={narrowInputClass}
           aria-label="Cooldown minutes"
         />
-      </Field>
+      </Field>}
 
       <Field
         label="Destinations"
@@ -463,7 +499,7 @@ export function AlertRuleEditor({
             !draft.name.trim() ||
             draft.conditions.length === 0 ||
             draft.conditions.some(
-              (c) =>
+              (c) => (c.type === "EVENT_RECEIVED" && (!c.app.trim() || !c.eventName.trim())) ||
                 c.type === "NO_EVENTS" &&
                 c.eventScope === "specific" &&
                 !c.eventName.trim()

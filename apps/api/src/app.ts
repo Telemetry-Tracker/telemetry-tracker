@@ -1,3 +1,4 @@
+import { redactTelegramSecret } from "./lib/telegram-webhook-secret.js";
 import { checkInManagementRoutes, checkInPingRoutes } from "./routes/checkins.js";
 import { redactCheckInSecrets } from "./lib/checkin-secrets.js";
 import { signupStatsRoutes } from "./routes/signup-stats.js";
@@ -48,7 +49,7 @@ export async function createApp(): Promise<FastifyInstance> {
         err(error) { return { type: error.name, message: redactCheckInSecrets(error.message ?? ""), stack: redactCheckInSecrets(error.stack ?? "") }; },
       },
       // Filter the serialized line too, including arbitrary log fields/messages.
-      stream: { write(line) { process.stdout.write(redactCheckInSecrets(line)); } },
+      stream: { write(line) { process.stdout.write(redactTelegramSecret(redactCheckInSecrets(line))); } },
     },
     bodyLimit: PAYLOAD_LIMIT,
     genReqId,

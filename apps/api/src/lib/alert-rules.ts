@@ -121,6 +121,13 @@ export type NoEventsCondition = {
   eventName?: string | null;
 };
 
+export type EventReceivedCondition = {
+  type: "EVENT_RECEIVED";
+  app: string;
+  eventName: string;
+  environment: string | null;
+};
+
 export type HeartbeatCondition = {
   type: "HEARTBEAT";
   /** Fire when no events, sessions, or error occurrences arrived in this window. */
@@ -137,7 +144,8 @@ export type AlertRuleCondition =
   | AffectedUsersCondition
   | QuotaPercentCondition
   | NoEventsCondition
-  | HeartbeatCondition;
+  | HeartbeatCondition
+  | EventReceivedCondition;
 
 export type AlertRuleConditionType = AlertRuleCondition["type"];
 
@@ -223,6 +231,13 @@ const heartbeatConditionSchema = z.object({
   environment: environmentSchema,
 });
 
+const eventReceivedConditionSchema = z.object({
+  type: z.literal("EVENT_RECEIVED"),
+  app: z.string().trim().min(1).max(128),
+  eventName: z.string().trim().min(1).max(MAX_ALERT_RULE_EVENT_NAME_LENGTH),
+  environment: environmentSchema,
+});
+
 const conditionSchema = z.discriminatedUnion("type", [
   errorCountConditionSchema,
   errorRateConditionSchema,
@@ -232,12 +247,15 @@ const conditionSchema = z.discriminatedUnion("type", [
   quotaPercentConditionSchema,
   noEventsConditionSchema,
   heartbeatConditionSchema,
+  eventReceivedConditionSchema,
 ]);
 
 const conditionsSchema = z
   .array(conditionSchema)
   .min(1)
-  .max(MAX_CONDITIONS_PER_RULE);
+  .max(MAX_CONDITIONS_PER_RULE)
+  .refine(items => !items.some(x => x.type === "EVENT_RECEIVED") || items.length === 1,
+    { message: "Event received rules use a single condition." });
 
 const destinationIdSchema = z.union([
   z.literal(PROJECT_EMAIL_DESTINATION_ID),
@@ -341,6 +359,8 @@ function normalizeCondition(
         // Only include the key when set so rules without a name serialize exactly as before.
         ...(c.eventName ? { eventName: c.eventName } : {}),
       };
+    case "EVENT_RECEIVED":
+      return { type: c.type, app: c.app, eventName: c.eventName, environment: c.environment };
     case "HEARTBEAT":
       return {
         type: "HEARTBEAT",
@@ -989,6 +1009,8 @@ async function evaluateCondition(
       return evaluateQuotaPercentCondition(prisma, projectId, condition);
     case "NO_EVENTS":
       return evaluateNoEventsCondition(prisma, projectId, condition);
+    case "EVENT_RECEIVED":
+      return { ok: false };
     case "HEARTBEAT":
       return evaluateHeartbeatCondition(prisma, projectId, condition);
     default: {
@@ -1083,7 +1105,7 @@ export async function evaluateAlertRulesForProject(
   let fired = 0;
   for (const rule of rules) {
     if (!rule.enabled) continue;
-    if (rule.conditions.length === 0) continue;
+    if (rule.conditions.length === 0 || rule.conditions.some(c => c.type === "EVENT_RECEIVED")) continue;
     if (path === "ingest" && !ruleNeedsIngestEvaluation(rule)) continue;
     if (path === "scheduled" && !ruleNeedsScheduledEvaluation(rule)) continue;
     evaluated += 1;

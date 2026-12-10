@@ -26,7 +26,8 @@ function Harness({
         setDraft(d);
         onDraft(d);
       }}
-      destinations={[]}
+      destinations={[{ id: "telegram-fixture", label: "Private Telegram", kind: "Telegram", enabled: true }]}
+      eventOptions={{ apps: ["First app", "Second app"], events: [{ app: "First app", name: "order_created" }, { app: "Second app", name: "file_saved" }] }}
       pending={false}
       onSubmit={() => {}}
       submitLabel="Create rule"
@@ -82,5 +83,22 @@ describe("AlertRuleEditor heartbeat conditions", () => {
     expect(
       (screen.getByLabelText("Condition 1 threshold") as HTMLInputElement).value
     ).toBe("7");
+  });
+});
+
+it("selects an existing app and event and hides the periodic-rule settings", () => {
+  const onDraft = vi.fn();
+  render(<Harness initial={createDefaultAlertRuleDraft()} onDraft={onDraft} />);
+  fireEvent.change(screen.getByLabelText("Condition 1 type"), { target: { value: "EVENT_RECEIVED" } });
+  fireEvent.change(screen.getByLabelText("Application"), { target: { value: "Second app" } });
+  expect(screen.queryByLabelText("Cooldown minutes")).toBeNull();
+  const field = screen.getByLabelText("Existing event");
+  const suggestions = document.getElementById(field.getAttribute("list")!);
+  expect(suggestions?.querySelector("option")?.value).toBe("file_saved");
+  fireEvent.change(field, { target: { value: "file_saved" } });
+  fireEvent.change(screen.getByLabelText("Event environment"), { target: { value: "production" } });
+  expect(onDraft.mock.calls.at(-1)?.[0]).toMatchObject({
+    conditions: [{ type: "EVENT_RECEIVED", app: "Second app", eventName: "file_saved", environment: "production" }],
+    destinationIds: [],
   });
 });

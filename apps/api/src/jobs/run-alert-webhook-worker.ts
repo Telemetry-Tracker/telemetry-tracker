@@ -1,3 +1,5 @@
+import { abandonExpiredBusinessDeliveries } from "../lib/alert-webhook-delivery-job.js";
+import { enqueueBusinessDigest } from "../lib/business-telegram.js";
 /**
  * CLI: `pnpm --filter api alert-webhook-worker [-- --once]`
  * Requires `DATABASE_URL`. Claims PENDING/FAILED AlertWebhookDelivery rows and POSTs.
@@ -31,7 +33,17 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  let checkedMinute = -1;
   while (true) {
+    const now = new Date();
+    const minute = Math.floor(now.getTime() / 60_000);
+    if (minute !== checkedMinute) {
+      checkedMinute = minute;
+      await abandonExpiredBusinessDeliveries(prisma, now).catch(() =>
+        console.error("Could not clear ambiguous Telegram deliveries"));
+      if (process.env.BUSINESS_TELEGRAM) await enqueueBusinessDigest(prisma, now).catch(() =>
+        console.error("Could not enqueue Telegram business digest"));
+    }
     const result = await processNextAlertWebhookDelivery({ prisma });
     console.log(JSON.stringify({ ok: true, ...result, at: new Date().toISOString() }));
     if (ONCE) break;

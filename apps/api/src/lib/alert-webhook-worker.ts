@@ -1,3 +1,5 @@
+import { openTelegramUrl } from "./telegram-webhook-secret.js";
+import { businessSettings } from "./business-telegram-config.js";
 /**
  * Alert webhook delivery worker — claim PENDING/FAILED rows, DNS-pin SSRF check, POST, retry/DEAD.
  */
@@ -80,7 +82,11 @@ async function deliverClaimedAlertWebhook(
     },
   });
 
-  if (!webhook || !webhook.enabled) {
+  const business = job.dedupeKey.startsWith("business:");
+  const target = business ? businessSettings(deps.env) : null;
+  if (!webhook || !webhook.enabled || (business && (
+    webhook.provider !== "TELEGRAM" || target?.projectId !== job.projectId || target.webhookId !== job.webhookId
+  ))) {
     const terminal = await failAlertWebhookDeliveryAttempt(deps.prisma, {
       deliveryId: job.id,
       workerId,
@@ -182,6 +188,7 @@ async function deliverClaimedAlertWebhook(
       error: deliveryBody.error,
     };
   }
+  const noAmbiguousRetry = business || (webhook.provider === "TELEGRAM" && job.dedupeKey.startsWith("immediate:event:"));
   const bodyJson = deliveryBody.body;
   const signature =
     webhook.signing_secret && providerUsesSigningSecret(webhook.provider)
@@ -223,13 +230,15 @@ async function deliverClaimedAlertWebhook(
     };
   }
 
-  const result = await sendImpl({
-    url: webhook.url,
-    body: bodyJson,
-    signature,
-    deliveryId: job.id,
-    lookupFn: deps.lookupFn,
-  });
+  const telegram = webhook.provider === "TELEGRAM";
+  let result;
+  if (telegram) {
+    try {
+      result = await sendImpl({ url: openTelegramUrl(webhook.url), body: bodyJson, signature, deliveryId: job.id, lookupFn: deps.lookupFn });
+    } catch { result = { ok: false as const, error: "Telegram destination secret or delivery unavailable", httpStatus: null }; }
+  } else {
+    result = await sendImpl({ url: webhook.url, body: bodyJson, signature, deliveryId: job.id, lookupFn: deps.lookupFn });
+  }
 
   if (result.ok) {
     const completed = await completeAlertWebhookDelivery(deps.prisma, {
@@ -262,9 +271,9 @@ async function deliverClaimedAlertWebhook(
   const terminal = await failAlertWebhookDeliveryAttempt(deps.prisma, {
     deliveryId: job.id,
     workerId,
-    attempt: job.attempt,
+    attempt: noAmbiguousRetry && result.httpStatus !== 429 ? WEBHOOK_MAX_ATTEMPTS : job.attempt,
     httpStatus: result.httpStatus,
-    error: result.error,
+    error: telegram ? "Telegram delivery failed or unconfirmed" : result.error,
     now: nowFn(),
   });
 
@@ -272,6 +281,6 @@ async function deliverClaimedAlertWebhook(
     status: "failed",
     deliveryId: job.id,
     terminal: terminal ?? "DEAD",
-    error: result.error,
+    error: telegram ? "Telegram delivery failed or unconfirmed" : result.error,
   };
 }
