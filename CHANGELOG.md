@@ -11,6 +11,10 @@ Contributors: add user-facing changes under **[Unreleased]** in your PR to `deve
 
 ## [Unreleased]
 
+---
+
+## [1.22.42] - 2026-12-11
+
 ### Changed
 
 - **Next.js error tracking page** (/error-tracking/nextjs): new section "instrumentation-client.ts not running? Check these" (Next.js 15.3+, root vs `src/` and which copy wins, monorepo location, `pageExtensions` naming, browser vs terminal console, synchronous `init()`), plus how to confirm the SDK started (`window.__telemetry_initialized`, `/ingest/session` request, missing-API-key warning); checked on Next.js 16.0.10 and 16.5.1. One new FAQ (visible FAQ matches FAQPage JSON-LD, 6 questions). ([#995](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/995))
