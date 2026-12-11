@@ -137,6 +137,11 @@ const FAQ = [
       "Yes, if nothing catches them. Error boundaries, including error.tsx, do not catch errors in onClick handlers, timeouts or promises, so they reach window.onerror or the unhandledrejection handler. If you catch an error yourself, call trackError in the catch block.",
   },
   {
+    question: "Why is instrumentation-client.ts not running?",
+    answer:
+      "Check four things. You need Next.js 15.3 or later. The file must sit in the Next.js app's own folder, at its root or in src/, not inside app/ and not at the root of a monorepo above the app; if both root and src/ copies exist, only src/instrumentation-client.ts runs. Keep the plain name instrumentation-client.ts even with a custom pageExtensions suffix. And look in the browser console, not the terminal: the file runs in the browser, in next dev and in production builds.",
+  },
+  {
     question: "Does this work on Next.js 14 or 15.0–15.2?",
     answer:
       "The browser SDK does. instrumentation-client.ts needs Next.js 15.3 and onRequestError needs Next.js 15, so on older versions use TelemetryProvider, wrap the app in TelemetryErrorBoundary inside it, and call trackError in your error.tsx files.",
@@ -202,6 +207,7 @@ export default function NextJsErrorTrackingPage() {
       <MarketingGuideLayout
         kicker="Error tracking"
         title="Next.js error tracking"
+        updated="2026-12"
         lede={
           <p>
             <code>@telemetry-tracker/next</code> wraps the core SDK for App Router apps. Call{" "}
@@ -292,7 +298,12 @@ export default function NextJsErrorTrackingPage() {
           so the SDK is ready for a crash on the very first render, and it is not part of the React
           tree, so it keeps running when an error screen replaces your root layout. Set the hosted
           ingest URL (<code>https://api.telemetry-tracker.com</code>), app name, and{" "}
-          <code>NEXT_PUBLIC_TELEMETRY_API_KEY</code> from <strong>Settings → API keys</strong>.
+          <code>NEXT_PUBLIC_TELEMETRY_API_KEY</code> from <strong>Settings → API keys</strong>. If the
+          file never seems to run, see{" "}
+          <a href="#instrumentation-client-not-running" className="text-brand hover:underline">
+            instrumentation-client.ts not running
+          </a>
+          .
         </p>
         <CodeBlock code={nextEnvLocal} lang="bash" caption=".env.local (browser)" />
         <CodeBlock code={INSTRUMENTATION_CLIENT_SNIPPET} lang="ts" caption="instrumentation-client.ts" />
@@ -318,6 +329,67 @@ export default function NextJsErrorTrackingPage() {
           init.
         </p>
         <CodeBlock code={nextProviderSetup} lang="tsx" caption="app/layout.tsx (Next.js 14 to 15.2)" />
+
+        <h2 id="instrumentation-client-not-running">instrumentation-client.ts not running? Check these</h2>
+        <p>
+          Next.js skips the file without an error or warning when it cannot find it, so a typo or a
+          wrong folder looks the same as a broken SDK. Work through this list:
+        </p>
+        <ul>
+          <li>
+            <strong>Next.js version.</strong> The <code>instrumentation-client</code> file convention
+            arrived in Next.js 15.3. On 15.2 and earlier the file is ignored; use{" "}
+            <code>TelemetryProvider</code> as described above.
+          </li>
+          <li>
+            <strong>Location.</strong> Put the file in the Next.js project folder, next to{" "}
+            <code>next.config</code> and <code>package.json</code>, or in its <code>src/</code>{" "}
+            folder. Both places work whether your routes live in <code>app/</code> or{" "}
+            <code>src/app/</code>. A file inside <code>app/</code> or <code>pages/</code> is not
+            picked up.
+          </li>
+          <li>
+            <strong>Two copies.</strong> If both <code>instrumentation-client.ts</code> and{" "}
+            <code>src/instrumentation-client.ts</code> exist, only the <code>src/</code> one runs.
+            Delete the other so you do not edit the wrong file.
+          </li>
+          <li>
+            <strong>Monorepos.</strong> The file belongs in the app&rsquo;s own folder (for example{" "}
+            <code>apps/web/instrumentation-client.ts</code>), not at the repository root.
+          </li>
+          <li>
+            <strong>
+              Custom <code>pageExtensions</code>.
+            </strong>{" "}
+            Keep the plain name <code>instrumentation-client.ts</code>. In our tests a suffixed name
+            such as <code>instrumentation-client.page.ts</code> was ignored, unlike the server{" "}
+            <code>instrumentation.ts</code> file, whose docs ask you to add the suffix.
+          </li>
+          <li>
+            <strong>Wrong console.</strong> The file runs in the browser after the HTML loads and
+            before React hydrates, in <code>next dev</code> and in production builds. A{" "}
+            <code>console.log</code> in it shows up in the browser&rsquo;s DevTools console, not in
+            the terminal running <code>next dev</code>.
+          </li>
+          <li>
+            <strong>Async setup.</strong> Only synchronous top-level code is guaranteed to finish
+            before hydration. Call <code>init()</code> at the top level of the file, not after an{" "}
+            <code>await</code> or inside a dynamic <code>import()</code>.
+          </li>
+        </ul>
+        <p>
+          To confirm the SDK itself started, open the page and type{" "}
+          <code>window.__telemetry_initialized</code> in the browser console: <code>init()</code>{" "}
+          from <code>@telemetry-tracker/next</code> sets it to <code>true</code>. The Network tab
+          also shows a <code>POST</code> to <code>/ingest/session</code> on your ingest URL right
+          after load. A <code>[telemetry] apiKey is not set</code> warning means{" "}
+          <code>NEXT_PUBLIC_TELEMETRY_API_KEY</code> was empty when the app was built.{" "}
+          <code>NEXT_PUBLIC_</code> values are inlined at build time, so set it and rebuild.
+        </p>
+        <p>
+          We checked these cases on Next.js 16.0.10 and 16.5.1 with Turbopack and webpack
+          production builds and <code>next dev</code> (December 2026).
+        </p>
 
         <h2 id="what-is-captured">Which Next.js errors are reported</h2>
         <p>
