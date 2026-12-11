@@ -11,6 +11,10 @@ Contributors: add user-facing changes under **[Unreleased]** in your PR to `deve
 
 ## [Unreleased]
 
+### Changed
+
+- **Next.js error tracking page** (/error-tracking/nextjs): new section "instrumentation-client.ts not running? Check these" (Next.js 15.3+, root vs `src/` and which copy wins, monorepo location, `pageExtensions` naming, browser vs terminal console, synchronous `init()`), plus how to confirm the SDK started (`window.__telemetry_initialized`, `/ingest/session` request, missing-API-key warning); checked on Next.js 16.0.10 and 16.5.1. One new FAQ (visible FAQ matches FAQPage JSON-LD, 6 questions). ([#995](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/995))
+
 ### Added
 
 - **Aggregated read-only views for the Tacko app** (`analytics_tacko_event_daily`, `analytics_tacko_event_15min`): daily and 15-minute counts by event, platform, reason (install/update), source, path, version, previous version, direction and plan, plus a count of distinct anonymous IDs. Owner-rights barrier views, so `analytics_ro` gets counts without SELECT on `Event.properties` or `Event.anonymous_id`; property values are re-validated in SQL. Migration `20261214100000_analytics_tacko_event_views` grants SELECT only when the `analytics_ro` role exists. Rollback: `DROP VIEW public.analytics_tacko_event_15min, public.analytics_tacko_event_daily;`.
