@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { createAlertRule, evaluateAlertRulesForProject } from "./alert-rules.js";
-import { enqueueInstantEventAlerts, instantTriggerKey, listInstantEventBindings } from "./event-alerts.js";
+import { checkoutProductLabel, enqueueInstantEventAlerts, instantTriggerKey, listInstantEventBindings } from "./event-alerts.js";
 import { prisma } from "./db.js";
 
 describe("event notification bindings", () => {
@@ -17,6 +17,53 @@ describe("event notification bindings", () => {
     ])).size).toBe(1);
     expect(await listInstantEventBindings(handler as never, "project", [{ ...trigger, properties: { internal: "true" } }])).toEqual(new Map());
     expect(handler.alertRule.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ project_id: "project" }) }));
+  });
+});
+
+describe("checkout alert detail", () => {
+  const trigger = { app: "Tacko", name: "checkout_started", environment: "production", platform: "web",
+    properties: { product: "handoff", source: "https://private.example.test" } };
+  const receipt = "b".repeat(64);
+  it("includes only known products from production web checkouts with a valid receipt", () => {
+    expect(checkoutProductLabel(trigger, receipt)).toBe("AI Chat Handoff");
+    expect(checkoutProductLabel({ ...trigger, properties: { product: "private@example.test" } }, receipt)).toBeUndefined();
+    expect(checkoutProductLabel({ ...trigger, name: "purchase_confirmed" }, receipt)).toBeUndefined();
+    expect(checkoutProductLabel({ ...trigger, environment: "preview" }, receipt)).toBeUndefined();
+    expect(checkoutProductLabel({ ...trigger, platform: "chrome-extension" }, receipt)).toBeUndefined();
+    expect(checkoutProductLabel(trigger, undefined)).toBeUndefined();
+  });
+
+  it("adds the catalog product only to matched active Telegram destinations without changing deduplication", async () => {
+    const webhookId = randomUUID();
+    const genericId = randomUUID();
+    const seen = new Map<string, { body: string; dedupe_key: string }>();
+    const tx = {
+      alertEvent: { createMany: vi.fn(async ({ data }: { data: { body: string; dedupe_key: string } }) => {
+        if (seen.has(data.dedupe_key)) return { count: 0 };
+        seen.set(data.dedupe_key, data);
+        return { count: 1 };
+      }) },
+      projectWebhook: { findMany: vi.fn(async ({ where }: { where: { provider?: string } }) =>
+        where.provider === "TELEGRAM" ? [{ id: webhookId }] : []) },
+    };
+    const bindings = [{ id: webhookId, label: "Tacko · Checkout started" },
+      { id: genericId, label: "Checkout" }, { id: "project-email", label: "Checkout" }];
+    const emit = () => enqueueInstantEventAlerts(tx as never, "project", randomUUID(), trigger, receipt, bindings);
+    const emails = await emit();
+    expect(emails).toHaveLength(1);
+    expect(emails[0]?.body).not.toContain("Product:");
+    expect(await emit()).toEqual([]);
+    expect(tx.projectWebhook.findMany).toHaveBeenCalledWith({
+      where: { project_id: "project", id: { in: [webhookId, genericId] }, provider: "TELEGRAM", enabled: true, deleted_at: null },
+      select: { id: true },
+    });
+    const bodies = [...seen.values()].map(({ body }) => body);
+    expect(bodies).toEqual([
+      "Event received: checkout_started (application: Tacko).\nProduct: AI Chat Handoff",
+      "Event received: checkout_started (application: Tacko).",
+      "Event received: checkout_started (application: Tacko).",
+    ]);
+    expect(bodies.join("\n")).not.toMatch(/private|source/i);
   });
 });
 

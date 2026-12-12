@@ -4,8 +4,9 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { parseStoredConditions, resolveDestinationIds } from "./alert-rules.js";
 import { enqueueAlertWebhookDeliveries } from "./alert-webhook-dispatch.js";
 import { notifyProjectMembersByEmail } from "./notification-email-dispatch.js";
+import { products } from "./business-telegram-config.js";
 
-type Trigger = { app: string; name: string; environment: string | null; properties?: unknown };
+type Trigger = { app: string; name: string; environment: string | null; platform?: string | null; properties?: unknown };
 type Binding = { id: string; label: string };
 export function eventIsInternal(properties: unknown) {
   if (typeof properties !== "object" || properties === null) return false;
@@ -60,12 +61,31 @@ export function instantTriggerKey(e: Trigger) {
 }
 
 const href = "/dashboard/alerts";
+export function checkoutProductLabel(trigger: Trigger, notificationKey: string | undefined) {
+  // The trusted checkout producer supplies a receipt generated from its server-side
+  // session ID. Never display that receipt or the incoming property itself.
+  if (trigger.name !== "checkout_started" || trigger.environment !== "production" || trigger.platform !== "web"
+    || !notificationKey || !/^[a-f0-9]{64}$/.test(notificationKey)
+    || typeof trigger.properties !== "object" || trigger.properties === null) return undefined;
+  const { product } = trigger.properties as Record<string, unknown>;
+  return typeof product === "string" ? products.get(product) : undefined;
+}
+
 export async function enqueueInstantEventAlerts(tx: Prisma.TransactionClient, projectId: string, eventId: string,
   trigger: Trigger, notificationKey: string | undefined, bindings: Binding[]) {
   const emails: DashboardNotificationItem[] = [];
   if (eventIsInternal(trigger.properties)) return emails;
-  const body = `Event received: ${trigger.name} (application: ${trigger.app}).`;
+  const baseBody = `Event received: ${trigger.name} (application: ${trigger.app}).`;
+  const product = checkoutProductLabel(trigger, notificationKey);
+  const webhookIds = product ? bindings.map(binding => binding.id).filter(id => id !== "project-email") : [];
+  const telegramIds = webhookIds.length ? new Set((await tx.projectWebhook.findMany({
+    where: { project_id: projectId, id: { in: webhookIds }, provider: "TELEGRAM", enabled: true, deleted_at: null },
+    select: { id: true },
+  })).map(webhook => webhook.id)) : undefined;
   for (const binding of bindings) {
+    const body = product && telegramIds?.has(binding.id)
+      ? `${baseBody}\nProduct: ${product}`
+      : baseBody;
     const hash = createHash("sha256").update(JSON.stringify([
       // Using an opaque optional receipt, not the ingest API credential.
       binding.id, instantTriggerKey(trigger), notificationKey ?? eventId,
