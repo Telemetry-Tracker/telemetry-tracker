@@ -27,6 +27,34 @@ describe("loadProjectPiiDenyKeys", () => {
     expect(projectPiiScrubCacheHas("proj-b")).toBe(true);
   });
 
+  it("coalesces cold lookups by project without sharing results across projects", async () => {
+    const findFirst = vi.fn(async ({ where }) => ({ pii_scrub_settings: { denyKeys: [where.id] } }));
+    const prisma = { project: { findFirst } } as unknown as PrismaClient;
+    const requests = Array.from({ length: 64 }, (_, i) =>
+      loadProjectPiiDenyKeys(prisma, i % 2 ? "project-b" : "project-a", 1_000)
+    );
+    expect(await Promise.all(requests)).toEqual(
+      Array.from({ length: 64 }, (_, i) => [i % 2 ? "project-b" : "project-a"])
+    );
+    expect(findFirst).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not restore stale PII settings when invalidation races a pending read", async () => {
+    type Row = { pii_scrub_settings: { denyKeys: string[] } };
+    let finishOldRead!: (row: Row) => void;
+    const findFirst = vi.fn()
+      .mockImplementationOnce(() => new Promise<Row>((resolve) => { finishOldRead = resolve; }))
+      .mockResolvedValueOnce({ pii_scrub_settings: { denyKeys: ["new-key"] } });
+    const prisma = { project: { findFirst } } as unknown as PrismaClient;
+    const old = loadProjectPiiDenyKeys(prisma, "project", 1_000);
+    await Promise.resolve();
+    clearProjectPiiScrubSettingsCache("project");
+    const fresh = loadProjectPiiDenyKeys(prisma, "project", 1_001);
+    finishOldRead({ pii_scrub_settings: { denyKeys: ["old-key"] } });
+    expect(await Promise.all([old, fresh])).toEqual([["new-key"], ["new-key"]]);
+    expect(findFirst).toHaveBeenCalledTimes(2);
+  });
+
   it("releases expired entries even when the expired project never returns", async () => {
     const findFirst = vi.fn().mockResolvedValue({ pii_scrub_settings: { denyKeys: ["private"] } });
     const prisma = { project: { findFirst } } as unknown as PrismaClient;

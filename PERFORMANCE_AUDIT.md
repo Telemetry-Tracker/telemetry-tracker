@@ -309,4 +309,56 @@ Med okrevanjem sta bila vrha heap/RSS v MiB pri API-ju 72,5/244,0 → 76,1/248,4
 
 ### Regresije
 
-API build in 28 od 28 ciljnih API testov so uspešni, vključno s štirimi integracijskimi testi na lokalnem PostgreSQL. Pokrivajo iztek števcev, aktivne omejitve, izolacijo PII, atomski ingest, obračunsko mejo, prevzem opravil, retry in outbox. Uspešnih je tudi 24 testov SDK Core in 6 testov SDK Node. Spremembe so omejene na čiščenje procesnega stanja v API-ju. Produkcijske objave ni bilo. Faza 7 se ni začela.
+API build in 28 od 28 ciljnih API testov so uspešni, vključno s štirimi integracijskimi testi na lokalnem PostgreSQL. Pokrivajo iztek števcev, aktivne omejitve, izolacijo PII, atomski ingest, obračunsko mejo, prevzem opravil, retry in outbox. Uspešnih je tudi 24 testov SDK Core in 6 testov SDK Node. Spremembe so omejene na čiščenje procesnega stanja v API-ju. Produkcijske objave ni bilo.
+
+## Faza 7 — Concurrency & Request Optimization
+
+### Podvojena branja API-ja in dashboarda
+
+Izhodišče je `8d29a851`. Meritve so lokalne na Node 24.10.0 in PostgreSQL 16.9 s sintetičnimi podatki. Vsak scenarij branja je imel ogrevanje in pet merjenih ponovitev na različico. Primerjava Events uporablja dejanske strežniške funkcije strani, isti lokalni API in iste vhodne filtre. Meri hkratno branje podatkov brez izrisa v brskalniku.
+
+| Scenarij | Pred → po | Čas skupine, mediana pred → po |
+|---|---:|---:|
+| 128 hkratnih hladnih branj PII za isti projekt | 128 → 1 SQL poizvedba | 7,29 → 0,32 ms |
+| 8 hkratnih nalaganj Events v isti seji in z istimi filtri | 24 → 3 HTTP klici | 74,0 → 42,4 ms |
+
+- PII cache združi samo neodgovorjena branja istega projekta. Invalidacija ob spremembi odstrani tudi čakajoče branje iz zemljevida. Če stari odgovor prispe pozneje, pobere aktualne nastavitve in ne obnovi zastarelega vnosa. Obstoječi TTL in začasni fallback pri nedosegljivi bazi ostajata.
+- Events ločeno souporabi identičen seznam, povzetek in možnosti filtrov. Ključ vsebuje celotno pot s parametri, sejo, projekt in organizacijo. Po končani zahtevi se ključ sprosti. Overview in oba navigacijska povzetka že združujejo branja. Njihovi ključi zdaj vključujejo tudi sejo in dejanski organizacijski kontekst. Kontrola je pri 32 hkratnih klicih iste seje še vedno izmerila en klic, različne seje pa prejmejo lastne odgovore tudi pri enakem projektu. Notifications uporablja dva različna obsega za predal in organizacijsko stran. Obstoječi klici za ta obsega so ostali ločeni.
+
+### SDK, počasna povezava in backpressure
+
+Tri izmenične ponovitve za vsako različico. Core uporablja paket desetih dogodkov in kontroliran `fetch`. Pri popolni ustavitvi je bilo oddanih 2.000 zaporedno označenih dogodkov, pri počasnem transportu pa 400 v enem sunku in 75 ms zakasnitve na odgovor.
+
+| Metrika | Pred → po |
+|---|---:|
+| Paketi v teku ob ustavitvi | 200 → 4 |
+| Dodatni heap po GC ob ustavitvi | 808–809 → 444–445 KiB |
+| Dogodki, poslani natanko enkrat po sprostitvi | 2.000 → 2.000 |
+| Vrh paketov v teku pri 75 ms zakasnitve | 40 → 4 |
+| Čas do zaključka vseh 400 dogodkov, mediana | 78 → 771 ms |
+
+Do štirje običajni paketi SDK Core tečejo vzporedno. Preostali počakajo v FIFO vrsti v že serializirani obliki z izvirnim ciljem in konfiguracijo, tudi prek `init()` ali `shutdown()`. `flush()` počaka na praznjenje in zaključek. `pendingEventCount()` šteje tudi pakete, ki še niso bili poslani. Ob HTTP zavrnitvi ali napaki transporta SDK izpiše opozorilo brez novega retryja. Deduplikacija istega objekta napake je vezana na konfiguracijo SDK, da menjava najemnika ne zatre prijave. Node uporablja isti Core.
+
+Smisel omejitve je zmanjšanje sunkov na transport in API, s ceno daljšega praznjenja pri večjih sunkih. Med nedosegljivostjo se odvečno delo kopiči v pomnilniški vrsti. Trajne hrambe ali trde meje vrste brez zavračanja ni mogoče zagotoviti z obstoječim sinhronim `trackEvent()`. Brskalniški `keepalive` ob skrivanju strani lahko preseže omejitev štirih, da lahko poskusi poslati tudi čakajoče dogodke. Brskalniške omejitve velikosti `keepalive` in izguba procesa ostajajo omejitve. Izmerjena omejitev se nanaša na običajne event batch zahteve. Posamični ingest pri izključenem batchingu, session in error transport imajo prejšnje obnašanje.
+
+### Sočasni zapis, najemniki in kvote
+
+Dva ločena procesa Fastify sta nad istim lokalnim PostgreSQL sprejela 16 hkratnih HTTP zahtev na krog. Pet krogov na scenarij in različico, s svežim projektom in ogretim ingest ključem. Časi vključujejo tudi zavrnitve. Prikazane so mediane p50 in p95 posameznih krogov, kjer je p95 pri 16 zahtevah maksimum.
+
+| Scenarij | Rezultat pred → po | p50 pred → po (ms) | p95 pred → po (ms) |
+|---|---|---:|---:|
+| Sočasni začetki iste seje | 1 vrstica, 6–15 obračunskih enot → 1 vrstica, 1 enota | 10,13 → 12,50 | 12,15 → 21,66 |
+| 16 napak, ena preostala mesečna enota | 16 → 1 shranjena pojavitev in enota | 10,85 → 15,37 | 12,74 → 22,94 |
+| Mešanica session, error in event, ena preostala mesečna enota | 11 → 1 porabljena enota | 9,59 → 9,81 | 11,83 → 15,52 |
+| Nova imena aplikacij, eno preostalo mesto od petih | 10–17 → 5 registriranih imen | 7,73 → 12,54 | 9,86 → 16,75 |
+
+- Za prvi zapis seje PostgreSQL serializira tekmece s ključem projekt, session ID in aplikacija. Po prevzemu ključavnice se obstoj seje znova preveri. Spremembe in zapiranje obstoječe seje še vedno ne porabijo enote, tudi pri polni kvoti. V scenariju ponovitve seje je vseh 16 zahtev še vedno uspešnih.
+- Error ingest v isti transakciji zapiše skupino in pojavitev ter rezervira kvoto. Trk pri ustvarjanju skupine ne prekine transakcije. Števec skupine in mesečna poraba se razveljavita skupaj z zavrnjeno pojavitvijo. Neodvisne uspešne pojavitve z enakim fingerprintom ostanejo ločene. Ciljni test z enakim fingerprintom v dveh najemnikih potrdi ločene skupine, vrstice in obračun.
+- Sprejem novega imena aplikacije se med ingestom in ročno registracijo odloči pod isto projektno ključavnico. Ponovni pregled in rezervacija mesta sta v isti transakciji kot zapis. Ob zavrnjeni mesečni kvoti se razveljavi tudi sprejem imena. Zaradi transakcij in zaklepanja se p95 pri tem namensko sočasnem vzorcu zviša. Mesečna kvota in število aplikacij sta preverjena med procesi. RPS token bucket ostaja omejitev na proces v hosted in self-hosted postavitvah.
+- Batch dogodki še naprej hranijo vsak sprejeti zapis. Obstoječi receipt deduplicira obvestila. Primerjava enakega telesa ne zadošča za varno združevanje dveh dogodkov brez identifikatorja zahteve.
+
+### Lease in regresije
+
+V dveh ločenih delovnih procesih sta Webhook in Brief pred in po spremembah dosegla po en začetni prevzem in en ponovni prevzem po izteku. Guarded zaključevanje starega lastnika se je zavrnilo, novi lastnik pa je zaključil. Webhook pot in dosedanja obravnava dvoumnega izida dostave sta ohranjeni. Brief je prej lahko objavil rezultat, preden je preveril pravico do zaključka. Zdaj je zapis rezultata v isti transakciji kot zaključek lastnika. Ciljna testa potrdita en zapis pri veljavnem lastništvu in nič pri izgubljenem. Zunanji ponudniki v preizkusu niso bili klicani.
+
+Uspešnih je 128 ciljnih testov, 79 API, 36 SDK Core, 6 SDK Node in 7 dashboard. Uspešni so tudi API build, SDK Core build in preverjanje tipov produkcijskih datotek dashboarda. Polni dashboard `tsc` poroča o napakah v nespremenjenih testnih datotekah zunaj faze. Nabor ne predstavlja večurnega testa dostave ali merjenja produkcijskega prometa. Produkcijske objave ni bilo. Faza 8 se ni začela.

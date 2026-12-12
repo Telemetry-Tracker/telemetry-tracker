@@ -65,9 +65,14 @@ export async function distinctAppsForProject(
   return rows.map((row) => row.app);
 }
 
+/** Serialize admission of new labels across registration and all ingest routes. */
+export async function lockProjectAppAdmission(tx: Pick<PrismaClient, "$executeRaw">, projectId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('project-app-admission'), hashtext(${projectId}))`;
+}
+
 /** Count unique app labels (registry + telemetry) for plan enforcement. */
 export async function countDistinctAppsInProject(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "$queryRaw">,
   projectId: string
 ): Promise<number> {
   const rows = await prisma.$queryRaw<{ n: bigint }[]>`
@@ -90,7 +95,7 @@ export async function countDistinctAppsInProject(
  * Which of the given labels already exist in ProjectApp or telemetry.
  */
 export async function findAppsAlreadyRegisteredInProject(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "$queryRaw">,
   projectId: string,
   appLabels: string[]
 ): Promise<Set<string>> {
@@ -145,51 +150,54 @@ export async function registerProjectApp(
     };
   }
 
-  const existing = await prisma.projectApp.findFirst({
-    where: { project_id: projectId, name },
-  });
-  if (existing && !existing.deleted_at) {
-    const updated =
-      frameworkRaw && frameworkRaw !== existing.framework
-        ? await prisma.projectApp.update({
-            where: { id: existing.id },
-            data: { framework: frameworkRaw },
-          })
-        : existing;
-    return { ok: true, app: updated, created: false };
-  }
-
-  const already = await findAppsAlreadyRegisteredInProject(prisma, projectId, [name]);
-  if (!already.has(name)) {
-    const total = await countDistinctAppsInProject(prisma, projectId);
-    if (total + 1 > limits.maxAppsPerProject) {
-      return {
-        ok: false,
-        error: "App limit reached for this project (plan limit).",
-        code: "max_apps_per_project",
-      };
+  return prisma.$transaction(async (tx) => {
+    await lockProjectAppAdmission(tx, projectId);
+    const existing = await tx.projectApp.findFirst({
+      where: { project_id: projectId, name },
+    });
+    if (existing && !existing.deleted_at) {
+      const updated =
+        frameworkRaw && frameworkRaw !== existing.framework
+          ? await tx.projectApp.update({
+              where: { id: existing.id },
+              data: { framework: frameworkRaw },
+            })
+          : existing;
+      return { ok: true, app: updated, created: false };
     }
-  }
 
-  if (existing?.deleted_at) {
-    const revived = await prisma.projectApp.update({
-      where: { id: existing.id },
+    const already = await findAppsAlreadyRegisteredInProject(tx, projectId, [name]);
+    if (!already.has(name)) {
+      const total = await countDistinctAppsInProject(tx, projectId);
+      if (total + 1 > limits.maxAppsPerProject) {
+        return {
+          ok: false,
+          error: "App limit reached for this project (plan limit).",
+          code: "max_apps_per_project",
+        };
+      }
+    }
+
+    if (existing?.deleted_at) {
+      const revived = await tx.projectApp.update({
+        where: { id: existing.id },
+        data: {
+          deleted_at: null,
+          framework: frameworkRaw ?? existing.framework,
+        },
+      });
+      return { ok: true, app: revived, created: true };
+    }
+
+    const created = await tx.projectApp.create({
       data: {
-        deleted_at: null,
-        framework: frameworkRaw ?? existing.framework,
+        project_id: projectId,
+        name,
+        framework: frameworkRaw,
       },
     });
-    return { ok: true, app: revived, created: true };
-  }
-
-  const created = await prisma.projectApp.create({
-    data: {
-      project_id: projectId,
-      name,
-      framework: frameworkRaw,
-    },
+    return { ok: true, app: created, created: true };
   });
-  return { ok: true, app: created, created: true };
 }
 
 /**

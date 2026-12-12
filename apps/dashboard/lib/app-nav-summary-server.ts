@@ -1,4 +1,4 @@
-import { coalesceApiRequest } from "@/lib/api-inflight";
+import { coalesceScopedApiRequest } from "@/lib/scoped-api-inflight";
 import { dashboardApiFetch } from "@/lib/dashboard-api";
 import type { AppNavSummary } from "@/lib/app-nav-summary-types";
 
@@ -8,8 +8,7 @@ export async function fetchAppNavSummariesForLayout(
 ): Promise<Record<string, AppNavSummary>> {
   if (!projectId) return {};
 
-  const key = `app-nav-summary:${projectId}:${organizationId ?? ""}`;
-  return coalesceApiRequest(key, async () => {
+  return coalesceScopedApiRequest("/api/apps/nav-summary", projectId, organizationId, async () => {
     const res = await dashboardApiFetch("/api/apps/nav-summary", undefined, {
       projectIdOverride: projectId,
       ...(organizationId ? { organizationIdOverride: organizationId } : {}),

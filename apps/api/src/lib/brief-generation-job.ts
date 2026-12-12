@@ -185,7 +185,7 @@ export async function claimNextBriefGenerationJob(
 }
 
 export async function completeBriefGenerationJob(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "briefGenerationJob">,
   input: { jobId: string; workerId: string; now: Date }
 ): Promise<boolean> {
   const result = await prisma.briefGenerationJob.updateMany({

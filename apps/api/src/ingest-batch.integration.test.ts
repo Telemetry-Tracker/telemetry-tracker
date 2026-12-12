@@ -94,6 +94,8 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("event batch at
         conditions: [{ type: "EVENT_RECEIVED", app: event.app, eventName: event.name, environment: event.environment }],
       });
       expect(rule.ok).toBe(true);
+      // Isolate contention on the monthly quota from first app-label admission.
+      await prisma.projectApp.create({ data: { project_id: project.id, name: event.app } });
       const yearMonth = currentYearMonth();
       await prisma.usageMonthly.create({ data: { project_id: project.id, year_month: yearMonth, ingest_units: 249_998 } });
       const send = (id: string) => app.inject({

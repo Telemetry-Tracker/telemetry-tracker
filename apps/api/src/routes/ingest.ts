@@ -12,9 +12,9 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/db.js";
 import { createIngestAuthPreHandler, requireIngestProjectId } from "../middleware/ingest-auth.js";
-import { assertIngestPlanOrReply, getMonthlyIngestUsed, monthlyIngestQuotaResponse } from "../lib/plan-enforcement.js";
+import { admitIngestApps, assertIngestPlanOrReply, getMonthlyIngestUsed, monthlyIngestQuotaResponse, type IngestPlanRejection } from "../lib/plan-enforcement.js";
 import { ensureProjectAppsSeenOnIngest } from "../lib/project-apps.js";
-import { addIngestUnits, reserveEventIngestUnits } from "../lib/usage-meter.js";
+import { reserveIngestUnits } from "../lib/usage-meter.js";
 import { notifyNewErrorGroupEmail } from "../lib/notification-email-dispatch.js";
 import { maybeNotifyErrorSpike } from "../lib/error-spike-alert.js";
 import { maybeEvaluateAlertRules } from "../lib/alert-rules.js";
@@ -42,7 +42,7 @@ import { normalizeIngestEnvironment } from "../lib/ingest-environment.js";
  * 1. Organization / 2. Project / 3. ApiKey — Prisma schema
  * 4. Ingest auth middleware — `createIngestAuthPreHandler`
  * 5. `project_id` on all writes — below
- * 6. Usage metering — `addIngestUnits` (basic monthly rollup)
+ * 6. Usage metering — atomic monthly quota reservation
  */
 
 const eventSchema = z.object({
@@ -153,7 +153,47 @@ function assertIngestAppAllowed(
 
 type IngestEvent = z.infer<typeof eventSchema>;
 
-class EventQuotaExceeded extends Error {}
+type IngestPlan = Awaited<ReturnType<typeof assertIngestPlanOrReply>>;
+
+class IngestAppLimitExceeded extends Error {
+  constructor(readonly rejection: IngestPlanRejection) {
+    super("Ingest app limit exceeded");
+  }
+}
+
+class IngestQuotaExceeded extends Error {
+  constructor(readonly plan: Extract<IngestPlan, { ok: true }>) {
+    super("Monthly ingest quota exceeded");
+  }
+}
+
+function sendIngestRejection(reply: FastifyReply, projectId: string, rejection: Extract<IngestPlan, { ok: false }>) {
+  const { code, used, limit } = rejection.body;
+  if (code === "monthly_ingest_quota" && typeof used === "number" && typeof limit === "number" && used >= limit) {
+    void maybeNotifyQuotaAlerts(prisma, projectId).catch(() => {});
+  }
+  return reply.status(rejection.status).send(rejection.body);
+}
+
+async function sendReservationRejection(reply: FastifyReply, projectId: string, error: unknown) {
+  if (error instanceof IngestAppLimitExceeded) return sendIngestRejection(reply, projectId, error.rejection);
+  if (!(error instanceof IngestQuotaExceeded)) throw error;
+  const { yearMonth, monthlyIngestLimit } = error.plan;
+  const used = await getMonthlyIngestUsed(prisma, projectId, yearMonth);
+  return sendIngestRejection(reply, projectId, { ok: false, ...monthlyIngestQuotaResponse(monthlyIngestLimit, used) });
+}
+
+async function admitApps(tx: Prisma.TransactionClient, projectId: string, plan: Extract<IngestPlan, { ok: true }>) {
+  const rejection = await admitIngestApps(tx, projectId, plan.appAdmission);
+  if (rejection) throw new IngestAppLimitExceeded(rejection);
+}
+
+async function reserveIngest(tx: Prisma.TransactionClient, projectId: string, units: number, plan: Extract<IngestPlan, { ok: true }>) {
+  await recordFirstTelemetry(tx, projectId);
+  if (!await reserveIngestUnits(tx, projectId, plan.yearMonth, units, plan.monthlyIngestLimit)) {
+    throw new IngestQuotaExceeded(plan);
+  }
+}
 
 async function ingestEvents(
   request: FastifyRequest, reply: FastifyReply, projectId: string, events: IngestEvent[],
@@ -163,7 +203,7 @@ async function ingestEvents(
   }
   const apps = events.map(({ app }) => app);
   const plan = await assertIngestPlanOrReply(prisma, projectId, events.length, apps);
-  if (!plan.ok) return reply.status(plan.status).send(plan.body);
+  if (!plan.ok) return sendIngestRejection(reply, projectId, plan);
   if (events.length === 0) {
     void maybeNotifyQuotaAlerts(prisma, projectId).catch(() => {});
     return reply.status(204).send();
@@ -213,6 +253,7 @@ async function ingestEvents(
   let emails;
   try {
     emails = await prisma.$transaction(async (tx) => {
+      await admitApps(tx, projectId, plan);
       await tx.event.createMany({ data });
       if (settings && orderedSignals.length) {
         const hasConnected = orderedSignals.some(({ kind }) => kind === "app_connected");
@@ -222,18 +263,11 @@ async function ingestEvents(
         }
       }
       const pendingEmails = await enqueueInstantEventAlertsBatch(tx, projectId, immediate);
-      await recordFirstTelemetry(tx, projectId);
-      if (!await reserveEventIngestUnits(tx, projectId, plan.yearMonth, data.length, plan.monthlyIngestLimit)) {
-        throw new EventQuotaExceeded();
-      }
+      await reserveIngest(tx, projectId, data.length, plan);
       return pendingEmails;
     }, { timeout: 15_000 });
   } catch (error) {
-    if (!(error instanceof EventQuotaExceeded)) throw error;
-    const used = await getMonthlyIngestUsed(prisma, projectId, plan.yearMonth);
-    if (used >= plan.monthlyIngestLimit) void maybeNotifyQuotaAlerts(prisma, projectId).catch(() => {});
-    const quota = monthlyIngestQuotaResponse(plan.monthlyIngestLimit, used);
-    return reply.status(quota.status).send(quota.body);
+    return sendReservationRejection(reply, projectId, error);
   }
 
   if (emails.length) await deliverInstantEmails(prisma, projectId, emails).catch(() =>
@@ -270,119 +304,135 @@ export async function ingestRoutes(
     if (!assertIngestAppAllowed(request, app, reply)) return;
     const piiSettings = await loadProjectPiiScrubSettings(prisma, projectId);
     const scrubSessionEmail = piiSettings.scrubSessionUserEmail;
-    
+
     // Check if session exists to determine if this counts as new telemetry
     const existing = await findIngestSession(prisma, projectId, body.session_id, app);
-    const isNewSession = !existing;
-    
-    // Closing a session only sets `ended_at` — no new telemetry; must not be blocked by quota.
-    if (existing && body.ended_at) {
-      await prisma.session.update({
-        where: { id: existing.id },
-        data: {
-          ended_at: new Date(body.ended_at),
-          ...(existing.app !== app ? { app } : {}),
-          ...sessionContextPatch(body, scrubSessionEmail),
-        },
-      });
-      return reply.status(204).send();
+
+    // Updating or closing an existing session does not consume quota.
+    async function writeSession(db: Prisma.TransactionClient, current: typeof existing) {
+      if (current && body.ended_at) {
+        await db.session.update({
+          where: { id: current.id },
+          data: {
+            ended_at: new Date(body.ended_at),
+            ...(current.app !== app ? { app } : {}),
+            ...sessionContextPatch(body, scrubSessionEmail),
+          },
+        });
+        return;
+      }
+
+      const scrubbedEmail = scrubIngestSessionUserEmail(
+        body.user_email ?? null,
+        scrubSessionEmail
+      );
+      const startedAt = body.started_at ? new Date(body.started_at) : new Date();
+      const endedAt = body.ended_at ? new Date(body.ended_at) : null;
+
+      // Identity timestamp: use provided identity_updated_at (no fallback to started_at).
+      // Clamp to server time (prevent future timestamps) and no earlier than started_at.
+      let identityUpdatedAt: Date | null = null;
+      if (body.identity_updated_at) {
+        const clientTimestamp = new Date(body.identity_updated_at);
+        const now = new Date();
+        const clamped = new Date(Math.min(clientTimestamp.getTime(), now.getTime()));
+        identityUpdatedAt = new Date(Math.max(clamped.getTime(), startedAt.getTime()));
+      }
+
+      await db.$executeRaw`
+        INSERT INTO "Session" (
+          id, project_id, session_id, app, platform, environment, release,
+          user_id, user_email, anonymous_id, country, device_browser, device_os,
+          sdk_version, started_at, ended_at, identity_updated_at
+        ) VALUES (
+          gen_random_uuid(),
+          ${projectId},
+          ${body.session_id},
+          ${app},
+          ${body.platform ?? null},
+          ${normalizeIngestEnvironment(body.environment)},
+          ${body.release ?? null},
+          ${body.user_id ?? null},
+          ${scrubbedEmail === undefined ? null : scrubbedEmail},
+          ${body.anonymous_id ?? null},
+          ${body.country ?? null},
+          ${body.device_browser ?? null},
+          ${body.device_os ?? null},
+          ${body.sdk_version ?? null},
+          ${startedAt},
+          ${endedAt},
+          ${identityUpdatedAt}
+        )
+        ON CONFLICT (project_id, session_id, app) DO UPDATE SET
+          user_id = CASE
+            WHEN EXCLUDED.identity_updated_at IS NOT NULL AND "Session".identity_updated_at IS NOT NULL
+            THEN
+              CASE
+                WHEN EXCLUDED.identity_updated_at > "Session".identity_updated_at
+                THEN COALESCE(EXCLUDED.user_id, "Session".user_id)
+                ELSE "Session".user_id
+              END
+            ELSE COALESCE(EXCLUDED.user_id, "Session".user_id)
+          END,
+          user_email = CASE
+            WHEN EXCLUDED.identity_updated_at IS NOT NULL AND "Session".identity_updated_at IS NOT NULL
+            THEN
+              CASE
+                WHEN EXCLUDED.identity_updated_at > "Session".identity_updated_at
+                THEN COALESCE(EXCLUDED.user_email, "Session".user_email)
+                ELSE "Session".user_email
+              END
+            ELSE COALESCE(EXCLUDED.user_email, "Session".user_email)
+          END,
+          identity_updated_at = CASE
+            WHEN EXCLUDED.identity_updated_at IS NOT NULL AND "Session".identity_updated_at IS NOT NULL
+            THEN
+              CASE
+                WHEN EXCLUDED.identity_updated_at > "Session".identity_updated_at
+                THEN EXCLUDED.identity_updated_at
+                ELSE "Session".identity_updated_at
+              END
+            WHEN EXCLUDED.identity_updated_at IS NOT NULL
+            THEN EXCLUDED.identity_updated_at
+            ELSE "Session".identity_updated_at
+          END,
+          anonymous_id = COALESCE(EXCLUDED.anonymous_id, "Session".anonymous_id),
+          country = COALESCE(EXCLUDED.country, "Session".country),
+          device_browser = COALESCE(EXCLUDED.device_browser, "Session".device_browser),
+          device_os = COALESCE(EXCLUDED.device_os, "Session".device_os),
+          sdk_version = COALESCE(EXCLUDED.sdk_version, "Session".sdk_version),
+          platform = COALESCE(EXCLUDED.platform, "Session".platform),
+          environment = COALESCE(EXCLUDED.environment, "Session".environment),
+          release = COALESCE(EXCLUDED.release, "Session".release),
+          ended_at = GREATEST("Session".ended_at, EXCLUDED.ended_at)
+      `;
+
     }
-    
-    // For new sessions, check quota before proceeding
-    if (isNewSession) {
-      const planOk = await assertIngestPlanOrReply(prisma, projectId, 1, [app]);
-      if (!planOk.ok) return reply.status(planOk.status).send(planOk.body);
-    }
-    
-    // Use native INSERT ... ON CONFLICT for atomic upsert (Prisma's upsert does SELECT-then-INSERT)
-    const scrubbedEmail = scrubIngestSessionUserEmail(
-      body.user_email ?? null,
-      scrubSessionEmail
-    );
-    const startedAt = body.started_at ? new Date(body.started_at) : new Date();
-    const endedAt = body.ended_at ? new Date(body.ended_at) : null;
-    
-    // Identity timestamp: use provided identity_updated_at (no fallback to started_at).
-    // Clamp to server time (prevent future timestamps) and no earlier than started_at.
-    let identityUpdatedAt: Date | null = null;
-    if (body.identity_updated_at) {
-      const clientTimestamp = new Date(body.identity_updated_at);
-      const now = new Date();
-      const clamped = new Date(Math.min(clientTimestamp.getTime(), now.getTime()));
-      identityUpdatedAt = new Date(Math.max(clamped.getTime(), startedAt.getTime()));
-    }
-    
-    await prisma.$executeRaw`
-      INSERT INTO "Session" (
-        id, project_id, session_id, app, platform, environment, release,
-        user_id, user_email, anonymous_id, country, device_browser, device_os,
-        sdk_version, started_at, ended_at, identity_updated_at
-      ) VALUES (
-        gen_random_uuid(),
-        ${projectId},
-        ${body.session_id},
-        ${app},
-        ${body.platform ?? null},
-        ${normalizeIngestEnvironment(body.environment)},
-        ${body.release ?? null},
-        ${body.user_id ?? null},
-        ${scrubbedEmail === undefined ? null : scrubbedEmail},
-        ${body.anonymous_id ?? null},
-        ${body.country ?? null},
-        ${body.device_browser ?? null},
-        ${body.device_os ?? null},
-        ${body.sdk_version ?? null},
-        ${startedAt},
-        ${endedAt},
-        ${identityUpdatedAt}
-      )
-      ON CONFLICT (project_id, session_id, app) DO UPDATE SET
-        user_id = CASE
-          WHEN EXCLUDED.identity_updated_at IS NOT NULL AND "Session".identity_updated_at IS NOT NULL
-          THEN 
-            CASE 
-              WHEN EXCLUDED.identity_updated_at > "Session".identity_updated_at
-              THEN COALESCE(EXCLUDED.user_id, "Session".user_id)
-              ELSE "Session".user_id
-            END
-          ELSE COALESCE(EXCLUDED.user_id, "Session".user_id)
-        END,
-        user_email = CASE
-          WHEN EXCLUDED.identity_updated_at IS NOT NULL AND "Session".identity_updated_at IS NOT NULL
-          THEN 
-            CASE 
-              WHEN EXCLUDED.identity_updated_at > "Session".identity_updated_at
-              THEN COALESCE(EXCLUDED.user_email, "Session".user_email)
-              ELSE "Session".user_email
-            END
-          ELSE COALESCE(EXCLUDED.user_email, "Session".user_email)
-        END,
-        identity_updated_at = CASE
-          WHEN EXCLUDED.identity_updated_at IS NOT NULL AND "Session".identity_updated_at IS NOT NULL
-          THEN 
-            CASE 
-              WHEN EXCLUDED.identity_updated_at > "Session".identity_updated_at
-              THEN EXCLUDED.identity_updated_at
-              ELSE "Session".identity_updated_at
-            END
-          WHEN EXCLUDED.identity_updated_at IS NOT NULL
-          THEN EXCLUDED.identity_updated_at
-          ELSE "Session".identity_updated_at
-        END,
-        anonymous_id = COALESCE(EXCLUDED.anonymous_id, "Session".anonymous_id),
-        country = COALESCE(EXCLUDED.country, "Session".country),
-        device_browser = COALESCE(EXCLUDED.device_browser, "Session".device_browser),
-        device_os = COALESCE(EXCLUDED.device_os, "Session".device_os),
-        sdk_version = COALESCE(EXCLUDED.sdk_version, "Session".sdk_version),
-        platform = COALESCE(EXCLUDED.platform, "Session".platform),
-        environment = COALESCE(EXCLUDED.environment, "Session".environment),
-        release = COALESCE(EXCLUDED.release, "Session".release),
-        ended_at = GREATEST("Session".ended_at, EXCLUDED.ended_at)
-    `;
-    
-    if (isNewSession) {
-      await recordFirstTelemetry(prisma, projectId);
-      await addIngestUnits(prisma, projectId, 1);
+
+    try {
+      if (existing) {
+        await writeSession(prisma, existing);
+        if (body.ended_at) return reply.status(204).send();
+      } else {
+        const rejection = await prisma.$transaction(async (tx) => {
+          // Serialize first writes for this logical session across API instances.
+          const lockKey = JSON.stringify([projectId, body.session_id, app]);
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ingest-session'), hashtext(${lockKey}))`;
+          const current = await findIngestSession(tx, projectId, body.session_id, app);
+          if (current) {
+            await writeSession(tx, current);
+            return;
+          }
+          const plan = await assertIngestPlanOrReply(tx, projectId, 1, [app]);
+          if (!plan.ok) return plan;
+          await admitApps(tx, projectId, plan);
+          await writeSession(tx, null);
+          await reserveIngest(tx, projectId, 1, plan);
+        }, { timeout: 15_000 });
+        if (rejection) return sendIngestRejection(reply, projectId, rejection);
+      }
+    } catch (error) {
+      return sendReservationRejection(reply, projectId, error);
     }
     void ensureProjectAppsSeenOnIngest(prisma, projectId, [app]).catch(() => {});
     void maybeNotifyQuotaAlerts(prisma, projectId).catch(() => {});
@@ -410,37 +460,46 @@ export async function ingestRoutes(
     const release = normalizeMapReleaseLabel(body.release);
     if (!assertIngestAppAllowed(request, app, reply)) return;
     const planOk = await assertIngestPlanOrReply(prisma, projectId, 1, [app]);
-    if (!planOk.ok) return reply.status(planOk.status).send(planOk.body);
+    if (!planOk.ok) return sendIngestRejection(reply, projectId, planOk);
     const fingerprint = computeFingerprint(body.message, body.stack);
     const platform = body.platform ?? null;
     const environment = normalizeIngestEnvironment(body.environment);
-    const { group: errorGroup, isNew } = await findOrCreateErrorGroup(prisma, {
-      projectId,
-      fingerprint,
-      message: body.message,
-      top_stack: body.stack?.split("\n")[0]?.trim() ?? null,
-      app,
-      environment,
-      release,
-      platform,
-    });
-    await prisma.errorOccurrence.create({
-      data: {
-        error_group_id: errorGroup.id,
-        stack: body.stack ?? null,
-        release,
-        platform,
-        environment,
-        context: (body.context ?? undefined) as Prisma.InputJsonValue | undefined,
-        session_id: body.session_id ?? null,
-        user_id: body.user_id ?? null,
-        anonymous_id: body.anonymous_id ?? null,
-        sdk_version: body.sdk_version ?? null,
-      },
-    });
-    await recordFirstTelemetry(prisma, projectId);
+    let errorGroupResult;
+    try {
+      errorGroupResult = await prisma.$transaction(async (tx) => {
+        await admitApps(tx, projectId, planOk);
+        const result = await findOrCreateErrorGroup(tx, {
+          projectId,
+          fingerprint,
+          message: body.message,
+          top_stack: body.stack?.split("\n")[0]?.trim() ?? null,
+          app,
+          environment,
+          release,
+          platform,
+        });
+        await tx.errorOccurrence.create({
+          data: {
+            error_group_id: result.group.id,
+            stack: body.stack ?? null,
+            release,
+            platform,
+            environment,
+            context: (body.context ?? undefined) as Prisma.InputJsonValue | undefined,
+            session_id: body.session_id ?? null,
+            user_id: body.user_id ?? null,
+            anonymous_id: body.anonymous_id ?? null,
+            sdk_version: body.sdk_version ?? null,
+          },
+        });
+        await reserveIngest(tx, projectId, 1, planOk);
+        return result;
+      }, { timeout: 15_000 });
+    } catch (error) {
+      return sendReservationRejection(reply, projectId, error);
+    }
+    const { group: errorGroup, isNew } = errorGroupResult;
     void ensureProjectAppsSeenOnIngest(prisma, projectId, [app]).catch(() => {});
-    await addIngestUnits(prisma, projectId, 1);
     if (isNew) {
       void notifyNewErrorGroupEmail(prisma, projectId, errorGroup);
     }

@@ -12,9 +12,7 @@ export { WEB_VITAL_EVENT_NAME, installWebVitals, rateWebVital, buildWebVitalProp
 export { SANITIZED_GLOBAL_ERROR_DEDUPE_WINDOW_MS, SANITIZED_GLOBAL_ERROR_MAX_PER_WINDOW, isSanitizedBrowserScriptError, sanitizedGlobalErrorDedupeKey, shouldReportSanitizedGlobalError, clearSanitizedGlobalErrorDedupe, createSanitizedGlobalErrorDedupeStore, buildSanitizedScriptErrorContext, } from "./sanitized-script-error.js";
 const ANON_STORAGE_KEY = "tacko_telemetry_anon_id";
 /** In-flight ingest promises so a later fatal flush can await trackError(e); throw e. */
-const inFlightIngest = new WeakMap();
-/** Completed error reports — WeakSet so we never mutate frozen/sealed Error objects. */
-const reportedErrors = new WeakSet();
+const errorDedupByConfig = new WeakMap();
 let anonymousId = null;
 let fallbackIdSeq = 0;
 function bytesToUuid(bytes) {
@@ -290,6 +288,8 @@ export function init(c) {
     const preservedUserId = preserveIdentity ? userId : null;
     const preservedUserEmail = preserveIdentity ? userEmail : null;
     const preservedIdentityTimestamp = preserveIdentity ? identityUpdatedAt : null;
+    if (config)
+        flushEvents();
     if (sessionId) {
         endSession(); // This clears identityUpdatedAt
     }
@@ -396,39 +396,48 @@ async function send(path, body) {
         console.warn("[telemetry] send error:", e);
     }
 }
-function flushEvents() {
-    const cfg = getConfigOrNull();
-    if (!cfg || eventQueue.length === 0)
-        return;
-    const batch = eventQueue.splice(0, eventQueue.length);
-    sendEventBatch(cfg, batch, false);
-}
+const MAX_CONCURRENT_EVENT_BATCHES = 4;
+const waitingBatches = [];
+let waitingEventCount = 0;
 /** Batch requests still in flight, so flush() can await them. */
 const inFlightBatches = new Set();
+function pumpEventBatches(keepalive) {
+    while (waitingBatches.length > 0 && (keepalive || inFlightBatches.size < MAX_CONCURRENT_EVENT_BATCHES)) {
+        const batch = waitingBatches.shift();
+        waitingEventCount -= batch.count;
+        sendEventBatch(batch, keepalive);
+    }
+}
+function flushEvents(keepalive = false) {
+    const cfg = getConfigOrNull();
+    if (cfg && eventQueue.length > 0) {
+        const events = eventQueue.splice(0, eventQueue.length);
+        try {
+            waitingBatches.push({ config: cfg, body: serializeEventBatch(cfg, events), count: events.length });
+            waitingEventCount += events.length;
+        }
+        catch (e) {
+            console.warn("[telemetry] batch send error:", e);
+        }
+    }
+    pumpEventBatches(keepalive);
+}
 /** Number of events queued but not yet sent. */
 export function pendingEventCount() {
-    return eventQueue.length;
+    return eventQueue.length + waitingEventCount;
 }
-/**
- * Send all queued events now and resolve once every in-flight batch request
- * has settled. Never rejects. Batching for long-running processes is unchanged.
- */
+/** Send all queued events and wait for every batch request to settle. Never rejects. */
 export async function flush() {
     flushEvents();
     while (inFlightBatches.size > 0) {
         await Promise.allSettled([...inFlightBatches]);
     }
 }
-/** Flush queued events with keepalive for tab hide / unload (CLS and short visits). */
+/** Tab hide / unload cannot wait for active network requests to settle. */
 function flushEventsKeepalive() {
-    const cfg = getConfigOrNull();
-    if (!cfg || eventQueue.length === 0)
-        return;
-    const batch = eventQueue.splice(0, eventQueue.length);
-    sendEventBatch(cfg, batch, true);
+    flushEvents(true);
 }
-function sendEventBatch(cfg, batch, keepalive) {
-    const base = cfg.ingestUrl.replace(/\/$/, "");
+function serializeEventBatch(cfg, batch) {
     const anonId = getAnonymousId();
     const events = batch.map((e) => ({
         app: cfg.app,
@@ -442,15 +451,26 @@ function sendEventBatch(cfg, batch, keepalive) {
         sdk_version: SDK_VERSION,
         properties: e.properties,
     }));
+    return JSON.stringify({ events });
+}
+function sendEventBatch(batch, keepalive) {
+    const base = batch.config.ingestUrl.replace(/\/$/, "");
     try {
         const p = fetch(`${base}/ingest/batch`, {
             method: "POST",
-            headers: buildIngestHeaders(cfg),
-            body: JSON.stringify({ events }),
+            headers: buildIngestHeaders(batch.config),
+            body: batch.body,
             ...(keepalive ? { keepalive: true } : {}),
         })
+            .then((response) => {
+            if (!response.ok)
+                console.warn("[telemetry] batch ingest failed:", response.status);
+        })
             .catch((e) => console.warn("[telemetry] batch send error:", e))
-            .finally(() => inFlightBatches.delete(p));
+            .finally(() => {
+            inFlightBatches.delete(p);
+            pumpEventBatches(false);
+        });
         inFlightBatches.add(p);
     }
     catch (e) {
@@ -516,10 +536,16 @@ export function ingestError(error, context) {
         if (!cfg)
             return Promise.resolve();
         const err = toReportableError(error);
-        const existing = inFlightIngest.get(err);
+        let dedup = errorDedupByConfig.get(cfg);
+        if (!dedup) {
+            dedup = { inFlight: new WeakMap(), reported: new WeakSet() };
+            errorDedupByConfig.set(cfg, dedup);
+        }
+        const { inFlight, reported } = dedup;
+        const existing = inFlight.get(err);
         if (existing)
             return existing;
-        if (reportedErrors.has(err)) {
+        if (reported.has(err)) {
             return Promise.resolve();
         }
         let message = err.message;
@@ -539,7 +565,7 @@ export function ingestError(error, context) {
             }
         }
         // Non-mutating dedupe — safe for Object.freeze / seal / preventExtensions.
-        reportedErrors.add(err);
+        reported.add(err);
         const pending = send("/ingest/error", {
             message,
             stack: stack ?? undefined,
@@ -549,9 +575,9 @@ export function ingestError(error, context) {
         })
             .catch(() => { })
             .finally(() => {
-            inFlightIngest.delete(err);
+            inFlight.delete(err);
         });
-        inFlightIngest.set(err, pending);
+        inFlight.set(err, pending);
         return pending;
     }
     catch {

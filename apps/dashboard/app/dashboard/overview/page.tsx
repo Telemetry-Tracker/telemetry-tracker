@@ -58,7 +58,7 @@ import {
   resolveMetricsUntilIso,
 } from "@/lib/time-range";
 import { firstQueryValue } from "@/lib/search-params";
-import { coalesceOverviewRequest } from "@/lib/api-inflight";
+import { coalesceScopedApiRequest } from "@/lib/scoped-api-inflight";
 import { dashboardApiFetch } from "@/lib/dashboard-api";
 import { dashboardDebug } from "@/lib/dashboard-debug";
 import { fetchDashboardBootstrap } from "@/lib/dashboard-bootstrap-server";
@@ -131,7 +131,7 @@ async function getOverview(
   const path = `/api/overview?${params.toString()}`;
   const cacheKey = `${scope.projectId}:${scope.organizationId ?? ""}:${path}`;
 
-  return coalesceOverviewRequest(cacheKey, async () => {
+  return coalesceScopedApiRequest(path, scope.projectId, scope.organizationId, async () => {
     const started = Date.now();
     dashboardDebug("overview", "fetch start", { cacheKey });
     const res = await dashboardApiFetch(path, undefined, {

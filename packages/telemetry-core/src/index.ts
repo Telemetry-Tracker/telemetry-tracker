@@ -48,9 +48,10 @@ export {
 const ANON_STORAGE_KEY = "tacko_telemetry_anon_id";
 
 /** In-flight ingest promises so a later fatal flush can await trackError(e); throw e. */
-const inFlightIngest = new WeakMap<object, Promise<void>>();
-/** Completed error reports — WeakSet so we never mutate frozen/sealed Error objects. */
-const reportedErrors = new WeakSet<object>();
+const errorDedupByConfig = new WeakMap<TelemetryConfig, {
+  inFlight: WeakMap<object, Promise<void>>;
+  reported: WeakSet<object>;
+}>();
 
 let anonymousId: string | null = null;
 
@@ -385,6 +386,7 @@ export function init(c: TelemetryConfig): void {
   const preservedUserEmail = preserveIdentity ? userEmail : null;
   const preservedIdentityTimestamp = preserveIdentity ? identityUpdatedAt : null;
   
+  if (config) flushEvents();
   if (sessionId) {
     endSession(); // This clears identityUpdatedAt
   }
@@ -503,25 +505,42 @@ async function send(path: string, body: Record<string, unknown>): Promise<void> 
   }
 }
 
-function flushEvents(): void {
-  const cfg = getConfigOrNull();
-  if (!cfg || eventQueue.length === 0) return;
-  const batch = eventQueue.splice(0, eventQueue.length);
-  sendEventBatch(cfg, batch, false);
-}
+const MAX_CONCURRENT_EVENT_BATCHES = 4;
+type EventBatch = { config: TelemetryConfig; body: string; count: number };
+const waitingBatches: EventBatch[] = [];
+let waitingEventCount = 0;
 
 /** Batch requests still in flight, so flush() can await them. */
 const inFlightBatches = new Set<Promise<unknown>>();
 
-/** Number of events queued but not yet sent. */
-export function pendingEventCount(): number {
-  return eventQueue.length;
+function pumpEventBatches(keepalive: boolean): void {
+  while (waitingBatches.length > 0 && (keepalive || inFlightBatches.size < MAX_CONCURRENT_EVENT_BATCHES)) {
+    const batch = waitingBatches.shift()!;
+    waitingEventCount -= batch.count;
+    sendEventBatch(batch, keepalive);
+  }
 }
 
-/**
- * Send all queued events now and resolve once every in-flight batch request
- * has settled. Never rejects. Batching for long-running processes is unchanged.
- */
+function flushEvents(keepalive = false): void {
+  const cfg = getConfigOrNull();
+  if (cfg && eventQueue.length > 0) {
+    const events = eventQueue.splice(0, eventQueue.length);
+    try {
+      waitingBatches.push({ config: cfg, body: serializeEventBatch(cfg, events), count: events.length });
+      waitingEventCount += events.length;
+    } catch (e) {
+      console.warn("[telemetry] batch send error:", e);
+    }
+  }
+  pumpEventBatches(keepalive);
+}
+
+/** Number of events queued but not yet sent. */
+export function pendingEventCount(): number {
+  return eventQueue.length + waitingEventCount;
+}
+
+/** Send all queued events and wait for every batch request to settle. Never rejects. */
 export async function flush(): Promise<void> {
   flushEvents();
   while (inFlightBatches.size > 0) {
@@ -529,16 +548,12 @@ export async function flush(): Promise<void> {
   }
 }
 
-/** Flush queued events with keepalive for tab hide / unload (CLS and short visits). */
+/** Tab hide / unload cannot wait for active network requests to settle. */
 function flushEventsKeepalive(): void {
-  const cfg = getConfigOrNull();
-  if (!cfg || eventQueue.length === 0) return;
-  const batch = eventQueue.splice(0, eventQueue.length);
-  sendEventBatch(cfg, batch, true);
+  flushEvents(true);
 }
 
-function sendEventBatch(cfg: TelemetryConfig, batch: QueuedEvent[], keepalive: boolean): void {
-  const base = cfg.ingestUrl.replace(/\/$/, "");
+function serializeEventBatch(cfg: TelemetryConfig, batch: QueuedEvent[]): string {
   const anonId = getAnonymousId();
   const events = batch.map((e) => ({
     app: cfg.app,
@@ -552,15 +567,26 @@ function sendEventBatch(cfg: TelemetryConfig, batch: QueuedEvent[], keepalive: b
     sdk_version: SDK_VERSION,
     properties: e.properties,
   }));
+  return JSON.stringify({ events });
+}
+
+function sendEventBatch(batch: EventBatch, keepalive: boolean): void {
+  const base = batch.config.ingestUrl.replace(/\/$/, "");
   try {
     const p: Promise<unknown> = fetch(`${base}/ingest/batch`, {
       method: "POST",
-      headers: buildIngestHeaders(cfg),
-      body: JSON.stringify({ events }),
+      headers: buildIngestHeaders(batch.config),
+      body: batch.body,
       ...(keepalive ? { keepalive: true } : {}),
     })
+      .then((response) => {
+        if (!response.ok) console.warn("[telemetry] batch ingest failed:", response.status);
+      })
       .catch((e) => console.warn("[telemetry] batch send error:", e))
-      .finally(() => inFlightBatches.delete(p));
+      .finally(() => {
+        inFlightBatches.delete(p);
+        pumpEventBatches(false);
+      });
     inFlightBatches.add(p);
   } catch (e) {
     console.warn("[telemetry] batch send error:", e);
@@ -641,10 +667,16 @@ export function ingestError(
 
     const err = toReportableError(error);
 
-    const existing = inFlightIngest.get(err);
+    let dedup = errorDedupByConfig.get(cfg);
+    if (!dedup) {
+      dedup = { inFlight: new WeakMap(), reported: new WeakSet() };
+      errorDedupByConfig.set(cfg, dedup);
+    }
+    const { inFlight, reported } = dedup;
+    const existing = inFlight.get(err);
     if (existing) return existing;
 
-    if (reportedErrors.has(err)) {
+    if (reported.has(err)) {
       return Promise.resolve();
     }
 
@@ -665,7 +697,7 @@ export function ingestError(
     }
 
     // Non-mutating dedupe — safe for Object.freeze / seal / preventExtensions.
-    reportedErrors.add(err);
+    reported.add(err);
 
     const pending = send("/ingest/error", {
       message,
@@ -676,10 +708,10 @@ export function ingestError(
     })
       .catch(() => {})
       .finally(() => {
-        inFlightIngest.delete(err);
+        inFlight.delete(err);
       });
 
-    inFlightIngest.set(err, pending);
+    inFlight.set(err, pending);
     return pending;
   } catch {
     // Never let telemetry-internal failures escape into the caller's crash path.

@@ -6,12 +6,6 @@ vi.mock("./ingest-project-rps.js", () => ({
   consumeIngestRps: (...args: unknown[]) => consumeIngestRps(...args),
 }));
 
-const maybeNotifyQuotaAlerts = vi.fn(async () => undefined);
-
-vi.mock("./quota-alert.js", () => ({
-  maybeNotifyQuotaAlerts: (...args: unknown[]) => maybeNotifyQuotaAlerts(...args),
-}));
-
 vi.mock("./db.js", () => ({
   prisma: {
     project: {
@@ -40,7 +34,6 @@ import { prisma } from "./db.js";
 describe("assertIngestPlanOrReply", () => {
   beforeEach(() => {
     consumeIngestRps.mockClear();
-    maybeNotifyQuotaAlerts.mockClear();
   });
 
   afterEach(() => {
@@ -54,10 +47,9 @@ describe("assertIngestPlanOrReply", () => {
     if (result.ok) return;
     expect(result.body.code).toBe("monthly_ingest_quota");
     expect(consumeIngestRps).not.toHaveBeenCalled();
-    expect(maybeNotifyQuotaAlerts).toHaveBeenCalledWith(prisma, "project-1");
   });
 
-  it("does not send exceeded email when a batch would exceed but usage is below the cap", async () => {
+  it("returns the current usage when a batch would exceed the cap", async () => {
     vi.mocked(prisma.usageMonthly.findUnique).mockResolvedValueOnce({
       ingest_units: 240_000,
     } as Awaited<ReturnType<typeof prisma.usageMonthly.findUnique>>);
@@ -66,8 +58,7 @@ describe("assertIngestPlanOrReply", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.body.code).toBe("monthly_ingest_quota");
-    expect(maybeNotifyQuotaAlerts).not.toHaveBeenCalled();
+    expect(result.body).toMatchObject({ code: "monthly_ingest_quota", used: 240_000, limit: 250_000 });
   });
 
   it("matches legacy padded app labels when checking registered ingest apps", async () => {

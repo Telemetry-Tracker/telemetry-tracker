@@ -163,19 +163,20 @@ export async function processNextBriefGenerationJob(
     requestId: job.requestId,
   };
 
-  await upsertBriefCompleted(deps.prisma, {
-    identity: identityFromJob(job),
-    requestId: job.requestId,
-    snapshotHash: built.snapshotHash,
-    brief,
-    now: nowFn(),
-    env,
-  });
-
-  const completed = await completeBriefGenerationJob(deps.prisma, {
-    jobId: job.id,
-    workerId,
-    now: nowFn(),
+  const completed = await deps.prisma.$transaction(async (tx) => {
+    // Publishing the result and completing the owned job must commit together.
+    const committedAt = nowFn();
+    const held = await completeBriefGenerationJob(tx, { jobId: job.id, workerId, now: committedAt });
+    if (!held) return false;
+    await upsertBriefCompleted(tx, {
+      identity: identityFromJob(job),
+      requestId: job.requestId,
+      snapshotHash: built.snapshotHash,
+      brief,
+      now: committedAt,
+      env,
+    });
+    return true;
   });
   if (!completed) {
     await expireBriefGenerationJob(deps.prisma, { jobId: job.id, workerId });
