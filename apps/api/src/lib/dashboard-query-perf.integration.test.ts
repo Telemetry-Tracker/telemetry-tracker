@@ -10,6 +10,7 @@ import {
   resolveSessionsSummaryWindow,
 } from "./sessions-page-summary.js";
 import { getOverviewEventWindowStats } from "./overview-stats.js";
+import { listEventNamesGrouped } from "./events-list-query.js";
 import { listSessionsEnriched } from "./sessions-list-query.js";
 
 const runDbIntegration = process.env.RUN_DB_INTEGRATION_TESTS === "true";
@@ -229,6 +230,27 @@ describe.skipIf(!runDbIntegration)("dashboard summary query semantics (integrati
     expect(stats.eventsCount).toBe(4);
     expect(stats.eventsPrevious).toBe(0);
     expect(stats.distinctEventNames).toBe(3);
+  });
+
+  it("keeps grouped event totals and share across pages, including an empty page", async () => {
+    const filter = { range: { gte: since, lte: until } };
+    const args = [prisma, filter, projectId!, "count", "desc"] as const;
+    const first = await listEventNamesGrouped(...args, 0, 1);
+    expect(first.total).toBe(3);
+    expect(first.totalInRange).toBe(4);
+    expect(first.rows).toMatchObject([{ name: "page_view", count_in_range: 2, share_pct: 50 }]);
+    expect(await listEventNamesGrouped(...args, 3, 1)).toEqual({
+      total: 3,
+      totalInRange: 4,
+      rows: [],
+    });
+    const allTime = await listEventNamesGrouped(prisma, { range: {} }, projectId!, "name", "asc", 0, 10);
+    expect(allTime.total).toBe(4);
+    expect(allTime.totalInRange).toBe(5);
+    expect(allTime.rows.map((row) => row.name)).toEqual(["$request", "click", "legacy_page", "page_view"]);
+    const empty = { range: { gte: new Date("2026-07-01T00:00:00.000Z") } };
+    expect(await listEventNamesGrouped(prisma, empty, projectId!, "name", "asc", 0, 10))
+      .toEqual({ total: 0, totalInRange: 0, rows: [] });
   });
 
   it("pages session list rows without changing default sort order", async () => {

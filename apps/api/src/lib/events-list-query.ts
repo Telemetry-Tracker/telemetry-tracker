@@ -151,13 +151,6 @@ function countInRangeExpr(f: EventListFilterInput, alias = "e"): Prisma.Sql {
   return Prisma.sql`SUM(CASE WHEN ${countInRangeConditionSql(f, alias)} THEN 1 ELSE 0 END)::bigint`;
 }
 
-function countInRangeWhereSql(f: EventListFilterInput, alias = "e"): Prisma.Sql {
-  if (!hasCountRangeBounds(f)) {
-    return Prisma.empty;
-  }
-  return Prisma.sql`AND ${countInRangeConditionSql(f, alias)}`;
-}
-
 /** PostgreSQL aggregate FILTER for in-range bounds (empty when all-time). */
 function inRangeAggregateFilterSql(f: EventListFilterInput, alias = "e"): Prisma.Sql {
   if (!hasCountRangeBounds(f)) {
@@ -281,34 +274,29 @@ export async function listEventNamesGrouped(
     )
   `;
 
-  const [countRows, totalInRangeRows] = await Promise.all([
-    prisma.$queryRaw<[{ c: bigint }]>(
-      Prisma.sql`${groupedCte} SELECT COUNT(*)::bigint AS c FROM grouped`
-    ),
-    prisma.$queryRaw<[{ total: bigint }]>(
-      Prisma.sql`
-        SELECT COUNT(*)::bigint AS total
-        FROM "Event" e
-        WHERE ${baseWhere}
-        ${countInRangeWhereSql(f)}
-      `
-    ),
-  ]);
-
-  const total = Number(countRows[0]?.c ?? 0);
-  const totalInRange = Number(totalInRangeRows[0]?.total ?? 0);
   const orderSql = orderByGroupedSql(sort, order);
-
+  // The totals row survives an empty page. Groups hidden by HAVING contribute zero.
   const dataRows = await prisma.$queryRaw<Record<string, unknown>[]>(
     Prisma.sql`
       ${groupedCte}
-      SELECT * FROM grouped g
+      SELECT totals.total_groups, totals.total_in_range, g.*
+      FROM (
+        SELECT COUNT(*)::bigint AS total_groups,
+               COALESCE(SUM(count_in_range), 0)::bigint AS total_in_range
+        FROM grouped
+      ) totals
+      LEFT JOIN (
+        SELECT * FROM grouped g
+        ${orderSql}
+        LIMIT ${take} OFFSET ${skip}
+      ) g ON TRUE
       ${orderSql}
-      LIMIT ${take} OFFSET ${skip}
     `
   );
 
-  const rows = dataRows.map((r) => mapGroupedRow(r, totalInRange));
+  const total = Number(dataRows[0]?.total_groups ?? 0);
+  const totalInRange = Number(dataRows[0]?.total_in_range ?? 0);
+  const rows = dataRows.filter((r) => r.name != null).map((r) => mapGroupedRow(r, totalInRange));
   return { total, rows, totalInRange };
 }
 

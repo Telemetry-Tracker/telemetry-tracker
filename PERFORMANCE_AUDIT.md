@@ -105,10 +105,50 @@ Dva neodvisna zagona s svežim seedom sta zaključila po tri kroge, skupaj **5.4
 | Ingest, en dogodek | 6,51–9,38 | 9,00–11,55 | 10,33–12,53 | 418,4–589,6 |
 | Ingest, batch po 10 | 9,31–13,55 | 11,02–17,40 | 11,42–19,95 | 287,0–418,0 |
 
-To je lokalni baseline pri štirih sočasnih zahtevah. Zaradi drugačnega stanja diska razlika proti prvotnemu poskusu ni meritev učinka popravka. Maksimalni stabilni throughput in infrastrukturni stroški ostajajo odprti. Faza 2 še ni bila začeta.
+To je lokalni baseline pri štirih sočasnih zahtevah. Zaradi drugačnega stanja diska razlika proti prvotnemu poskusu ni meritev učinka popravka. Maksimalni stabilni throughput in infrastrukturni stroški ostajajo odprti.
 
 ### Prednostni vrstni red za fazo 2
 
 1. Profiliraj SQL za `/api/events?range=7d` in `/api/overview?range=7d`. Zabeleži število in čas poizvedb na zahtevo, načrte z `EXPLAIN (ANALYZE, BUFFERS)`, delež časa za auth in scope ter uporabo obstoječih indeksov. Ponovi pri večji kardinalnosti in nespremenjenem seedu med primerjavami.
 2. Preštej prazne SQL claime, transakcije in povezave webhook in Brief workerja. Primerjaj idle porabo in p95 enqueue → claim pri privzetem intervalu in morebitnem backoffu. Preveri tudi connect polling, dashboard requeste in periodične healthchecke. Backoff je smiseln ob merljivem padcu DB dela in sprejemljivem zamiku obvestil.
 3. Izmeri budget povezav po procesu in pri več replikah za API, workerje ter cron. Za vsak poseg v pooling primerjaj čakanje na povezavo, zasedenost in latenco ter preveri interaktivne transakcije. Indeks ali spremembo intervalov uvedi po potrditvi ozkega grla.
+
+## Faza 2 — Database & Polling
+
+### SQL, indeksi in API
+
+Ponovili smo [skripto faze 1](scripts/performance-baseline.mjs) s 44.000 začetnimi dogodki, štirimi sočasnimi zahtevami in tremi krogi na sveži lokalni bazi PostgreSQL 16.9 za vsako revizijo. Obe meritvi sta končali z 2.700 merjenimi zahtevami ter 6.930 zapisi in obračunskimi enotami. `pg_stat_statements` je štel SQL po endpointih, `auto_explain` pa zajel dejanske načrte z vrsticami in bufferji pri ločenih vzorčnih zahtevah. Profil pri večji kardinalnosti je uporabil isto bazo za obe reviziji in 254.650 dogodkov po petkratni razširitvi tabele `Event`.
+
+- **Events.** Prejšnja pot je ločeno izračunala število skupin, skupno število dogodkov v oknu in vrstice strani. En stavek zdaj izračuna skupine enkrat in iz istega rezultata pridobi seštevke ter stran. Prazen rezultat in stran zunaj obsega ohranita pravilne seštevke. Profil je pokazal **9 → 7 SQL stavkov/zahtevo**, od tega so štirje kratki stavki avtentikacija in scope. Pri 254.650 dogodkih se je skupni SQL čas vzorca znižal z 223,62 na 184,84 ms, buffer hiti pa s 103.777 na 88.134. Pri manjšem seedu so hiti zrasli s 7.881 na 28.954 ob krajšem SQL času vzorca (87,26 → 47,35 ms). Na izbiro načrta vplivata kardinalnost in razmerje projekta do preostale tabele.
+- **Overview.** Izmerjenih je 22 SQL stavkov/zahtevo. Glavni stroški so agregacije in časovne serije, ne zanka posameznih poizvedb po vsaki prikazani vrstici. Načrti so uporabili obstoječe indekse za projekt/čas, projekt/ime/čas in projekt/sejo/aplikacijo/čas. Pri širših pogojih je planer izbral sekvenčen pregled in pri nekaterih razvrščanjih začasne datoteke. Dodatni indeksi in globalne nastavitve pomnilnika v tej fazi niso imeli potrjenega razloga za spremembo.
+- **Izoliran primerjalni test Events.** Zaporedje pred → po → po → pred na isti ogreti bazi, s fiksnim `metricsUntil`, 10 ogrevalnimi in 100 merjenimi zahtevami na ponovitev, sočasnost 4. p50 pred 68,04–69,88 ms, po 63,33–63,84 ms. **p95 pred 84,31–88,20 ms, po 70,31–73,44 ms**. p99 pred 92,34–101,20 ms, po 72,53–77,02 ms. Prepustnost 54,4–55,4 → 60,4–61,6 zahtev/s.
+
+| Baseline faze 1, ponovljen v fazi 2 | p95 pred (ms) | p95 po (ms) |
+|---|---:|---:|
+| Health z DB | 2,58–3,10 | 1,20–1,58 |
+| Events, 7 dni | 59,61–83,85 | 51,41–81,54 |
+| Overview, 7 dni | 42,58–48,05 | 35,07–45,53 |
+| Ingest, en dogodek | 15,23–22,46 | 11,84–13,60 |
+| Ingest, batch po 10 | 19,14–31,47 | 14,80–20,89 |
+
+Kontrolni health in ingest scenariji so med ločenima zagonoma nihali brez posega v njihove izvajalne poti. Učinek optimizacije Events zato ocenjujemo iz prepletenega testa na isti bazi in števila SQL stavkov.
+
+### Polling, povezave in obvestila
+
+Pri prevzemu Brief in webhook opravil sta `SELECT … FOR UPDATE SKIP LOCKED` in posodobitev zdaj del enega atomskega SQL stavka. Lease, vrstni red izbire, retry budget in izključitev testnih ter dvoumnih Telegram dostav so ohranjeni. Izrecna pretvorba UTC za surove parametre prepreči, da bi časovni pas seje premaknil upravičenost opravila ali konec leasea. Privzeti interval 1 s ostaja.
+
+| Prazen worker, 12 s | Idle pred → po | SQL stavki pred → po | CPU procesa pred → po | Vršni RSS pred → po |
+|---|---:|---:|---:|---:|
+| Webhook | 12 → 12 | 76 → 52 | 0,13 → 0,12 s | 89,4 → 88,8 MiB |
+| Brief | 12 → 12 | 38 → 14 | 0,12 → 0,09 s | 79,4 → 78,6 MiB |
+
+Šteto je tudi delo ob zagonu in periodično čiščenje leaseov. Oba workerja sta imela eno odprto povezavo na proces. Vsaka prazna iteracija pri prevzemu prihrani `BEGIN` in `COMMIT`, približno 120 SQL ukazov/min/repliko pri enosekundnem intervalu. Kratka CPU in RSS vzorca vključujeta zagon. Porabo produkcijskih virov je treba presoditi na daljših časovnih oknih.
+
+- **Dostava.** Pri tekmovanju dveh prevzemnikov za 50 zaporednih sintetičnih webhook opravil je bilo pred in po 50/50 uspešnih dostav, vsaka z enim obračunanim poskusom in enim klicem nadomestnega transporta. p95 od začetka prevzema po vpisu do klica transporta je bil 2,40 → 2,49 ms. Pri porazdeljenih 30 vpisih in enosekundnem pollingu je bilo uspešnih 30/30 na različico, p95 od začetka vpisa do klica transporta pa 980 → 957 ms. Simuliran transport je vrnil HTTP 204. Razlika pod intervalom pollinga in pri tem vzorcu ne vzpostavlja zanesljive spremembe latence dostave. Brief claim je pokrit s testi sočasnega prevzema, aktivnega leasea in ponovnega prevzema po izteku.
+- **Pooling.** Dve API repliki, štirje sočasni overview odjemalci na repliko, 120 zahtev na ponovitev. `pg_stat_activity` na 30 ms je pri privzetem poolu pokazal do 62 odprtih in 20–23 aktivnih povezav skupaj. Z `connection_limit=4` je bilo največ 8 odprtih in 8 aktivnih. p50 se je premaknil s 55–56 na 76–85 ms, p95 s 102–106 na 107–122 ms. Privzeta konfiguracija je ostala. Za prilagoditev po namestitvi je treba upoštevati število API in worker replik, cron, druge odjemalce ter DB limit in preveriti dejansko mešano breme.
+- **Dashboard polling.** Connect je ob počasnem API odgovoru lahko sprožil novo periodično zahtevo, medtem ko je bila prejšnja še odprta. En periodični tok ima zdaj največ eno odprto zahtevo. Test z navidezno uro na obeh različicah istega učinka je v 32 s pri zakasnitvi 9 s izmeril **9 → 3 klice** in **3 → 1** vršnih sočasnih periodičnih zahtev. Pri 100 ms je ostalo 9 klicev in vrh 1. Obstoječi 4-sekundni interval, 90-sekundni timeout in ročni gumb ostanejo na voljo.
+- **Hosted, self-hosted in SDK.** Healthcheck in scheduler intervali so pregledani glede na konfiguracijo repozitorija. Meritve so lokalne. Niso bile uporabljene hosted nastavitve baz in poolov, produkcijski podatki ali zunanji kanali. Pogodbe SDK/API in nastavitve uvajanja so ohranjene.
+
+### Regresije in tveganja
+
+Ciljni API suite je uspel v obeh časovnih pasovih (`UTC`, `Europe/Ljubljana`), **66/66 testov v vsakem**. Pokriva seštevke in paginacijo Events, sočasni claim, nedospele in zakupljene vrste, ponovne poskuse in varovalke Telegram. API build, dashboard build in ciljni lint so uspešni. Pri zelo velikem projektu so še možni začasni SQL sorti in višje število buffer hitov pri nekaterih načrtih. Krajši polling ali manjši pool bi zahtevala ločen preizkus na reprezentativni hosted oziroma self-hosted topologiji. Faza 3 se ni začela.
