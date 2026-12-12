@@ -50,6 +50,7 @@
       "find-my-way": "^9.9.0",
       "fastify": "5.12.9",
       "cross-spawn@7": "7.1.1",
+      "@prisma/config>deepmerge-ts": "8.0.2",
       "hono@4": "4.13.16",
       "@hono/node-server@2": "2.1.6",
       "terser@5": "5.51.3",

@@ -7376,14 +7376,14 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/deepmerge-ts@7.1.5",
+      "bom-ref": "pkg:npm/deepmerge-ts@8.0.2",
       "name": "deepmerge-ts",
-      "version": "7.1.5",
-      "purl": "pkg:npm/deepmerge-ts@7.1.5",
+      "version": "8.0.2",
+      "purl": "pkg:npm/deepmerge-ts@8.0.2",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "1ce264ae1698b307a1f96f9eef8627ed84ad64e8a59283dbe9fc9ca7034b2b348fb6bb85b38f27622b34cf2e72273d7e92d5211f1a110c9dbb4500162c825527"
+          "content": "baa6efa8b50cadcea9d0c3be58146d4f1639e619b287de164702396bef8f65ee785fe6df561e7d15237bb96081096d420958f38e7af0cdf23cce2744da86cc33"
         }
       ]
     },
