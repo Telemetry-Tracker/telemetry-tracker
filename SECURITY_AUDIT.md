@@ -67,3 +67,9 @@ Popis Fastify vključuje ločene družine za auth, dashboard/exports, project ma
 **A-09 · Medium · delno odpravljeno.** Ob napaki pri osvežitvi PII nastavitev je ingest prešel na privzeta pravila, ki ne vključujejo projektnih deny ključev ali opcijskega odstranjevanja e-pošte iz seje. Če se zapis kljub napaki pri branju izvede, je mogoča hramba podatka, ki ga lastnik projekta pričakuje odstranjenega. Uporabljena je že prebrana politika istega projekta, kadar je še na voljo pri začetku osvežitve. TTL, čiščenje, invalidacija in število DB klicev so ohranjeni. Regresija pred spremembo 1 neuspešna, po spremembi 9/9 uspešnih, vključno s sočasno invalidacijo in izolacijo projektov. Scenarij uporablja lažno napako DB.
 
 Hladen zagon, eksplicitna invalidacija ali predhodno izpraznjen predpomnilnik še vedno uporabljajo privzeta pravila ob nedosegljivem branju. Popolna odprava zahteva dogovor o zavrnitvi ali odložitvi zapisa. Lokalni pregled izbrisov, izvozov in logov nima popolne matrike življenjskega cikla za vse vrste podatkov.
+
+## 8. Webhooks and external integrations
+
+**A-10 · Informational · preverjeno.** `alert-webhook-dispatch.ts` omeji DNS in HTTPS, zavrne interno ciljno omrežje, pripne preverjeni naslov za povezavo in zavrne preusmeritve. Telegram ima ločeno redakcijo skrivnosti. 59 lokalnih testov v treh datotekah je uspelo. Testi uporabijo sintetične naslove, vbrizgan DNS oziroma transport in preverjanje oblike payloadov.
+
+**A-11 · Medium · potencialno, odprto.** Aplikacijski filter nima vpogleda v usmerjevalne tabele in nestandardna zasebna omrežja posamezne namestitve. Privzete cloud egress politike in dejanske integracije s ponudniki ostajajo nepreverjene. Priporočena je neodvisna omejitev egressa ter tehnična potrditev v stagingu.
