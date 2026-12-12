@@ -36,23 +36,19 @@ RUN pnpm --filter @telemetry-tracker/core build && \
     pnpm --filter dashboard build && \
     rm -rf apps/dashboard/.next/cache
 
-FROM debian:trixie-slim AS runner
-# Copy Node alone. Build-time package managers and their dependencies stay in the builder.
+FROM gcr.io/distroless/cc-debian13:nonroot AS runner
+# Keep the release ABI and exclude build-only tooling and system utilities.
 COPY --from=build /usr/local/bin/node /usr/local/bin/node
-RUN apt-get update -qq && apt-get upgrade -y && \
-    apt-get install --no-install-recommends -y ca-certificates libstdc++6 && \
-    groupadd --gid 1000 node && useradd --uid 1000 --gid node --create-home node && \
-    rm -rf /var/lib/apt/lists/*
-
+ENV HOME=/tmp
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     HOSTNAME=0.0.0.0 \
     PORT=3000
 WORKDIR /app
-COPY --from=build --chown=node:node /app/apps/dashboard/.next/standalone ./
-COPY --from=build --chown=node:node /app/apps/dashboard/.next/static ./apps/dashboard/.next/static
-COPY --from=build --chown=node:node /app/apps/dashboard/public ./apps/dashboard/public
-USER node
+COPY --from=build --chown=1000:1000 /app/apps/dashboard/.next/standalone ./
+COPY --from=build --chown=1000:1000 /app/apps/dashboard/.next/static ./apps/dashboard/.next/static
+COPY --from=build --chown=1000:1000 /app/apps/dashboard/public ./apps/dashboard/public
+USER 1000:1000
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=6 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

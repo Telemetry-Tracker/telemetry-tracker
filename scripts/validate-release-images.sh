@@ -26,14 +26,15 @@ docker build --pull --platform linux/amd64 -t "${images[2]}" -f selfhost/dashboa
 
 for image in "${images[@]}"; do
   test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
-  test "$(docker run --rm --entrypoint id "$image" -u)" -eq 1000
-  docker run --rm --entrypoint sh "$image" -ec '
-    for tool in npm pnpm corepack; do
-      if command -v "$tool" >/dev/null; then
-        echo "Unexpected package manager in runtime: $tool"
-        exit 1
-      fi
-    done
+  docker run --rm --entrypoint /usr/local/bin/node "$image" -e '
+    const assert = require("node:assert/strict");
+    const { existsSync } = require("node:fs");
+    assert.equal(process.getuid(), 1000);
+    for (const dir of process.env.PATH.split(":")) {
+      for (const tool of ["npm", "pnpm", "corepack"]) {
+        assert.equal(existsSync(dir + "/" + tool), false);
+      }
+    }
   '
   docker save "$image" -o "$tenv/image.tar"
   python3 - "$tenv/image.tar" "$marker" <<'PY'

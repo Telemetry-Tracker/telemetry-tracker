@@ -35,7 +35,7 @@ services:
       dockerfile: apps/api/Dockerfile
     image: telemetry-tracker-api:local
     restart: unless-stopped
-    user: node
+    user: "1000:1000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -91,7 +91,7 @@ services:
     image: telemetry-tracker-api:local
     profiles: ["jobs"]
     restart: unless-stopped
-    user: node
+    user: "1000:1000"
     depends_on:
       api:
         condition: service_healthy

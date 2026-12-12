@@ -33,18 +33,14 @@ RUN pnpm --filter api build
 RUN pnpm --filter api deploy --prod /out && \
     cd /out && node node_modules/prisma/build/index.js generate
 
-FROM debian:trixie-slim AS runner
-# Copy Node alone. Build-time package managers and their dependencies stay in the builder.
+FROM gcr.io/distroless/cc-debian13:nonroot AS runner
+# Keep the release ABI and exclude build-only tooling and system utilities.
 COPY --from=base /usr/local/bin/node /usr/local/bin/node
-RUN apt-get update -qq && apt-get upgrade -y && \
-    apt-get install --no-install-recommends -y ca-certificates openssl libstdc++6 && \
-    groupadd --gid 1000 node && useradd --uid 1000 --gid node --create-home node && \
-    rm -rf /var/lib/apt/lists/*
-
+ENV HOME=/tmp
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /out /app
-USER node
+USER 1000:1000
 # Railway sets PORT (8080); the API defaults to 3001 when unset.
 EXPOSE 8080
 # Same as the Railpack start (`npm run start` -> node dist/index.js). Cron/worker
