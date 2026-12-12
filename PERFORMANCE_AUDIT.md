@@ -399,4 +399,43 @@ Lokalni `pnpm pack` je pred in po vrnil bajtno enake arhive. Core 17.249 B, Next
 
 Uspešnih je 162 ciljnih testov. Od tega 65 API testov, 19 dashboard testov, 61 SDK testov in 17 testov zaščit pri objavi. Uspešni so tudi lint celotnega repozitorija, API build, oba dashboard standalone builda, stroga namestitev z zamrznjenim lockfilom in parser self-hosted Compose. Oba dashboard builda sta uporabljala enako začasno izključitev testnih datotek pri TypeScript preverjanju zaradi obstoječih napak tipov iz faze 7. TypeScript konfiguracija v repozitoriju in CI ukazi so ostali enaki. Končni paket API-ja uspešno izpiše `--help` za retention, evaluator, webhook, Brief in PII backfill.
 
-Docker Desktop se na lokalni vtičnici ni odzval. Velikosti Linux slik in časov Docker buildov zato ni bilo mogoče potrditi. Navedena sta lokalno pripravljeni drevesi, ki ju kopirata runnerja, in ločeno obseg vhodnih datotek. Lokalni preizkusi niso uporabili dejanske hosted infrastrukture. Produkcijske objave ni bilo. Faza 9 se ni začela.
+Docker Desktop se na lokalni vtičnici ni odzval. Velikosti Linux slik in časov Docker buildov zato ni bilo mogoče potrditi. Navedena sta lokalno pripravljeni drevesi, ki ju kopirata runnerja, in ločeno obseg vhodnih datotek. Lokalni preizkusi niso uporabili dejanske hosted infrastrukture. Produkcijske objave ni bilo.
+
+## Faza 9 — Data Integrity & Reliability
+
+### Napake pri zapisu, obračun in replay
+
+Primerjava `71e27f1e` s popravki je tekla na lokalnem PostgreSQL 16.9 in Node 24.10.0. Vsak scenarij z napako ima tri neodvisne ponovitve na različico, razen petih krogov za ustvarjanje pravil. Za test sta imela dva sintetična najemnika ločena ključa, projekta in destinaciji. Začasna PostgreSQL triggerja sta napako omejila na izbrani projekt. Prejemnik webhooka in transport ponudnika sta simulirana lokalno.
+
+| Scenarij na ponovitev | Pred → po |
+|---|---|
+| Napaka pri vstavljanju v outbox po vpisu dogodkov in obvestila | HTTP 500, nič obstojnih zapisov ali obračuna → enako |
+| Napaka pri rezervaciji kvote po vpisu. Preverjeni batch, session in error | 3 × HTTP 500, nič obstojnih zapisov ali obračuna → enako |
+| Replay istih paketov in istega ključa obvestila v dveh projektih | 16 sprejetih dogodkov, 16 vrstic, 16 enot, 2 outbox vrstici, 2 uspešni dostavi → enako |
+| HTTP 204, nato enkratna napaka pri prvem zapisu uspeha dostave | 2 POST-a in prevzem po izteku → 1 POST in takojšen `SUCCESS` |
+| Vbrizgani neskladen projekt destinacije ali obvestila | 2 neželeni pošiljanji → 0, obe vrstici `DEAD` |
+| 60 sočasnih ustvarjanj pravil ob omejitvi 20 na projekt | 8 uspehov, 8 × 409, 44 × `P2034` → 10 uspehov, 50 × 409, 0 × `P2034` |
+
+Po napakah pri outboxu ali rezervaciji kvote so se razveljavili tudi registracija nove aplikacije, oznaka prve telemetrije, skupine napak in pojavitve. V drugem projektu je med prvo napako vzporedni paket prejel HTTP 204. Replay po odpravi napake je zapisal 12 dogodkov in enot v prvem projektu ter 4 v drugem. PII ključ je bil odstranjen v obeh. Enak ključ obvestila je ustvaril po eno obvestilo na projekt. Za dve potrjeni dostavi so bili potrebni trije POST-i, ker je prejemnik pri enem prvem poskusu vrnil sintetični HTTP 503. Ponovitev je uporabila isti ID dostave. `notification_key` torej ščiti obvestila, medtem ko sprejeti replay surovih dogodkov ostane v analitiki in obračunu.
+
+Pri sočasnem ustvarjanju pravil sta imela projekta po 19 od 20 pravil. Projektna transakcijska ključavnica je obdržala omejitev 20 in zagotovila, da sta v vseh petih krogih oba projekta dobila še po eno pravilo. Ostali klici so vrnili obstoječi 409. Mediana 12-klicnega vala je bila 4,21 → 7,91 ms, pri čemer prejšnja vrednost vključuje predčasne izhode zaradi konfliktov. Popravek ne dodaja ponavljanja transakcij.
+
+### Dostava in lease
+
+- Preizkus napake po HTTP 204 je enkrat zavrnil Prisma zapis s časovno omejenim lastništvom. Izjema je prej preskočila obstoječo rezervno pot in pustila vrstico v `PROCESSING`. Worker zdaj izvede obstoječo omejeno finalizacijo statusa tudi ob izjemi. Preverja še, da destinacija in obvestilo pripadata projektu vrste. Dodatnih HTTP retryjev ni.
+- Po dejanskem `SIGKILL` procesa pred oddajo je drugi proces v treh krogih za Webhook in Brief pred iztekom leasea dobil prazen rezultat. Po izteku je prevzel po eno opravilo. Webhook je enkrat poslal in končal s števcem poskusov 1. Brief je končal z dvema prevzemoma. Zaključek starega lastnika se je zavrnil. Ločen preizkus faze 7 je po neuspešni validaciji že zapisovanega rezultata Brief pustil opravilo `PROCESSING` in nič rezultatov. Veljavni lastnik je nato uspešno shranil en rezultat. Izvajanje zunanjega AI ponudnika ni bilo vključeno.
+- Pri trajnem sintetičnem HTTP 503 je generični webhook v obeh različicah prešel iz `FAILED` v `DEAD` po dveh pošiljanjih. Pred načrtovanim retryjem worker ni izvedel POST-a. Nejasno opravilo poslovnega Telegrama je po izteku končalo v `DEAD` brez ponovnega pošiljanja.
+- Če generični webhook proces umre po zunanjem sprejemu in pred potrditvijo v bazi, sta oba builda poslala dva zahtevka z istim ID-jem dostave. Prejemnik lahko uporabi obstoječi `X-Telemetry-Delivery` za deduplikacijo. Popoln izpad baze po POST-u in trajna dostava e-pošte po commitu ostajata odprti meji. Lokalni preizkus ne potrjuje exactly-once dostave ali preživetja zastoja zunanjih storitev.
+
+### SDK in regresije iz faz 3, 6 in 7
+
+SDK Core in Node sta v treh ponovitvah na različico uporabljala pravi lokalni HTTP API. Ko je bil strežnik ustavljen, je vsak primer za 50 dogodkov sprožil pet zavrnjenih zahtev in pet opozoril. V bazi je bilo nič od 50 dogodkov in dodatnih enot. SDK ne hrani trajne offline vrste, zato se ti dogodki sami ne predvajajo. Po obnovitvi istega API-ja je kontrolirano zadrževanje transporta omejilo sočasnost na 4 pakete, 360 dogodkov pa je čakalo v vrsti. `flush()` je zaključil vseh 40 paketov in vseh 400 označenih dogodkov je bilo v bazi natanko enkrat. Obračun je bil 401 enota skupaj z začetno sejo. V obeh različicah so izidi enaki.
+
+Regresije preverjajo atomske pakete in outbox iz faze 3, iztek stanja iz faze 6 ter izolacijo, mesečne kvote, lease in mejo paketov SDK iz faze 7. Kontrolni preizkus osmih valov po 20.000 projektnih ključev je po GC izmeril 4,83 → 4,82 MiB heap-a. Najstarejši PII vnos se je iztekel v obeh različicah. Skupni preizkus rollbacka, replaya in dostave je imel mediano 49 → 61 ms v treh ponovitvah. Umetne ure preskočijo čakanje na retry, zato vzorec služi primerjavi izidov in ne oceni produkcijske zakasnitve ali prepustnosti.
+
+### Končna validacija
+
+Uspešnih je 185 ciljnih testov, 143 API, 36 SDK Core in 6 SDK Node. Uspešna sta tudi API build in lint repozitorija. Produkcijske objave in objave SDK paketov ni bilo. Faza 10 se ni začela.
+
+- Odpraviti obstoječe TypeScript napake v nespremenjenih testnih datotekah dashboarda in ponovno izvesti polni `tsc` ter običajni CI build brez začasnih izključitev testov.
+- Z delujočim Docker pogonom zgraditi končne Linux slike hosted API-ja, hosted dashboarda in self-hosted dashboarda, preveriti njihovo velikost ter z lokalno sintetično bazo preveriti zagon in opcijske procese.

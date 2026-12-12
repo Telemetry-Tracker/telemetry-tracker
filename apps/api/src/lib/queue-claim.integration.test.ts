@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { claimNextAlertWebhookDelivery } from "./alert-webhook-delivery-job.js";
 import { claimNextBriefGenerationJob } from "./brief-generation-job.js";
+import { processNextAlertWebhookDelivery } from "./alert-webhook-worker.js";
 import { prisma } from "./db.js";
 
 describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("atomic queue claims", () => {
@@ -63,6 +64,37 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("atomic queue c
     expect(await prisma.alertWebhookDelivery.count({
       where: { id: { in: skipped.map((row) => row.id) }, lease_owner: null },
     })).toBe(skipped.length);
+  });
+
+  it("never sends a delivery with a destination or alert from another project", async () => {
+    const organization_id = await createOrganization();
+    const [project, neighbor] = await Promise.all(["owner", "neighbor"].map((name) =>
+      prisma.project.create({ data: { name, slug: name, organization_id } })
+    ));
+    const [own, foreign] = await Promise.all([project, neighbor].map(async ({ id: project_id }) => {
+      const webhook = await prisma.projectWebhook.create({
+        data: { project_id, url: "https://synthetic.example.invalid/fixture" },
+      });
+      const alert = await prisma.alertEvent.create({
+        data: { project_id, rule: "ALERT_RULE", title: "Synthetic alert", body: "Synthetic", dedupe_key: "fixture" },
+      });
+      return { webhook, alert };
+    }));
+    const deliveries = await prisma.alertWebhookDelivery.createManyAndReturn({
+      data: [
+        { webhook_id: foreign.webhook.id, alert_event_id: own.alert.id, dedupe_key: "foreign-destination" },
+        { webhook_id: own.webhook.id, alert_event_id: foreign.alert.id, dedupe_key: "foreign-alert" },
+      ].map((row) => ({ ...row, project_id: project.id, next_attempt_at: past })),
+    });
+    const sendImpl = vi.fn(async () => ({ ok: true as const, httpStatus: 204 }));
+    for (const workerId of ["one", "two"]) {
+      expect(await processNextAlertWebhookDelivery({ prisma, workerId, now: () => now, sendImpl }))
+        .toMatchObject({ status: "failed", terminal: "DEAD" });
+    }
+    expect(sendImpl).not.toHaveBeenCalled();
+    expect(await prisma.alertWebhookDelivery.count({
+      where: { id: { in: deliveries.map(({ id }) => id) }, status: "DEAD" },
+    })).toBe(2);
   });
 
   it("claims the oldest eligible brief once and skips a live lease", async () => {

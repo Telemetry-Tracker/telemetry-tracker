@@ -405,14 +405,15 @@ describe("processNextAlertWebhookDelivery", () => {
     expect(updateMany).toHaveBeenCalledTimes(3);
   });
 
-  it("does not report success when completion loses the lease", async () => {
+  it.each(["miss", "error"] as const)("finalizes a successful POST when lease-scoped completion returns a %s", async (failure) => {
     const sendImpl = vi.fn(async () => ({ ok: true as const, httpStatus: 200 }));
     const updateMany = vi
       .fn()
       .mockResolvedValueOnce({ count: 0 }) // abandon expired tests
-      .mockResolvedValueOnce({ count: 1 }) // renew
-      .mockResolvedValueOnce({ count: 0 }) // lease-scoped complete missed
-      .mockResolvedValueOnce({ count: 1 }); // finalize SUCCESS without lease
+      .mockResolvedValueOnce({ count: 1 }); // renew
+    if (failure === "miss") updateMany.mockResolvedValueOnce({ count: 0 });
+    else updateMany.mockRejectedValueOnce(new Error("synthetic database disconnect after POST"));
+    updateMany.mockResolvedValueOnce({ count: 1 }); // existing SUCCESS fallback
     const prisma = {
       $queryRaw: async () => [{
         id: "d1",

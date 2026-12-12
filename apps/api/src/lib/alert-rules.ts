@@ -522,6 +522,8 @@ export async function createAlertRule(
   try {
     const row = await prisma.$transaction(
       async (tx) => {
+        // Count and insert under a project lock so concurrent creators see committed rules.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('custom-alert-rule'), hashtext(${projectId}))`;
         const count = await tx.alertRule.count({
           where: { project_id: projectId, deleted_at: null, source: "CUSTOM" },
         });
@@ -543,7 +545,7 @@ export async function createAlertRule(
           },
         });
       },
-      { isolationLevel: "Serializable" }
+      { isolationLevel: "ReadCommitted" }
     );
     return { ok: true, rule: toPublic(row) };
   } catch (e: unknown) {
