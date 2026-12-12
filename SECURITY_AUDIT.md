@@ -61,3 +61,9 @@ Popis Fastify vključuje ločene družine za auth, dashboard/exports, project ma
 **A-07 · Medium · potrjena omejitev zasnove, odprto.** Fastify limiter in projektni RPS bucket (`app.ts`, `ingest-project-rps.ts`) sta vezana na proces. Pri več replikah in brez skupne omejitve na edgeu lahko skupni promet preseže nastavljen limit na eni instanci. DB obračunske kvote so ločena kontrola. Pred večrepliknim rolloutom potrditi skupno omejitev in zaupanje v posredniške IP headerje.
 
 **A-08 · Medium · potencialno, odprto.** Ugotovitev faze 6 performance audita o kopičenju čakajočih obljub SDK ostaja pomembna pri dolgotrajnem izpadu transporta. Faza 7 že omejuje obravnavano sočasnost. Izpad z različnimi uporabniškimi transporti in runtime okolji ostaja odprto preverjanje. Preverjanje limiterja in IP ključa je uspešno prestalo 16 testov v štirih datotekah.
+
+## 7. PII and data protection
+
+**A-09 · Medium · delno odpravljeno.** Ob napaki pri osvežitvi PII nastavitev je ingest prešel na privzeta pravila, ki ne vključujejo projektnih deny ključev ali opcijskega odstranjevanja e-pošte iz seje. Če se zapis kljub napaki pri branju izvede, je mogoča hramba podatka, ki ga lastnik projekta pričakuje odstranjenega. Uporabljena je že prebrana politika istega projekta, kadar je še na voljo pri začetku osvežitve. TTL, čiščenje, invalidacija in število DB klicev so ohranjeni. Regresija pred spremembo 1 neuspešna, po spremembi 9/9 uspešnih, vključno s sočasno invalidacijo in izolacijo projektov. Scenarij uporablja lažno napako DB.
+
+Hladen zagon, eksplicitna invalidacija ali predhodno izpraznjen predpomnilnik še vedno uporabljajo privzeta pravila ob nedosegljivem branju. Popolna odprava zahteva dogovor o zavrnitvi ali odložitvi zapisa. Lokalni pregled izbrisov, izvozov in logov nima popolne matrike življenjskega cikla za vse vrste podatkov.

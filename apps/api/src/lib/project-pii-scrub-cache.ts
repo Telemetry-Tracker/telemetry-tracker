@@ -1,6 +1,6 @@
 /**
  * Cached load of project PII scrub settings for the ingest hot path.
- * Failures never block ingest: return defaults and keep default scrubbing.
+ * On refresh failure, prefer the previous policy while this lookup still holds it.
  */
 
 import type { PrismaClient } from "@prisma/client";
@@ -39,13 +39,13 @@ export async function loadProjectPiiScrubSettings(
   projectId: string,
   now = Date.now()
 ): Promise<ProjectPiiScrubSettings> {
+  const hit = cache.get(projectId);
   if (now >= nextSweepAt) {
     nextSweepAt = now + CACHE_TTL_MS;
     for (const [id, entry] of cache) {
       if (now - entry.at >= CACHE_TTL_MS) cache.delete(id);
     }
   }
-  const hit = cache.get(projectId);
   if (hit && now - hit.at < CACHE_TTL_MS) {
     return hit.settings;
   }
@@ -66,10 +66,10 @@ export async function loadProjectPiiScrubSettings(
     } catch (err) {
       if (inFlight.get(projectId) !== load) return loadProjectPiiScrubSettings(prisma, projectId, now);
       console.warn(
-        "[ingest] failed to load project PII scrub settings; using default scrubber only",
-        { projectId, err }
+        "[ingest] failed to refresh project PII scrub settings",
+        { projectId, usedCachedPolicy: hit !== undefined, err }
       );
-      return DEFAULT_PROJECT_PII_SCRUB_SETTINGS;
+      return hit?.settings ?? DEFAULT_PROJECT_PII_SCRUB_SETTINGS;
     }
   }).finally(() => {
     if (inFlight.get(projectId) === load) inFlight.delete(projectId);

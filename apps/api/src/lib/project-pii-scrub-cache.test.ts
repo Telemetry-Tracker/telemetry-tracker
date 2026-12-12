@@ -79,6 +79,20 @@ describe("loadProjectPiiDenyKeys", () => {
     expect(findFirst).toHaveBeenCalledTimes(2);
   });
 
+  it("uses the previously loaded policy for a failed refresh during the sweep", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const findFirst = vi.fn()
+      .mockResolvedValueOnce({ pii_scrub_settings: { denyKeys: ["private"] } })
+      .mockRejectedValue(new Error("db down"));
+    const prisma = { project: { findFirst } } as unknown as PrismaClient;
+
+    await expect(loadProjectPiiDenyKeys(prisma, "project", 1_000)).resolves.toEqual(["private"]);
+    await expect(loadProjectPiiDenyKeys(prisma, "project", 61_000)).resolves.toEqual(["private"]);
+    expect(projectPiiScrubCacheHas("project")).toBe(false);
+    await expect(loadProjectPiiDenyKeys(prisma, "other", 61_001)).resolves.toEqual([]);
+    expect(findFirst).toHaveBeenCalledTimes(3);
+  });
+
   it("returns empty denyKeys and keeps ingest available when Prisma fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const prisma = {
