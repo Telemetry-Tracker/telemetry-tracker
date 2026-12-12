@@ -12,8 +12,11 @@ import {
 } from "../lib/rate-limit-env.js";
 import {
   parsePlanTierMetadata,
-  subscriptionToOrgSyncPatch,
 } from "../lib/stripe-subscription-sync.js";
+import { syncClaimedStripeSubscription } from "../lib/stripe-claimed-subscription.js";
+import { loadPlanContextForOrganization } from "../lib/plan-enforcement.js";
+import { billingHealthFromPlanContext } from "../lib/billing-alert.js";
+import { notifyBillingAlertEmail } from "../lib/notification-email-dispatch.js";
 import { stripeSubscriptionPeriodEndUnix } from "../lib/stripe-runtime-fields.js";
 import {
   dedupeWebhookEvent,
@@ -106,8 +109,20 @@ export async function registerStripeWebhookIfConfigured(
         }
 
         try {
-          await processStripeEvent(event, request, stripe);
-          const completed = await markWebhookProcessed(prisma, dedupeResult.id, dedupeResult.claimToken);
+          let completed: boolean;
+          if (event.type === "customer.subscription.updated") {
+            const result = await syncClaimedStripeSubscription(prisma, dedupeResult, event.data.object.id,
+              (id) => stripe.subscriptions.retrieve(id, {}, { timeout: 3_000, maxNetworkRetries: 0 }));
+            completed = result.completed;
+            if (result.changedOrganizationId) {
+              void notifySubscriptionBillingHealth(result.changedOrganizationId).catch(() =>
+                request.log.warn({ eventId: event.id }, "Could not notify updated billing health")
+              );
+            }
+          } else {
+            await processStripeEvent(event, request, stripe);
+            completed = await markWebhookProcessed(prisma, dedupeResult.id, dedupeResult.claimToken);
+          }
           if (!completed) {
             return reply.header("Retry-After", "5").code(409).send({ error: "Webhook claim was superseded" });
           }
@@ -122,6 +137,18 @@ export async function registerStripeWebhookIfConfigured(
     },
     { prefix: "/" }
   );
+}
+
+async function notifySubscriptionBillingHealth(orgId: string) {
+  const ctx = await loadPlanContextForOrganization(prisma, orgId);
+  if (!ctx) return;
+  const health = billingHealthFromPlanContext(ctx);
+  if (health.billingAlertVariant) {
+    await notifyBillingAlertEmail(
+      prisma, orgId, health.billingAlertVariant, health.storedPlanTier,
+      health.effectivePlanTier, ctx.stripeCurrentPeriodEnd,
+    );
+  }
 }
 
 /**
@@ -194,43 +221,6 @@ async function processStripeEvent(
             }
             break;
           }
-          case "customer.subscription.updated": {
-            const sub = event.data.object as Stripe.Subscription;
-            const patch = subscriptionToOrgSyncPatch(sub);
-            await prisma.organization.updateMany({
-              where: { stripe_subscription_id: sub.id, deleted_at: null },
-              data: patch,
-            });
-            const { loadPlanContextForOrganization } = await import(
-              "../lib/plan-enforcement.js"
-            );
-            const { billingHealthFromPlanContext } = await import(
-              "../lib/billing-alert.js"
-            );
-            const { notifyBillingAlertEmail } = await import(
-              "../lib/notification-email-dispatch.js"
-            );
-            const orgs = await prisma.organization.findMany({
-              where: { stripe_subscription_id: sub.id, deleted_at: null },
-              select: { id: true },
-            });
-            for (const org of orgs) {
-              const ctx = await loadPlanContextForOrganization(prisma, org.id);
-              if (!ctx) continue;
-              const health = billingHealthFromPlanContext(ctx);
-              if (health.billingAlertVariant) {
-                void notifyBillingAlertEmail(
-                  prisma,
-                  org.id,
-                  health.billingAlertVariant,
-                  health.storedPlanTier,
-                  health.effectivePlanTier,
-                  ctx.stripeCurrentPeriodEnd
-                );
-              }
-            }
-            break;
-          }
           case "customer.subscription.deleted": {
             const sub = event.data.object as Stripe.Subscription;
             const orgsBefore = await prisma.organization.findMany({
@@ -246,9 +236,6 @@ async function processStripeEvent(
                 stripe_current_period_end: null,
               },
             });
-            const { notifyBillingAlertEmail } = await import(
-              "../lib/notification-email-dispatch.js"
-            );
             if (orgsBefore.length) await notifyNativeBusiness(prisma, "subscription_canceled", sub.id, { enabled: event.livemode, orgId: orgsBefore[0]!.id }).catch(() =>
               request.log.warn({}, "Could not enqueue business cancellation notification")
             );
