@@ -161,6 +161,7 @@ describe.skipIf(!runDbIntegration)("POST /ingest/event with API key (integration
       for (const result of results) {
         expect(result.statusCode).toBe(503);
         expect(result.headers["retry-after"]).toBe("5");
+        expect(result.json()).toMatchObject({ code: "INGEST_PII_POLICY_UNAVAILABLE" });
       }
       expect(await counts()).toEqual(before);
     } finally {

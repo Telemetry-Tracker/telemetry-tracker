@@ -317,6 +317,40 @@ describeIf("Stripe webhook deduplication", () => {
       return `t=${timestamp},v1=${signature}`;
     }
 
+    it("does not restore a canceled subscription after an older update is delivered", async () => {
+      if (!routeApp) throw new Error("Missing fixture API");
+      const suffix = Date.now();
+      const organization = await prisma.organization.create({
+        data: { name: "Synthetic canceled subscription", plan_tier: "PRO", stripe_subscription_id: `sub_order_${suffix}` },
+      });
+      const created = Math.floor(suffix / 1000);
+      const event = (type: string, offset: number, status: string) => ({
+        id: `evt_order_${suffix}_${offset}`,
+        type,
+        created: created + offset,
+        livemode: false,
+        data: { object: { id: organization.stripe_subscription_id, status, items: { data: [] } } },
+      });
+      const deliver = (payload: ReturnType<typeof event>) => routeApp!.inject({
+        method: "POST", url: "/webhooks/stripe",
+        headers: { "content-type": "application/json", "stripe-signature": signWebhookEvent(payload) },
+        payload,
+      });
+      const deleted = event("customer.subscription.deleted", 1, "canceled");
+      const older = event("customer.subscription.updated", 0, "active");
+      try {
+        expect((await deliver(deleted)).statusCode).toBe(200);
+        expect((await deliver(older)).statusCode).toBe(200);
+        expect(await prisma.organization.findUnique({
+          where: { id: organization.id },
+          select: { plan_tier: true, stripe_subscription_id: true },
+        })).toEqual({ plan_tier: "FREE", stripe_subscription_id: null });
+      } finally {
+        await prisma.webhookEvent.deleteMany({ where: { event_id: { in: [deleted.id, older.id] } } });
+        await prisma.organization.delete({ where: { id: organization.id } });
+      }
+    });
+
     it("same signed event posted twice gives one side effect and 200 on second", async () => {
       if (!routeApp) return;
 

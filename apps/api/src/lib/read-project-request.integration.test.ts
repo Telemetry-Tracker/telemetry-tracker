@@ -42,6 +42,21 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("project read s
       expect((await read({ "x-project-id": foreignProject.id, "x-organization-id": own.id })).statusCode).toBe(403);
       expect((await read({ "x-organization-id": own.id })).statusCode).toBe(404);
 
+      const foreignEvent = await prisma.event.create({
+        data: { project_id: foreignProject.id, name: "foreign-sentinel", app: "fixture" },
+      });
+      const headers = { authorization: `Bearer ${session.id}`, "x-project-id": ownProject.id };
+      expect((await app.inject({ url: `/api/events/${foreignEvent.id}`, headers })).statusCode).toBe(404);
+      for (const url of [
+        `/api/meta/projects/${foreignProject.id}/archive`,
+        `/api/meta/organizations/${foreign.id}/archive`,
+      ]) {
+        expect((await app.inject({ method: "POST", url, headers })).statusCode).toBe(403);
+      }
+      expect(await prisma.project.findUnique({ where: { id: foreignProject.id }, select: { deleted_at: true } }))
+        .toEqual({ deleted_at: null });
+      expect(await prisma.event.count({ where: { id: foreignEvent.id } })).toBe(1);
+
       await prisma.organization.update({ where: { id: foreign.id }, data: { deleted_at: new Date() } });
       const archived = await read({ "x-project-id": foreignProject.id });
       expect(archived.statusCode).toBe(403);
