@@ -15,8 +15,8 @@ export function allowUnauthenticatedReads(): boolean {
 
 type ProjectScope = {
   id: string;
-  organizationId: string;
   orgArchived: boolean;
+  isMember: boolean;
 };
 
 type ResolvedProject = {
@@ -24,32 +24,18 @@ type ResolvedProject = {
   scope: ProjectScope | null;
 };
 
-async function loadProjectScope(projectId: string): Promise<ProjectScope | null> {
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, deleted_at: null },
-    select: {
-      id: true,
-      organization_id: true,
-      organization: { select: { deleted_at: true } },
-    },
-  });
-  if (!project) return null;
-  return {
-    id: project.id,
-    organizationId: project.organization_id,
-    orgArchived: project.organization.deleted_at != null,
-  };
-}
-
-async function membershipForUser(
-  userId: string,
-  organizationId: string
-): Promise<boolean> {
-  const m = await prisma.organizationMembership.findFirst({
-    where: { user_id: userId, organization_id: organizationId },
-    select: { id: true },
-  });
-  return m != null;
+async function loadProjectScope(projectId: string, userId?: string): Promise<ProjectScope | null> {
+  const [scope] = await prisma.$queryRaw<ProjectScope[]>`
+    SELECT p.id, o.deleted_at IS NOT NULL AS "orgArchived",
+      EXISTS (
+        SELECT 1 FROM "OrganizationMembership" m
+        WHERE m.organization_id = p.organization_id AND m.user_id = ${userId ?? null}
+      ) AS "isMember"
+    FROM "Project" p
+    JOIN "Organization" o ON o.id = p.organization_id
+    WHERE p.id = ${projectId} AND p.deleted_at IS NULL
+  `;
+  return scope ?? null;
 }
 
 /** Org-scoped dashboard calls may omit `X-Project-Id`; do not fall back to env default then. */
@@ -67,13 +53,14 @@ export function isOrgScopedWithoutProjectHeader(request: FastifyRequest): boolea
  * without a project header (billing/settings with only `X-Organization-Id`).
  */
 async function resolveRequestedProject(
-  request: FastifyRequest
+  request: FastifyRequest,
+  userId?: string
 ): Promise<ResolvedProject> {
   const fallbackId = readProjectIdFromEnv();
   const raw = headerFirst(request, "x-project-id");
 
   if (raw && UUID_RE.test(raw)) {
-    const scope = await loadProjectScope(raw);
+    const scope = await loadProjectScope(raw, userId);
     if (scope) {
       return { id: scope.id, scope };
     }
@@ -83,7 +70,7 @@ async function resolveRequestedProject(
     return { id: "", scope: null };
   }
 
-  const fallbackScope = await loadProjectScope(fallbackId);
+  const fallbackScope = await loadProjectScope(fallbackId, userId);
   return {
     id: fallbackScope?.id ?? fallbackId,
     scope: fallbackScope,
@@ -91,7 +78,6 @@ async function resolveRequestedProject(
 }
 
 async function authorizeSessionProjectRead(
-  session: SessionUser,
   resolved: ResolvedProject,
   reply: FastifyReply
 ): Promise<string | null> {
@@ -103,7 +89,7 @@ async function authorizeSessionProjectRead(
     await reply.status(403).send({ error: "Organization has been archived" });
     return null;
   }
-  if (!(await membershipForUser(session.userId, resolved.scope.organizationId))) {
+  if (!resolved.scope.isMember) {
     await reply.status(403).send({ error: "Not a member of this project" });
     return null;
   }
@@ -129,10 +115,10 @@ export async function resolveReadProjectId(
     return null;
   }
 
-  const resolved = await resolveRequestedProject(request);
+  const resolved = await resolveRequestedProject(request, session?.userId);
 
   if (session) {
-    return authorizeSessionProjectRead(session, resolved, reply);
+    return authorizeSessionProjectRead(resolved, reply);
   }
 
   if (resolved.scope?.orgArchived) {
@@ -154,8 +140,8 @@ export async function resolveReadProjectIdWithSession(
   reply: FastifyReply,
   session: SessionUser
 ): Promise<string | null> {
-  const resolved = await resolveRequestedProject(request);
-  return authorizeSessionProjectRead(session, resolved, reply);
+  const resolved = await resolveRequestedProject(request, session.userId);
+  return authorizeSessionProjectRead(resolved, reply);
 }
 
 /**
@@ -171,13 +157,13 @@ export async function tryResolveReadProjectId(
     return null;
   }
 
-  const resolved = await resolveRequestedProject(request);
+  const resolved = await resolveRequestedProject(request, session?.userId);
 
   if (session) {
     if (!resolved.scope || resolved.scope.orgArchived) {
       return null;
     }
-    if (!(await membershipForUser(session.userId, resolved.scope.organizationId))) {
+    if (!resolved.scope.isMember) {
       return null;
     }
     return resolved.scope.id;

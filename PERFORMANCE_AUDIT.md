@@ -492,4 +492,67 @@ Pri 190 je webhook vrsta dosegla 10 opravil, najstarejše 1,06 s, povprečje prv
 
 ### Regresije in odprta validacija
 
-Polni dashboard `tsc` in svež standalone build brez izključevanja testov sta uspešna. Uspešni so tudi 37 ciljnih dashboard testov, 10 integracijskih API testov in lint repozitorija. Popravki so omejeni na testne tipe, mocke in regexe za obstoječi TypeScript cilj. Lokalni Compose parser je uspešen tudi s profilom `jobs`. Dockerjev pogon se še vedno ne odziva, zato končne Linux slike in njihov zagon ostajajo odprta naloga. Produkcijske objave in objave SDK paketov ni bilo. Faza 11 se ni začela.
+Polni dashboard `tsc` in svež standalone build brez izključevanja testov sta uspešna. Uspešni so tudi 37 ciljnih dashboard testov, 10 integracijskih API testov in lint repozitorija. Popravki so omejeni na testne tipe, mocke in regexe za obstoječi TypeScript cilj. Lokalni Compose parser je uspešen tudi s profilom `jobs`. Dockerjev pogon se še vedno ne odziva, zato končne Linux slike in njihov zagon ostajajo odprta naloga. Produkcijske objave in objave SDK paketov ni bilo.
+
+## Faza 11 — Async & Parallel Execution
+
+Pri vzdrževanem bremenu v fazi 10 so zakasnitve narasle, ko je API zasedel vseh 31 povezav, PostgreSQL CPU pa dosegel vrh 9.461 ms/s. Webhook vrsta je medtem ostala omejena. Zato nismo povečali števila vzporednih agregacij, velikosti poola, števila workerjev ali njihove hitrosti prevzema. Dashboard še naprej pretočno prikazuje neodvisne sekcije. Velike agregacije ohranijo že združene preglede in obstoječe meje iz faze 5.
+
+Zaporedno branje projekta in pripadajoče organizacije ter ločeno preverjanje članstva je zamenjal en parametriziran stavek. Pridobi stanje projekta, arhiviranost organizacije in obstoj članstva iz istega PostgreSQL posnetka. Zaporedje pravil za neobstoječ, arhiviran in tuj projekt, podprti fallback ter organizacijski kontekst ostanejo enaki. Sprememba ne posega v izvedbo ingest transakcij, lease, retryje ali SDK-je.
+
+
+V treh serijah po deset zaporednih zahtev na pot na istem lokalnem seedu je bilo SQL stavkov na zahtevo pri Events 6 → 4, Overview 20 → 18, dashboard bootstrap 11 → 9 in session context 14 → 12. Vsebina treh odgovorov je bila enaka. Overview se je razlikoval le v štirih časovnih mejah drsečega okna zaradi časa klica. Pri 120 in 190 ponujenih zahtevah/s je sprememba zmanjšala SQL stavke za približno 7,8 % glede na kontrolo. Pri 190 se je vrh aktivnih API povezav znižal z 31 na 24, p95 pa je v tem posameznem teku narasel s 172,9 na 184,4 ms. Fazi 11 zato pripisujemo manj SQL stavkov, medtem ko krajša latenca pod visokim bremenom ni potrjena. Profiliranje po skupnem SQL času še vedno postavlja na vrh Overview števce, grupiranje Events in strežniško odkrivanje aplikacij ter okolij.
+
+Preverjanje je zaključilo 18 ciljnih API testov, API build in lint. Test z resnično bazo preveri lastni, tuj, arhiviran in izbrisan projekt, organizacijsko zahtevo brez projekta in fallback. Dockerjeva lokalna vtičnica ni dosegljiva. Končne Linux slike in njihovi zagoni ostajajo nepreverjeni.
+
+## Končno primerjalno poročilo
+
+### Primerjava od začetka do konca
+
+Začetna revizija je dejanski izvor veje `29bb0e5f`. Kontrolna revizija pred fazo 11 je `2cea5b1e`. Vsaka različica zažene svoj API in svoj zgodovinski ali aktualni standalone dashboard. Dashboard na začetni reviziji je bil zgrajen z izključitvijo starih testnih datotek pri TypeScript preverjanju. Testne datoteke ne vstopajo v izvajanje. Končna različica uporablja celoten build iz faze 10, saj v fazi 11 dashboard koda ni bila spremenjena.
+
+Primerjalni generator ponovi isti načrt prihoda zahtev, enako mešanico 55 % paketov po deset dogodkov, 30 % neposrednih branj in 15 % strežniških odgovorov dashboarda ter iste štiri sintetične projekte, pravila, kvote in prejemnike. Vsak zagon začne iz ločene kopije iste baze z 51.170 dogodki. Obremenitev stopnjuje pri 60 zahtevah/s (18 s), 120 zahtevah/s (20 s) in 190 zahtevah/s (120 s). Isto fizično okolje, lokalni nadomestek prejemnika, kriteriji in meje generatorja so iz faze 10. PostgreSQL `pg_stat_statements` šteje stavke vseh procesov na testni bazi, vključno s workerji, transakcijsko režijo in odčitavanjem meritev. SQL čas je seštevek izvedbe stavkov, zato lahko preseže stenski čas in ni enak procesnemu CPU-ju. Za primerjavo pri preobremenitvi ločujemo ponujeno breme od dejansko opravljenega dela.
+
+| Različica | Ponujeno zahtev/s | Uspešno do konca okna/s | p50 / p95 / p99 (ms) | Napake in odmeti | SQL stavki |
+|---|---:|---:|---:|---:|---:|
+| Začetna | 60 | 59,94 | 9,5 / 68,4 / 78,6 | 0 | 39.784 |
+| Pred fazo 11 | 60 | 59,94 | 6,1 / 47,1 / 55,0 | 0 | 33.188 |
+| Končna | 60 | 59,94 | 5,6 / 44,6 / 53,9 | 0 | 30.610 |
+| Začetna | 120 | 119,90 | 11,7 / 74,9 / 87,7 | 0 | 88.131 |
+| Pred fazo 11 | 120 | 119,95 | 5,9 / 56,8 / 65,3 | 0 | 73.558 |
+| Končna | 120 | 119,95 | 5,7 / 55,7 / 64,7 | 0 | 67.842 |
+| Začetna | 190 | 138,32 | 766,1 / 2.549,1 / 3.217,8 | 6.020 | 576.842 |
+| Pred fazo 11 | 190 | 189,92 | 11,1 / 172,9 / 333,5 | 0 | 686.494 |
+| Končna | 190 | 189,68 | 12,7 / 184,4 / 353,5 | 0 | 633.676 |
+
+Pri 120 zahtevah/s obe skrajni različici opravita vseh 2.400 zahtev. Končna različica zmanjša p95 za približno 26 %, SQL stavke za 23 % ter skupni čas SQL s 57,6 na 35,6 s. To okno omogoča primerjavo stroška enakega dela. Pri 190 začetna različica zabeleži 6.009 odmetov generatorja in 11 časovnih iztekov. Končna zaključi vseh 22.800 zahtev brez napak, od tega 22.762 v oknu. Doseže približno 37 % več zaključenih zahtev na sekundo znotraj okna in pri opravljenem delu 27,8 SQL stavkov na uspešno zahtevo, začetna 34,4. Ta količnik pri preobremenitvi vključuje tudi morebitno delo neuspešnih zahtev. Manjši absolutni SQL seštevek začetne različice pri 190 odraža manj opravljenega dela. Celotni SQL čas je bil 2.521 → 933 s. Natanko določena maksimalna stabilna stopnja začetne različice ni izmerjena, saj je bilo njeno okno pri 120 krajše od dveh minut. Končna različica potrdi 190 v 120 s. Kontrolna gradnja začetnega dashboarda se je prekrivala z začetkom kontrolnega okna pri 60, zato obremenitvene sklepe utemeljujemo predvsem na naslednjih oknih.
+
+| Proces | CPU pri 120 začetna → končna (ms/s) | RSS pri 120 začetna → končna (MiB) | CPU pri 190 začetna → končna (ms/s) | RSS pri 190 začetna → končna (MiB) |
+|---|---:|---:|---:|---:|
+| API | 856 → 648 | 302 → 300 | 1.064 → 1.147 | 419 → 376 |
+| Dashboard | 309 → 271 | 549 → 504 | 407 → 499 | 1.189 → 581 |
+| Webhook | 14 → 11 | 94 → 90 | 28 → 26 | 116 → 93 |
+| Brief | 2,3 → 1,8 | 89 → 89 | 2,9 → 2,2 | 90 → 89 |
+| PostgreSQL | 2.982 → 1.860 | največji backend 103 → 118 | 8.491 → 6.362 | največji backend 195 → 188 |
+
+CPU je mediana, RSS vrh. API ima pri 120 največ 6/28 → 5/26 aktivnih/odprtih PG povezav, pri 190 pa 31/31 → 24/31. PostgreSQL pri enakem opravljenem delu na 120 porabi približno 38 % manj CPU-ja. Pri 190 API in dashboard porabita več CPU-ja, ko zaključita več dela. Webhook vrsta v 190 oknu doseže 10 → 11 opravil, ostane blizu petih v prvi in zadnji tretjini končnega teka in se izprazni v približno pol sekunde po koncu prometa. Brief vrsta doseže eno opravilo.
+
+V celotnem stopnjevanju se odzivi, baza, obračun in fake ponudnik ujemajo. Začetna različica potrdi, zapiše in obračuna po 111.550 dogodkov ter uspešno zaključi 929/929 pričakovanih dostav. Kontrola in končna različica vsaka potrdita, zapišeta in obračunata po 144.540 dogodkov ter dosežeta 1.204/1.204 dostav. V vsakem teku se je 15 sintetičnih Brief opravil končalo v pričakovanem `EXPIRED`. Sintetični obhodi ne dokazujejo lastnosti exactly-once zunaj teh pogojev. Produkcijske objave, mergea in objave SDK paketov ni bilo.
+
+### Izidi vseh 11 faz
+
+| Faza | Merljiv rezultat ali ugotovitev |
+|---|---|
+| 1. Architecture & Baseline | Dva zaključena zagona in 5.400 merjenih zahtev. Časovne meje releasov so po popravku prestale 4/4 primerov v UTC in Europe/Ljubljana. |
+| 2. Database & Polling | Events 9 → 7 SQL stavkov na zahtevo. V 12 s mirovanja webhook 76 → 52 in Brief 38 → 14 SQL stavkov. |
+| 3. Event Ingestion & Database Writes | Batch 100 s pravili obvestil 619 → 23 SQL stavkov, p95 približno 119–150 → 26–41 ms. Zapis, obračun in outbox so v isti transakciji. |
+| 4. Frontend Performance | Events First Load JS 350 → 226 kB. Mediana dela skript Overview 692 → 529 ms. Notifications v brskalniškem vzorcu ostaja primerljiv. |
+| 5. Algorithms & Data Processing | Overview pri večjem seedu p95 354–369 → 263–266 ms, SQL 22 → 20 in začasni zapisi 29,0–29,3 → 14,4 MiB na zahtevo. |
+| 6. Memory & Resource Management | Po osmih valovih enkratnih projektov je zadržani heap 73,7 → 4,8 MiB. CPU za 20.000 check-in klicev 444–447 → 14–17 ms. |
+| 7. Concurrency & Request Optimization | Osem sočasnih Events branj 24 → 3 klici. SDK ob zastoju 200 → 4 paketi v teku. Dve API repliki isto novo sejo obračunata enkrat. |
+| 8. Dead Code & Dependencies | Aplikacijske datoteke produkcijskega API paketa 5,21 → 1,44 MB. Gradbeno okolje dashboarda ima 8,07 MB manj paketov. Pet SDK arhivov se ujema bajtno. |
+| 9. Data Integrity & Reliability | Po HTTP 204 in napaki pri zapisu statusa 2 → 1 POST. Pri 60 sočasnih ustvarjanjih pravil 44 → 0 konfliktov `P2034`. |
+| 10. Load & Regression Testing | Dvakrat 190 zahtev/s brez napak v 120 s. Pri 195 nastopi prvi odmet. Odpravljene so TypeScript napake v dashboard testih. |
+| 11. Async & Parallel Execution | Projekt, organizacija in članstvo so prebrani z enim stavkom namesto treh, brez povečanja sočasnosti. |
+
+Rezultati posameznih faz izhajajo iz različnih kontroliranih obremenitev in njihovih izboljšav ni mogoče seštevati. Za skupni učinek velja neposredna primerjava zgoraj. Preostala tveganja vključujejo večurne obremenitve, izpade zunanjih prejemnikov, nedostavljene SDK dogodke med izpadom API-ja in možnost ponovljenega generičnega webhook POST-a po odpovedi procesa med dostavo in potrditvijo. Produkcijski stroški in hosted kapaciteta niso bili merjeni.
