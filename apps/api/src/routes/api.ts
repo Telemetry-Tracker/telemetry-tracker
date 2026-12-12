@@ -66,7 +66,6 @@ import {
   resolveReleasesSummaryWindow,
 } from "../lib/releases-page-summary.js";
 import {
-  attachLatestEventIds,
   fetchSparklinesForEventNames,
   listEventNamesGrouped,
   parseEventListOrderParam,
@@ -88,7 +87,7 @@ import { getOverviewTimeSeries } from "../lib/overview-timeseries.js";
 import {
   buildWorkspaceTelemetry,
   computeOverviewHealth,
-  getOverviewActiveUsersPair,
+  getOverviewReleaseActiveUsersPair,
   getOverviewErrorCountsPair,
   getOverviewEventWindowStats,
   getOverviewSessionsPair,
@@ -454,7 +453,7 @@ export async function apiRoutes(
       eventCounts,
       series,
       sessionCounts,
-      activeUserCounts,
+      releaseActiveUserCounts,
       environments,
       sessionDurationSeries,
       activeIssues,
@@ -539,7 +538,9 @@ export async function apiRoutes(
         compareWindow.previousSince,
         previousUntil
       ),
-      getOverviewActiveUsersPair(prisma, windowParams),
+      release
+        ? getOverviewReleaseActiveUsersPair(prisma, { ...metricsScope, release }, compareWindow.previousSince, previousUntil)
+        : Promise.resolve(null),
       listDistinctEnvironments(prisma, projectId, appFilter),
       getSessionDurationSeries(
         prisma,
@@ -593,6 +594,7 @@ export async function apiRoutes(
     );
     const sessionsCount = sessionCounts.current;
     const sessionsPrevious = sessionCounts.previous;
+    const activeUserCounts = releaseActiveUserCounts ?? eventStats.activeUsers;
     const activeUsers = activeUserCounts.current;
     const activeUsersPrevious = activeUserCounts.previous;
 
@@ -1368,16 +1370,13 @@ export async function apiRoutes(
         skip,
         pageSize
       );
-      const [withIds, sparklines] = await Promise.all([
-        attachLatestEventIds(prisma, rows, metricsFilter, projectId),
-        fetchSparklinesForEventNames(
-          prisma,
-          rows.map((r) => r.name),
-          metricsFilter,
-          projectId
-        ),
-      ]);
-      const items = withIds.map((r) =>
+      const sparklines = await fetchSparklinesForEventNames(
+        prisma,
+        rows.map((r) => r.name),
+        metricsFilter,
+        projectId
+      );
+      const items = rows.map((r) =>
         serializeEventNameListItem({
           ...r,
           sparkline: sparklines.get(r.name) ?? [],

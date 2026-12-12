@@ -9,7 +9,8 @@ import {
   fetchSessionsPageSummary,
   resolveSessionsSummaryWindow,
 } from "./sessions-page-summary.js";
-import { getOverviewEventWindowStats } from "./overview-stats.js";
+import { getOverviewErrorCountsPair, getOverviewEventWindowStats, getOverviewSessionsPair } from "./overview-stats.js";
+import { fetchOverviewRequestMetrics } from "./overview-kpi.js";
 import { listEventNamesGrouped } from "./events-list-query.js";
 import { listSessionsEnriched } from "./sessions-list-query.js";
 
@@ -267,5 +268,104 @@ describe.skipIf(!runDbIntegration)("dashboard summary query semantics (integrati
     expect(total).toBe(3);
     expect(rows).toHaveLength(3);
     expect(rows[0]?.session_id).toBe("sess-window-anon");
+  });
+
+  it("counts a compare window after the main window and keeps its upper bound exclusive", async () => {
+    const mainStart = new Date("2026-07-02T00:00:00Z");
+    const mainEnd = new Date("2026-07-03T00:00:00Z");
+    const laterStart = new Date("2026-07-05T00:00:00Z");
+    const laterEnd = new Date("2026-07-06T00:00:00Z");
+    const dates = [mainStart, mainEnd, laterStart, laterEnd];
+    const project_id = projectId!;
+    const app = "compare-fixture";
+    await prisma.event.createMany({ data: dates.map((created_at, index) => ({
+      project_id, app, created_at, user_id: `comparison-user-${index}`, name: "$request",
+      properties: { duration_ms: [300, "1200.0", 1300, 10][index] },
+    })) });
+    await prisma.session.createMany({ data: dates.map((started_at, index) => ({
+      project_id, app, started_at, session_id: `comparison-session-${index}`,
+    })) });
+    const error = await prisma.errorGroup.create({ data: {
+      project_id, app, fingerprint: "compare-fixture", message: "Synthetic compare fixture",
+    } });
+    await prisma.errorOccurrence.createMany({ data: dates.map((created_at) => ({
+      error_group_id: error.id, created_at,
+    })) });
+
+    const scope = { projectId: project_id, app, since: mainStart, until: mainEnd };
+    const pair = { ...scope, previousSince: laterStart, previousUntil: laterEnd };
+    expect(await getOverviewEventWindowStats(prisma, pair)).toMatchObject({
+      eventsCount: 2, eventsPrevious: 1, activeUsers: { current: 2, previous: 1 },
+    });
+    expect(await getOverviewSessionsPair(prisma, scope, laterStart, laterEnd)).toEqual({ current: 2, previous: 1 });
+    expect(await getOverviewErrorCountsPair(prisma, pair)).toEqual({ current: 2, previous: 1 });
+    expect(await fetchOverviewRequestMetrics(prisma, scope, laterStart, laterEnd, "day")).toEqual({
+      available: true, avgResponseMs: 750, avgResponseMsPrevious: 1300, apdex: 0.75, apdexPrevious: 0,
+      requestCount: 2, sparklines: {
+        avgResponseMs: [{ t: mainStart.toISOString(), count: 300 }, { t: mainEnd.toISOString(), count: 1200 }],
+        apdexPct: [{ t: mainStart.toISOString(), count: 100 }, { t: mainEnd.toISOString(), count: 50 }],
+      },
+    });
+  });
+
+  it("keeps all timed requests in the KPI when chart buckets are capped", async () => {
+    const project_id = projectId!;
+    const start = new Date("2026-01-01T00:00:00Z");
+    const end = new Date("2026-07-01T00:00:00Z");
+    const app = "long-request-fixture";
+    await prisma.event.createMany({ data: [
+      { project_id, app, name: "$request", created_at: start, properties: { duration_ms: 100 } },
+      { project_id, app, name: "$request", created_at: end, properties: { duration_ms: 300 } },
+      { project_id, app, name: "$request", created_at: end, properties: { duration_ms: "invalid" } },
+    ] });
+    const future = new Date("2027-01-01T00:00:00Z");
+    const metrics = await fetchOverviewRequestMetrics(prisma,
+      { projectId: project_id, app, since: start, until: end },
+      future, new Date("2027-07-01T00:00:00Z"), "day");
+    expect(metrics).toMatchObject({ available: true, requestCount: 2, avgResponseMs: 200 });
+    if (!metrics.available) return;
+    expect(metrics.sparklines.avgResponseMs).toHaveLength(120);
+    expect(metrics.sparklines.avgResponseMs.at(-1)).toEqual({ t: end.toISOString(), count: 300 });
+  });
+
+  it("uses the same matching latest event for grouped metadata and drilldown ID", async () => {
+    const project_id = projectId!;
+    const base = { project_id, app: "latest-fixture", name: "metadata", release: " 2.0.0 " };
+    const expected = await prisma.event.create({ data: {
+      ...base, platform: "matching", created_at: new Date("2026-07-02T12:00:00Z"),
+      properties: { text: "needle" },
+    } });
+    await prisma.event.createMany({ data: [
+      { ...base, platform: "old", created_at: new Date("2026-07-01T10:00:00Z"), properties: { text: "needle" } },
+      { ...base, platform: "out-of-range", created_at: new Date("2026-07-05T10:00:00Z"), properties: { text: "needle" } },
+      { ...base, platform: "wrong-query", created_at: new Date("2026-07-02T15:00:00Z"), properties: { text: "unrelated" } },
+    ] });
+    const result = await listEventNamesGrouped(prisma, {
+      appId: base.app, release: "2.0.0", q: "needle",
+      range: { gte: new Date("2026-07-02T00:00:00Z"), lte: new Date("2026-07-03T00:00:00Z") },
+    }, project_id, "last_seen", "desc", 0, 1);
+    expect(result).toMatchObject({
+      total: 1, totalInRange: 1,
+      rows: [{ platform: "matching", count: 3, count_in_range: 1, latest_event_id: expected.id }],
+    });
+  });
+
+  it("uses event time for open-session totals even on an empty page", async () => {
+    const project_id = projectId!;
+    const started_at = new Date("2026-07-07T10:00:00Z");
+    const app = "duration-fixture";
+    await prisma.session.createMany({ data: [
+      { project_id, app, started_at, session_id: "open" },
+      { project_id, app, started_at, session_id: "closed", ended_at: new Date(+started_at + 10_000) },
+    ] });
+    await prisma.event.createMany({ data: [
+      { project_id, app, name: "test", session_id: "open", created_at: new Date(+started_at + 42_000) },
+      { project_id, app, name: "test", session_id: "closed", created_at: new Date(+started_at + 95_000) },
+      { project_id, app: "other", name: "test", session_id: "open", created_at: new Date(+started_at + 120_000) },
+    ] });
+    const started = { gte: started_at, lte: new Date(+started_at + 100_000) };
+    const result = await listSessionsEnriched(prisma, { appId: app, range: started },
+      project_id, started, "started_at", "desc", 2, 1);
+    expect(result).toEqual({ total: 2, rows: [], maxDurationSec: 42 });
   });
 });

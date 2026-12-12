@@ -114,16 +114,13 @@ function sessionEventStatsLateralSql(): Prisma.Sql {
   `;
 }
 
-function durationSecExpr(): Prisma.Sql {
+function durationSecExpr(lastEventAt = Prisma.sql`ev.last_event_at`): Prisma.Sql {
   return Prisma.sql`COALESCE(
     CASE
       WHEN s."ended_at" IS NOT NULL
         THEN EXTRACT(EPOCH FROM (s."ended_at" - s."started_at"))
     END,
-    CASE
-      WHEN ev.last_event_at IS NOT NULL
-        THEN EXTRACT(EPOCH FROM (ev.last_event_at - s."started_at"))
-    END,
+    EXTRACT(EPOCH FROM (${lastEventAt} - s."started_at")),
     0
   )`;
 }
@@ -137,14 +134,16 @@ function sessionStartedBoundsSql(gte: Date, lte: Date): Prisma.Sql {
   return Prisma.sql`s."started_at" >= ${gte} AND s."started_at" <= ${lte}`;
 }
 
-function lastEventAtLateralSql(): Prisma.Sql {
-  return Prisma.sql`LEFT JOIN LATERAL (
-    SELECT MAX(e."created_at") AS last_event_at
+function lastEventAtForOpenSessionSql(): Prisma.Sql {
+  return Prisma.sql`(
+    SELECT e."created_at"
     FROM "Event" e
     WHERE e."project_id" = s."project_id"
       AND e."session_id" = s."session_id"
       AND e."app" = s."app"
-  ) ev ON TRUE`;
+    ORDER BY e."created_at" DESC
+    LIMIT 1
+  )`;
 }
 
 function orderBySessionColumnSql(sort: SessionListSort, order: SessionListOrder): Prisma.Sql {
@@ -267,24 +266,16 @@ export async function listSessionsEnriched(
   const includeTotals = opts?.includeTotals !== false;
   const pageThenEnrich = !isSessionAggregateSort(sort);
 
-  const countPromise = includeTotals
-    ? prisma.$queryRaw<[{ c: bigint }]>(Prisma.sql`
-        SELECT COUNT(*)::bigint AS c
+  // COALESCE uses the indexed last-event lookup only for open sessions.
+  const totalsPromise = includeTotals
+    ? prisma.$queryRaw<[{ c: bigint; max_duration_sec: number | null }]>(Prisma.sql`
+        SELECT COUNT(*)::bigint AS c,
+               MAX(${durationSecExpr(lastEventAtForOpenSessionSql())}) AS max_duration_sec
         FROM "Session" s
         WHERE ${filters}
           AND ${bounds}
       `)
-    : Promise.resolve([{ c: 0n }] as [{ c: bigint }]);
-
-  const maxDurationPromise = includeTotals
-    ? prisma.$queryRaw<[{ max_duration_sec: number | null }]>(Prisma.sql`
-        SELECT MAX(${durationSecExpr()}) AS max_duration_sec
-        FROM "Session" s
-        ${lastEventAtLateralSql()}
-        WHERE ${filters}
-          AND ${bounds}
-      `)
-    : Promise.resolve([{ max_duration_sec: null }] as [{ max_duration_sec: number | null }]);
+    : Promise.resolve([{ c: 0n, max_duration_sec: null }]);
 
   const dataPromise = pageThenEnrich
     ? prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
@@ -310,15 +301,14 @@ export async function listSessionsEnriched(
         LIMIT ${take} OFFSET ${skip}
       `);
 
-  const [countRows, maxDurationRows, dataRows] = await Promise.all([
-    countPromise,
-    maxDurationPromise,
+  const [totalsRows, dataRows] = await Promise.all([
+    totalsPromise,
     dataPromise,
   ]);
 
-  const total = Number(countRows[0]?.c ?? 0);
+  const total = Number(totalsRows[0]?.c ?? 0);
   const rows = dataRows.map(mapEnrichedRow);
-  const maxDurationSec = Math.round(Number(maxDurationRows[0]?.max_duration_sec ?? 0));
+  const maxDurationSec = Math.round(Number(totalsRows[0]?.max_duration_sec ?? 0));
   return { total, rows, maxDurationSec };
 }
 

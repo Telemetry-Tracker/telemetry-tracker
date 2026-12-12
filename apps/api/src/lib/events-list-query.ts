@@ -4,7 +4,7 @@
 
 import { Prisma, PrismaClient } from "@prisma/client";
 import { buildEventWhereSql } from "./list-query-helpers.js";
-import { fetchLatestEventsByName } from "./latest-events-by-name.js";
+import { latestEventForNameSql } from "./latest-events-by-name.js";
 import { parseEventCaptureKind } from "./event-taxonomy.js";
 import { generateOverviewChartBuckets } from "./overview-timeseries.js";
 import { chooseTimeRangeBucket } from "./time-range.js";
@@ -159,14 +159,6 @@ function inRangeAggregateFilterSql(f: EventListFilterInput, alias = "e"): Prisma
   return Prisma.sql`FILTER (WHERE ${countInRangeConditionSql(f, alias)})`;
 }
 
-function latestInRangeFieldExpr(
-  f: EventListFilterInput,
-  field: "app" | "platform" | "environment" | "release"
-): Prisma.Sql {
-  const col = Prisma.raw(`e."${field}"`);
-  return Prisma.sql`(array_agg(${col} ORDER BY e."created_at" DESC) ${inRangeAggregateFilterSql(f, "e")})[1]`;
-}
-
 function sessionsAffectedExpr(f: EventListFilterInput): Prisma.Sql {
   const validSession = Prisma.sql`e."session_id" IS NOT NULL AND TRIM(e."session_id") <> ''`;
   if (!hasCountRangeBounds(f)) {
@@ -236,6 +228,7 @@ function mapGroupedRow(
     users_affected: Number(r.users_affected ?? 0),
     sessions_affected: Number(r.sessions_affected ?? 0),
     share_pct: totalInRange > 0 ? (countInRange / totalInRange) * 100 : 0,
+    latest_event_id: typeof r.latest_event_id === "string" ? r.latest_event_id : undefined,
   };
 }
 
@@ -257,10 +250,6 @@ export async function listEventNamesGrouped(
     WITH grouped AS (
       SELECT
         e."name",
-        ${latestInRangeFieldExpr(f, "app")} AS app,
-        ${latestInRangeFieldExpr(f, "platform")} AS platform,
-        ${latestInRangeFieldExpr(f, "environment")} AS environment,
-        ${latestInRangeFieldExpr(f, "release")} AS release,
         COUNT(*)::bigint AS count,
         ${inRangeExpr} AS count_in_range,
         MIN(e."created_at") ${inRangeAggregateFilterSql(f, "e")} AS first_seen,
@@ -275,11 +264,15 @@ export async function listEventNamesGrouped(
   `;
 
   const orderSql = orderByGroupedSql(sort, order);
+  const latestWhere = hasCountRangeBounds(f)
+    ? Prisma.sql`${baseWhere} AND ${countInRangeConditionSql(f)}`
+    : baseWhere;
   // The totals row survives an empty page. Groups hidden by HAVING contribute zero.
   const dataRows = await prisma.$queryRaw<Record<string, unknown>[]>(
     Prisma.sql`
       ${groupedCte}
-      SELECT totals.total_groups, totals.total_in_range, g.*
+      SELECT totals.total_groups, totals.total_in_range, g.*,
+             latest.id AS latest_event_id, latest.app, latest.platform, latest.environment, latest.release
       FROM (
         SELECT COUNT(*)::bigint AS total_groups,
                COALESCE(SUM(count_in_range), 0)::bigint AS total_in_range
@@ -290,6 +283,9 @@ export async function listEventNamesGrouped(
         ${orderSql}
         LIMIT ${take} OFFSET ${skip}
       ) g ON TRUE
+      LEFT JOIN LATERAL (
+        ${latestEventForNameSql(latestWhere, Prisma.sql`g.name`)}
+      ) latest ON TRUE
       ${orderSql}
     `
   );
@@ -347,34 +343,6 @@ export async function fetchSparklinesForEventNames(
   }
 
   return out;
-}
-
-/** Attach latest event ids for row drill-down links. */
-export async function attachLatestEventIds(
-  prisma: PrismaClient,
-  rows: EventNameListRow[],
-  f: EventListFilterInput,
-  projectId: string
-): Promise<EventNameListRow[]> {
-  if (rows.length === 0) return rows;
-  const { gte, lte } = resolveEventCountRangeBounds(f);
-  const latest = await fetchLatestEventsByName(prisma, {
-    projectId,
-    since: gte,
-    until: lte,
-    app: f.appId,
-    environment: f.environment,
-    platform: f.platform,
-    release: f.release,
-    propertiesContains: f.propertiesContains,
-    q: f.q,
-    names: rows.map((r) => r.name),
-  });
-
-  return rows.map((row) => ({
-    ...row,
-    latest_event_id: latest.get(row.name)?.id,
-  }));
 }
 
 export function serializeEventNameListItem(

@@ -181,13 +181,7 @@ type RequestScalarRow = {
   total_previous: bigint;
 };
 
-type RequestBucketRow = {
-  bucket: Date;
-  avg_response_ms: number | null;
-  satisfied: bigint;
-  tolerating: bigint;
-  total: bigint;
-};
+type RequestMetricRow = RequestScalarRow & { bucket: Date | null };
 
 export async function fetchOverviewRequestMetrics(
   prisma: PrismaClient,
@@ -199,80 +193,54 @@ export async function fetchOverviewRequestMetrics(
 ): Promise<OverviewRequestMetrics> {
   const { since, until } = scope;
   const filters = eventScopeSql(scope);
-  const duration = requestDurationMsExpr("e");
-  const currentWindow = Prisma.sql`e."created_at" >= ${since} AND e."created_at" <= ${until}`;
-  const previousWindow = Prisma.sql`e."created_at" >= ${previousSince} AND e."created_at" < ${previousUntil}`;
-  const queryLowerBound = previousSince;
-  const trunc = bucket === "week" ? "week" : bucket;
   const chartSince = overviewChartQuerySince(since, until, bucket);
+  const currentStart = chartSince < since ? chartSince : since;
+  const windowStart = currentStart < previousSince ? currentStart : previousSince;
+  const windowEnd = until > previousUntil ? until : previousUntil;
+  const currentWindow = Prisma.sql`created_at >= ${since} AND created_at <= ${until}`;
+  const previousWindow = Prisma.sql`created_at >= ${previousSince} AND created_at < ${previousUntil}`;
 
-  const [scalarRows, bucketRows] = await Promise.all([
-    prisma.$queryRaw<[RequestScalarRow]>(Prisma.sql`
-      SELECT
-        AVG(${duration}) FILTER (WHERE ${currentWindow}) AS avg_response_ms,
-        AVG(${duration}) FILTER (WHERE ${previousWindow}) AS avg_response_ms_previous,
-        COUNT(*) FILTER (
-          WHERE ${currentWindow} AND ${duration} IS NOT NULL AND ${duration} <= ${thresholdMs}
-        )::bigint AS satisfied,
-        COUNT(*) FILTER (
-          WHERE ${currentWindow}
-            AND ${duration} IS NOT NULL
-            AND ${duration} > ${thresholdMs}
-            AND ${duration} <= ${thresholdMs * 4}
-        )::bigint AS tolerating,
-        COUNT(*) FILTER (
-          WHERE ${currentWindow} AND ${duration} IS NOT NULL
-        )::bigint AS total,
-        COUNT(*) FILTER (
-          WHERE ${previousWindow} AND ${duration} IS NOT NULL AND ${duration} <= ${thresholdMs}
-        )::bigint AS satisfied_previous,
-        COUNT(*) FILTER (
-          WHERE ${previousWindow}
-            AND ${duration} IS NOT NULL
-            AND ${duration} > ${thresholdMs}
-            AND ${duration} <= ${thresholdMs * 4}
-        )::bigint AS tolerating_previous,
-        COUNT(*) FILTER (
-          WHERE ${previousWindow} AND ${duration} IS NOT NULL
-        )::bigint AS total_previous
+  // Decode each duration once; scalar and chart aggregates share this narrow input.
+  const rows = await prisma.$queryRaw<RequestMetricRow[]>(Prisma.sql`
+    WITH samples AS MATERIALIZED (
+      SELECT e."created_at", ${requestDurationMsExpr()} AS duration
       FROM "Event" e
       WHERE ${filters}
         AND e."name" = ${REQUEST_EVENT_NAME}
-        AND e."created_at" >= ${queryLowerBound}
-        AND e."created_at" <= ${until}
-    `),
-    prisma.$queryRaw<RequestBucketRow[]>(Prisma.sql`
-      SELECT
-        (date_trunc(${trunc}, e."created_at" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS bucket,
-        AVG(${duration}) AS avg_response_ms,
-        COUNT(*) FILTER (
-          WHERE ${duration} IS NOT NULL AND ${duration} <= ${thresholdMs}
-        )::bigint AS satisfied,
-        COUNT(*) FILTER (
-          WHERE ${duration} IS NOT NULL
-            AND ${duration} > ${thresholdMs}
-            AND ${duration} <= ${thresholdMs * 4}
-        )::bigint AS tolerating,
-        COUNT(*) FILTER (
-          WHERE ${duration} IS NOT NULL
-        )::bigint AS total
-      FROM "Event" e
-      WHERE ${filters}
-        AND e."name" = ${REQUEST_EVENT_NAME}
-        AND e."created_at" >= ${chartSince}
-        AND e."created_at" <= ${until}
-      GROUP BY 1
-      ORDER BY 1
-    `),
-  ]);
+        AND e."created_at" >= ${windowStart}
+        AND e."created_at" <= ${windowEnd}
+    )
+    SELECT
+      NULL::timestamp AS bucket,
+      AVG(duration) FILTER (WHERE ${currentWindow}) AS avg_response_ms,
+      AVG(duration) FILTER (WHERE ${previousWindow}) AS avg_response_ms_previous,
+      COUNT(*) FILTER (WHERE ${currentWindow} AND duration <= ${thresholdMs})::bigint AS satisfied,
+      COUNT(*) FILTER (WHERE ${currentWindow}
+        AND duration > ${thresholdMs} AND duration <= ${thresholdMs * 4})::bigint AS tolerating,
+      COUNT(duration) FILTER (WHERE ${currentWindow})::bigint AS total,
+      COUNT(*) FILTER (WHERE ${previousWindow} AND duration <= ${thresholdMs})::bigint AS satisfied_previous,
+      COUNT(*) FILTER (WHERE ${previousWindow}
+        AND duration > ${thresholdMs} AND duration <= ${thresholdMs * 4})::bigint AS tolerating_previous,
+      COUNT(duration) FILTER (WHERE ${previousWindow})::bigint AS total_previous
+    FROM samples
+    UNION ALL
+    SELECT
+      date_trunc(${bucket}, created_at) AS bucket,
+      AVG(duration), NULL::double precision,
+      ${apdexBucketComponentsExpr(Prisma.sql`duration`, thresholdMs)},
+      0::bigint, 0::bigint, 0::bigint
+    FROM samples
+    WHERE created_at >= ${chartSince} AND created_at <= ${until}
+    GROUP BY 1
+  `);
 
-  const row = scalarRows[0];
+  const row = rows.find((r) => r.bucket === null);
   const requestCount = Number(row?.total ?? 0);
   if (requestCount === 0) {
     return { available: false };
   }
 
-  const byBucket = new Map(bucketRows.map((r) => [r.bucket.toISOString(), r]));
+  const byBucket = new Map(rows.flatMap((r) => r.bucket ? [[r.bucket.toISOString(), r] as const] : []));
   const buckets = generateOverviewChartBuckets(chartSince, until, bucket);
 
   const avgResponseMs = Math.round(Number(row?.avg_response_ms ?? 0));
