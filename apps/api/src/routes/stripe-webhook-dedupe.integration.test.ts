@@ -248,9 +248,9 @@ describeIf("Stripe webhook deduplication", () => {
     beforeAll(async () => {
       if (!integrationTest) return;
       
-      // Save and set AFFILIATES_ENABLED for dedupe to work
+      // Billing deduplication must work with affiliates disabled
       originalAffiliatesEnabled = process.env.AFFILIATES_ENABLED;
-      process.env.AFFILIATES_ENABLED = "true";
+      process.env.AFFILIATES_ENABLED = "false";
       
       // Create app with route-test webhook secret
       process.env.STRIPE_WEBHOOK_SECRET = webhookSecret;
