@@ -51,3 +51,7 @@ Popis Fastify vključuje ločene družine za auth, dashboard/exports, project ma
 **A-05 · High · odpravljeno v konfiguraciji.** V skupnem Docker kontekstu je `.dockerignore` že izločal `.env`, datoteke `.env.local` in `.env.production` pa so lahko vstopile v kontekst in široke `COPY apps/…` korake. Predpogoj je lokalna datoteka z občutljivimi vrednostmi. Vpliv vključuje CI builder in predpomnilnik plasti. Dodano pravilo za vse `.env.*` lokacije. Sintetična statična regresija konfiguracije je uspela. Dejanski kontekst in plasti ostajajo odprti zaradi nedosegljivega Docker pogona.
 
 `api-key-auth.ts` uporablja zgoščevanje in primerjavo s konstantnim časom, preveri preklic in vrne omejitve aplikacije ter source-map. Ciljni testi za source-map avtorizacijo so uspeli. Sprememba vpliva na build kontekst, runtime pot je nespremenjena.
+
+## 5. API input validation
+
+**A-06 · Informational · preverjeno na pregledanih poteh.** V runtime kodi API ni neposrednih klicev `$queryRawUnsafe` ali `$executeRawUnsafe`. Pregled sestavljalcev za Overview, errors, events, sessions in performance je ločil interne SQL vzdevke v `Prisma.raw` od vrednosti filtrov v parametriziranih predlogah. Fastify ima privzeti body limit in lokalne izjeme za avatar, source maps in MCP. Ciljni testi za razčlenjevanje errors/events/global search so uspeli v skupini 51 testov skupaj s source-map avtorizacijo. Celovita matrika nestandardnih JSON teles za vse poti ostaja izven izvedenih dinamičnih preverjanj.
