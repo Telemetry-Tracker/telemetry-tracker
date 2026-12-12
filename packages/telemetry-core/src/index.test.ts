@@ -189,6 +189,39 @@ describe("flush() (#843)", () => {
     vi.unstubAllGlobals();
   });
 
+  it("bounds batches and direct sends under a prolonged transport stall", async () => {
+    vi.useFakeTimers();
+    const core = await import("./index.js");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchMock = vi.fn((_url: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new Error("timeout")), { once: true });
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      core.init({ app: "stall", ingestUrl: "http://local", apiKey: "k", batchSize: 1 });
+      for (let i = 0; i < 10_000; i++) {
+        core.trackEvent("stalled");
+        core.trackError(new Error("stalled"));
+      }
+      expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/ingest/batch"))).toHaveLength(4);
+      expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/ingest/error")).length).toBeLessThanOrEqual(16);
+      expect(core.pendingEventCount()).toBe(32);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("dropping new telemetry"));
+      const flushed = core.flush();
+      expect(core.flush()).toBe(flushed);
+      await vi.advanceTimersByTimeAsync(150_000);
+      await flushed;
+      expect(core.pendingEventCount()).toBe(0);
+    } finally {
+      core.shutdown();
+      warn.mockRestore();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("bounds ordinary batch sends and drains queued batches under the original configuration", async () => {
     const core = await import("./index.js");
     const releases: (() => void)[] = [];

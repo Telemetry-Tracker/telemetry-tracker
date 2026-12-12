@@ -187,33 +187,63 @@ function buildSessionPayload(cfg: TelemetryConfig, endedAt?: Date): Record<strin
   };
 }
 
-async function postSession(cfg: TelemetryConfig, endedAt?: Date): Promise<void> {
+const MAX_DIRECT_REQUESTS = 16;
+const TRANSPORT_TIMEOUT_MS = 15_000;
+let activeDirectRequests = 0;
+let lastOverflowWarning = -Infinity;
+
+function warnTransportOverflow(): void {
+  const now = Date.now();
+  if (now - lastOverflowWarning < TRANSPORT_TIMEOUT_MS) return;
+  lastOverflowWarning = now;
+  console.warn("[telemetry] transport capacity exceeded; dropping new telemetry");
+}
+
+async function fetchIngest(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TRANSPORT_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendDirect(url: string, init: RequestInit): Promise<void> {
+  if (activeDirectRequests >= MAX_DIRECT_REQUESTS) {
+    warnTransportOverflow();
+    return;
+  }
+  activeDirectRequests++;
+  try {
+    const response = await fetchIngest(url, init);
+    if (!response.ok) console.warn("[telemetry] ingest failed:", response.status);
+  } catch (error) {
+    console.warn("[telemetry] send error:", error);
+  } finally {
+    activeDirectRequests--;
+  }
+}
+
+async function postSession(
+  cfg: TelemetryConfig, endedAt?: Date, keepalive?: boolean
+): Promise<void> {
   if (!sessionId) return;
   try {
-    const res = await fetch(ensureUrlFromCfg(cfg, "/ingest/session"), {
+    await sendDirect(ensureUrlFromCfg(cfg, "/ingest/session"), {
       method: "POST",
       headers: buildIngestHeaders(cfg),
       body: JSON.stringify(buildSessionPayload(cfg, endedAt)),
+      ...(keepalive ? { keepalive: true } : {}),
     });
-    if (!res.ok) {
-      console.warn("[telemetry] session ingest failed:", res.status, await res.text());
-    }
-  } catch (e) {
-    console.warn("[telemetry] session send error:", e);
+  } catch (error) {
+    console.warn("[telemetry] session send error:", error);
   }
 }
 
 function postSessionKeepalive(endedAt: Date): void {
   const cfg = getConfigOrNull();
-  if (!cfg || !sessionId) return;
-  try {
-    void fetch(ensureUrlFromCfg(cfg, "/ingest/session"), {
-      method: "POST",
-      headers: buildIngestHeaders(cfg),
-      body: JSON.stringify(buildSessionPayload(cfg, endedAt)),
-      keepalive: true,
-    });
-  } catch (_) {}
+  if (cfg) void postSession(cfg, endedAt, true);
 }
 
 /** End the current session via keepalive POST and clear in-memory session state. */
@@ -484,7 +514,7 @@ function warnIfMissingApiKey(cfg: TelemetryConfig): void {
 async function send(path: string, body: Record<string, unknown>): Promise<void> {
   const cfg = getConfig();
   try {
-    const res = await fetch(ensureUrl(path), {
+    await sendDirect(ensureUrl(path), {
       method: "POST",
       headers: buildIngestHeaders(cfg),
       body: JSON.stringify({
@@ -497,15 +527,15 @@ async function send(path: string, body: Record<string, unknown>): Promise<void> 
         sdk_version: SDK_VERSION,
       }),
     });
-    if (!res.ok) {
-      console.warn("[telemetry] ingest failed:", res.status, await res.text());
-    }
   } catch (e) {
     console.warn("[telemetry] send error:", e);
   }
 }
 
 const MAX_CONCURRENT_EVENT_BATCHES = 4;
+const MAX_WAITING_EVENT_BATCHES = 32;
+const MAX_PENDING_EVENTS = 1_000;
+const MAX_EVENT_BATCH_CHARS = 200 * 1024;
 type EventBatch = { config: TelemetryConfig; body: string; count: number };
 const waitingBatches: EventBatch[] = [];
 let waitingEventCount = 0;
@@ -514,7 +544,7 @@ let waitingEventCount = 0;
 const inFlightBatches = new Set<Promise<unknown>>();
 
 function pumpEventBatches(keepalive: boolean): void {
-  while (waitingBatches.length > 0 && (keepalive || inFlightBatches.size < MAX_CONCURRENT_EVENT_BATCHES)) {
+  while (waitingBatches.length > 0 && inFlightBatches.size < MAX_CONCURRENT_EVENT_BATCHES) {
     const batch = waitingBatches.shift()!;
     waitingEventCount -= batch.count;
     sendEventBatch(batch, keepalive);
@@ -526,8 +556,13 @@ function flushEvents(keepalive = false): void {
   if (cfg && eventQueue.length > 0) {
     const events = eventQueue.splice(0, eventQueue.length);
     try {
-      waitingBatches.push({ config: cfg, body: serializeEventBatch(cfg, events), count: events.length });
-      waitingEventCount += events.length;
+      const body = serializeEventBatch(cfg, events);
+      if (waitingBatches.length >= MAX_WAITING_EVENT_BATCHES || body.length > MAX_EVENT_BATCH_CHARS) {
+        warnTransportOverflow();
+      } else {
+        waitingBatches.push({ config: cfg, body, count: events.length });
+        waitingEventCount += events.length;
+      }
     } catch (e) {
       console.warn("[telemetry] batch send error:", e);
     }
@@ -541,11 +576,17 @@ export function pendingEventCount(): number {
 }
 
 /** Send all queued events and wait for every batch request to settle. Never rejects. */
-export async function flush(): Promise<void> {
+let drainingBatches: Promise<void> | undefined;
+
+export function flush(): Promise<void> {
   flushEvents();
-  while (inFlightBatches.size > 0) {
-    await Promise.allSettled([...inFlightBatches]);
-  }
+  if (inFlightBatches.size === 0) return Promise.resolve();
+  drainingBatches ??= (async () => {
+    while (inFlightBatches.size > 0) {
+      await Promise.allSettled([...inFlightBatches]);
+    }
+  })().finally(() => { drainingBatches = undefined; });
+  return drainingBatches;
 }
 
 /** Tab hide / unload cannot wait for active network requests to settle. */
@@ -573,7 +614,7 @@ function serializeEventBatch(cfg: TelemetryConfig, batch: QueuedEvent[]): string
 function sendEventBatch(batch: EventBatch, keepalive: boolean): void {
   const base = batch.config.ingestUrl.replace(/\/$/, "");
   try {
-    const p: Promise<unknown> = fetch(`${base}/ingest/batch`, {
+    const p: Promise<unknown> = fetchIngest(`${base}/ingest/batch`, {
       method: "POST",
       headers: buildIngestHeaders(batch.config),
       body: batch.body,
@@ -629,6 +670,10 @@ export function trackEvent(
   const cfg = getConfigOrNull();
   const interval = cfg?.batchInterval ?? DEFAULT_BATCH_INTERVAL;
   const batchSize = Math.min(cfg?.batchSize ?? DEFAULT_BATCH_SIZE, MAX_BATCH_EVENTS);
+  if (pendingEventCount() >= MAX_PENDING_EVENTS) {
+    warnTransportOverflow();
+    return;
+  }
   const scrubbedProperties = scrubEventProperties(cfg, properties ?? undefined);
   const item: QueuedEvent = {
     name,
@@ -677,6 +722,10 @@ export function ingestError(
     if (existing) return existing;
 
     if (reported.has(err)) {
+      return Promise.resolve();
+    }
+    if (activeDirectRequests >= MAX_DIRECT_REQUESTS) {
+      warnTransportOverflow();
       return Promise.resolve();
     }
 
