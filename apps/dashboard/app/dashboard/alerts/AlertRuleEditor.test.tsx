@@ -159,3 +159,19 @@ it("retains a saved legacy pair outside the recent event catalog", () => {
     },
   });
 });
+
+it("retains the producer receipt requirement when editing a saved event rule", () => {
+  const draft = draftFromAlertRule({
+    id: "r", name: "Confirmed payment", enabled: true, destinationIds: ["project-email"],
+    cooldownMinutes: 15, createdAt: "", updatedAt: "",
+    conditions: [{ type: "EVENT_RECEIVED", app: "First app", eventName: "order_completed",
+      environment: "production", requiresReceipt: true }],
+  });
+  const changed = vi.fn();
+  render(<Harness initial={draft} onDraft={changed} />);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Require a notification receipt/ }).checked).toBe(true);
+  fireEvent.change(screen.getByRole("textbox", { name: "Rule name" }), { target: { value: "Paid order" } });
+  expect(validateAlertRuleDraft(changed.mock.lastCall?.[0])).toMatchObject({
+    ok: true, payload: { conditions: [{ type: "EVENT_RECEIVED", requiresReceipt: true }] },
+  });
+});

@@ -33,7 +33,7 @@ import {
 } from "../lib/ingest-pii-scrub.js";
 import {
   ProjectPiiPolicyUnavailable,
-  loadProjectPiiScrubSettings,
+  readProjectPiiPolicy,
 } from "../lib/project-pii-scrub-cache.js";
 import { parseStoredProjectPiiScrubSettings } from "../lib/project-pii-scrub-settings.js";
 import { normalizeIngestEnvironment } from "../lib/ingest-environment.js";
@@ -131,8 +131,9 @@ const errorSchema = z.object({
   sdk_version: z.string().optional(),
 });
 
+const MAX_BATCH_EVENTS = 100;
 const batchSchema = z.object({
-  events: z.array(eventSchema).max(100),
+  events: z.array(eventSchema).max(MAX_BATCH_EVENTS),
 });
 
 const APP_RESTRICT_MSG =
@@ -198,7 +199,7 @@ async function reserveIngest(tx: Prisma.TransactionClient, projectId: string, un
 
 async function ingestPiiPolicy(request: FastifyRequest, projectId: string) {
   // API-key verification already reads the project row on every request.
-  if (!request.ingestApiKeyId) return loadProjectPiiScrubSettings(prisma, projectId);
+  if (!request.ingestApiKeyId) return readProjectPiiPolicy(prisma, projectId);
   if (request.ingestPiiPolicy === undefined) throw new ProjectPiiPolicyUnavailable();
   const settings = parseStoredProjectPiiScrubSettings(request.ingestPiiPolicy);
   if (!settings) throw new ProjectPiiPolicyUnavailable();
@@ -451,6 +452,12 @@ export async function ingestRoutes(
 
   app.post("/batch", async (request, reply) => {
     const projectId = requireIngestProjectId(request);
+    const events = (request.body as { events?: unknown } | null)?.events;
+    if (Array.isArray(events) && events.length > MAX_BATCH_EVENTS) {
+      return reply.status(400).send({
+        error: { formErrors: [], fieldErrors: { events: [`Array must contain at most ${MAX_BATCH_EVENTS} element(s)`] } },
+      });
+    }
     const parsed = batchSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.flatten() });

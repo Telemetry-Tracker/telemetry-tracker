@@ -275,7 +275,7 @@ async function processStripeEvent(
             const notificationOrgId = details?.metadata?.organization_id;
             const subscriptionId = typeof parent === "string" ? parent : parent?.id;
             if (event.livemode && subscriptionId && notificationOrgId && invoice.status === "paid" && invoice.amount_paid > 0) {
-              await notifyNativeBusiness(prisma, "payment_succeeded", invoice.id, { orgId: notificationOrgId, money: businessMoney(invoice.amount_paid, invoice.currency) }).catch(() =>
+              await notifyNativeBusiness(prisma, "payment_succeeded", invoice.id, { enabled: event.livemode, orgId: notificationOrgId, money: businessMoney(invoice.amount_paid, invoice.currency) }).catch(() =>
                 request.log.warn({}, "Could not enqueue business payment notification")
               );
               if (invoice.billing_reason === "subscription_create")

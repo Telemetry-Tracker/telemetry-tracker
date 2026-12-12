@@ -1,7 +1,7 @@
 import { sealTelegramUrl } from "./telegram-webhook-secret.js";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { businessDigestSlot, businessSettings, enqueueBusinessDigest, enqueueBusinessSignal, eventBusinessSignal, internalBusinessEmail } from "./business-telegram.js";
+import { businessDigestSlot, businessSettings, enqueueBusinessDigest, enqueueBusinessSignal, eventBusinessSignal, internalBusinessEmail, notifyNativeBusiness } from "./business-telegram.js";
 import { enqueueAlertWebhookDeliveries } from "./alert-webhook-dispatch.js";
 import { processNextAlertWebhookDelivery } from "./alert-webhook-worker.js";
 import { formatProductRollup, readBesedolovRollup } from "./business-product-rollups.js";
@@ -65,6 +65,51 @@ describe("internal business Telegram", () => {
     expect(businessDigestSlot(new Date("2026-07-10T18:59:59Z"))).toBeNull();
     expect(businessDigestSlot(new Date("2026-07-10T19:00:00Z"))).toBe("2026-07-10");
     expect(businessDigestSlot(new Date("2026-07-10T22:00:00Z"))).toBeNull();
+  });
+});
+
+describe("hosted billing alerts", () => {
+  it("uses only the selected project's rules for live checkout and paid events", async () => {
+    const orgId = randomUUID();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("BUSINESS_TELEGRAM", "");
+    vi.stubEnv("NATIVE_BILLING_ALERT_PROJECT_ID", projectId);
+    const alertRule = { findMany: vi.fn(async () => [
+      { name: "TT checkout", destination_ids: [webhookId],
+        conditions: [{ type: "EVENT_RECEIVED", app: "Telemetry Tracker", eventName: "checkout_started", environment: "production", requiresReceipt: true }] },
+      { name: "TT payment", destination_ids: [webhookId],
+        conditions: [{ type: "EVENT_RECEIVED", app: "Telemetry Tracker", eventName: "payment_succeeded", environment: "production", requiresReceipt: true }] },
+    ]) };
+    const seen = new Map<string, { title: string; body: string }>();
+    const enqueue = vi.fn(async () => ({ count: 1 }));
+    const tx = {
+      alertEvent: { createManyAndReturn: vi.fn(async ({ data }: { data: { id: string; title: string; body: string; dedupe_key: string }[] }) =>
+        data.flatMap((alert) => {
+          if (seen.has(alert.dedupe_key)) return [];
+          seen.set(alert.dedupe_key, alert);
+          return [{ id: alert.id }];
+        })) },
+      projectWebhook: { findMany: vi.fn(async () => [{ id: webhookId }]) },
+      alertWebhookDelivery: { createMany: enqueue },
+    };
+    const db = { project: { findFirst: vi.fn(async () => ({ id: projectId })) }, alertRule,
+      $transaction: async (run: (t: typeof tx) => unknown) => run(tx) };
+    try {
+      await notifyNativeBusiness(db as never, "checkout_started", "test-checkout", { enabled: false, orgId });
+      await notifyNativeBusiness(db as never, "payment_succeeded", "missing-live-flag", { orgId });
+      await notifyNativeBusiness(db as never, "subscription_started", "not-requested", { enabled: true, orgId });
+      expect(db.project.findFirst).not.toHaveBeenCalled();
+      await notifyNativeBusiness(db as never, "checkout_started", "private-checkout", { enabled: true, orgId });
+      await notifyNativeBusiness(db as never, "payment_succeeded", "private-invoice", { enabled: true, orgId });
+      await notifyNativeBusiness(db as never, "payment_succeeded", "private-invoice", { enabled: true, orgId });
+      expect(seen.size).toBe(2);
+      expect(enqueue).toHaveBeenCalledTimes(2);
+      expect(alertRule.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ project_id: projectId }) }));
+      const rendered = [...seen.values()].map(({ title, body }) => title + ": " + body).join("\n");
+      expect(rendered).toContain("TT checkout: Event received: checkout_started (application: Telemetry Tracker).");
+      expect(rendered).toContain("TT payment: Event received: payment_succeeded (application: Telemetry Tracker).");
+      expect(rendered).not.toMatch(/private-checkout|private-invoice/);
+    } finally { vi.unstubAllEnvs(); }
   });
 });
 

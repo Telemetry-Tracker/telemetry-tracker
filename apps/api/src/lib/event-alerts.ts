@@ -4,8 +4,11 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { parseStoredConditions, PROJECT_EMAIL_DESTINATION_ID } from "./alert-rules.js";
 import { notifyProjectMembersByEmail } from "./notification-email-dispatch.js";
 
-type Trigger = { app: string; name: string; environment: string | null; properties?: unknown };
-type Binding = { id: string; label: string };
+import { products } from "./business-telegram-config.js";
+
+type Trigger = { app: string; name: string; environment: string | null; platform?: string | null; properties?: unknown };
+type Binding = { id: string; label: string; requiresReceipt?: boolean };
+const isReceipt = (value: string | undefined) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 export function eventIsInternal(properties: unknown) {
   if (typeof properties !== "object" || properties === null) return false;
   const internal = (properties as Record<string, unknown>).internal;
@@ -33,6 +36,7 @@ export async function listInstantEventBindings(
     return [{
       candidate,
       environment: condition.environment,
+      requiresReceipt: condition.requiresReceipt === true,
       pairKeys: new Set(pairs.map(({ app, eventName }) => JSON.stringify([app, eventName]))),
     }];
   });
@@ -41,12 +45,15 @@ export async function listInstantEventBindings(
   for (const e of tuples) {
     const bindings = new Map<string, Binding>();
     const pairKey = JSON.stringify([e.app, e.name]);
-    for (const { candidate, environment, pairKeys } of rules) {
+    for (const { candidate, environment, pairKeys, requiresReceipt } of rules) {
       if (!pairKeys.has(pairKey) || (environment !== null && environment !== e.environment)) continue;
       if (!Array.isArray(candidate.destination_ids)) continue;
       for (const destination of candidate.destination_ids) {
         if (typeof destination !== "string" || (destination !== PROJECT_EMAIL_DESTINATION_ID && !/^[0-9a-f-]{36}$/i.test(destination))) continue;
-        if (!bindings.has(destination)) bindings.set(destination, { id: destination, label: candidate.name });
+        const existing = bindings.get(destination);
+        if (!existing || (existing.requiresReceipt && !requiresReceipt)) {
+          bindings.set(destination, { id: destination, label: candidate.name, ...(requiresReceipt ? { requiresReceipt: true } : {}) });
+        }
       }
     }
     if (bindings.size) result.set(instantTriggerKey(e), [...bindings.values()].sort((a,b) => a.id.localeCompare(b.id)));
@@ -59,6 +66,14 @@ export function instantTriggerKey(e: Trigger) {
 }
 
 const href = "/dashboard/alerts";
+export function checkoutProductLabel(trigger: Trigger, notificationKey: string | undefined) {
+  if (trigger.name !== "checkout_started" || trigger.environment !== "production" || trigger.platform !== "web"
+    || !isReceipt(notificationKey)
+    || typeof trigger.properties !== "object" || trigger.properties === null) return undefined;
+  const { product } = trigger.properties as Record<string, unknown>;
+  return typeof product === "string" ? products.get(product) : undefined;
+}
+
 type InstantEvent = {
   eventId: string;
   trigger: Trigger;
@@ -76,12 +91,14 @@ export async function enqueueInstantEventAlerts(
 export async function enqueueInstantEventAlertsBatch(
   tx: Prisma.TransactionClient, projectId: string, events: InstantEvent[],
 ): Promise<DashboardNotificationItem[]> {
-  const candidates = new Map<string, { destination: string; alert: Prisma.AlertEventCreateManyInput & { id: string } }>();
+  const candidates = new Map<string, { destination: string; product?: string; alert: Prisma.AlertEventCreateManyInput & { id: string } }>();
   const firedAt = new Date();
   for (const { eventId, trigger, notificationKey, bindings } of events) {
     if (eventIsInternal(trigger.properties)) continue;
     const body = `Event received: ${trigger.name} (application: ${trigger.app}).`;
+    const product = checkoutProductLabel(trigger, notificationKey);
     for (const binding of bindings) {
+      if (binding.requiresReceipt && !isReceipt(notificationKey)) continue;
       const hash = createHash("sha256").update(JSON.stringify([
         // The optional receipt deduplicates notifications, never raw analytics.
         binding.id, instantTriggerKey(trigger), notificationKey ?? eventId,
@@ -90,12 +107,28 @@ export async function enqueueInstantEventAlertsBatch(
       if (candidates.has(dedupeKey)) continue;
       candidates.set(dedupeKey, {
         destination: binding.id,
+        product,
         alert: { id: randomUUID(), project_id: projectId, rule: "ALERT_RULE",
           title: binding.label, body, href, dedupe_key: dedupeKey, fired_at: firedAt },
       });
     }
   }
   if (!candidates.size) return [];
+
+  const checkoutDestinations = [...new Set([...candidates.values()].flatMap(({ destination, product }) =>
+    product && destination !== PROJECT_EMAIL_DESTINATION_ID ? [destination] : []
+  ))];
+  if (checkoutDestinations.length) {
+    const telegram = await tx.projectWebhook.findMany({
+      where: { project_id: projectId, id: { in: checkoutDestinations }, provider: "TELEGRAM", enabled: true, deleted_at: null },
+      select: { id: true },
+    });
+    const telegramIds = new Set(telegram.map(({ id }) => id));
+    for (const { destination, product, alert } of candidates.values()) {
+      if (product && telegramIds.has(destination)) alert.body += `
+Product: ${product}`;
+    }
+  }
 
   // Use one lock order for overlapping receipts from concurrent batches.
   const created = await tx.alertEvent.createManyAndReturn({

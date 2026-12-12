@@ -11,11 +11,25 @@ import {
 
 export class ProjectPiiPolicyUnavailable extends Error {
   readonly statusCode = 503;
+  readonly code = "INGEST_PII_POLICY_UNAVAILABLE";
   readonly headers = { "retry-after": "5" };
 
   constructor() {
     super("Project privacy policy temporarily unavailable");
   }
+}
+
+export async function readProjectPiiPolicy(prisma: PrismaClient, projectId: string): Promise<ProjectPiiScrubSettings> {
+  const row = await prisma.project.findFirst({
+    where: { id: projectId, deleted_at: null },
+    select: { pii_scrub_settings: true },
+  }).catch(() => {
+    console.warn("[ingest] failed to read project PII scrub settings", { projectId });
+    throw new ProjectPiiPolicyUnavailable();
+  });
+  const settings = row && parseStoredProjectPiiScrubSettings(row.pii_scrub_settings);
+  if (!settings) throw new ProjectPiiPolicyUnavailable();
+  return settings;
 }
 
 const CACHE_TTL_MS = 60_000;
@@ -62,22 +76,14 @@ export async function loadProjectPiiScrubSettings(
 
   const load = Promise.resolve().then(async () => {
     try {
-      const row = await prisma.project.findFirst({
-        where: { id: projectId, deleted_at: null },
-        select: { pii_scrub_settings: true },
-      });
+      const settings = await readProjectPiiPolicy(prisma, projectId);
       // An update can invalidate this read while its SQL is still in flight.
       if (inFlight.get(projectId) !== load) return loadProjectPiiScrubSettings(prisma, projectId, now);
-      const settings = row && parseStoredProjectPiiScrubSettings(row.pii_scrub_settings);
-      if (!settings) throw new ProjectPiiPolicyUnavailable();
       cache.set(projectId, { at: now, settings });
       return settings;
     } catch (err) {
       if (inFlight.get(projectId) !== load) return loadProjectPiiScrubSettings(prisma, projectId, now);
-      if (!(err instanceof ProjectPiiPolicyUnavailable)) {
-        console.warn("[ingest] failed to read project PII scrub settings", { projectId });
-      }
-      throw new ProjectPiiPolicyUnavailable();
+      throw err;
     }
   }).finally(() => {
     if (inFlight.get(projectId) === load) inFlight.delete(projectId);

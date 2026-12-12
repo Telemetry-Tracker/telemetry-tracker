@@ -126,6 +126,7 @@ type AlertEventPair = { app: string; eventName: string };
 export type EventReceivedCondition = {
   type: "EVENT_RECEIVED";
   environment: string | null;
+  requiresReceipt?: boolean;
 } & (AlertEventPair | { pairs: AlertEventPair[] });
 
 export type HeartbeatCondition = {
@@ -236,6 +237,7 @@ const MAX_ALERT_EVENT_PAIRS = 1000;
 const eventReceivedBaseSchema = z.object({
   type: z.literal("EVENT_RECEIVED"),
   environment: environmentSchema,
+  requiresReceipt: z.boolean().optional(),
 });
 
 const eventReceivedConditionSchema = z.union([
