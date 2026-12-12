@@ -389,9 +389,6 @@ export async function authRoutes(
       html: `<p>Reset your password:</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>This link expires in ${RESET_TOKEN_HOURS} hour(s).</p>`,
     });
 
-    if (process.env.NODE_ENV !== "production") {
-      return reply.send({ ...generic, resetUrl, resetToken: token });
-    }
     return reply.send(generic);
   });
 

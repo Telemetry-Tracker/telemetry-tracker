@@ -33,3 +33,9 @@ Pregled temelji na [performance auditu](PERFORMANCE_AUDIT.md), [arhitekturi](doc
 | Build/CI → runner | Lockfile, SDK, migracije in runtime env | Ločeni build in runner. Hosted nastavitve in dejanske Linux slike zahtevajo ločeno potrditev. |
 
 **A-01 · Informational · evidentirano.** Način namestitve in model zaupanja v edge vplivata na interpretacijo odjemalčevega IP-ja in omejitve prometa. Self-host konfiguracija izrecno nastavlja `TRUST_RAILWAY_EDGE=false`. Stanje dejanske hosted konfiguracije ostaja odprto. Primerjalno izhodišče performance audita je 190 zahtev/s pod lokalnim mešanim bremenom.
+
+## 2. Authentication and session security
+
+**A-02 · High · odpravljeno.** V `routes/auth.ts` je javni endpoint za obnovitev gesla pri konfiguriranem dashboard originu in `NODE_ENV` zunaj production vrnil veljavno reset poverilnico v telesu odgovora. Pri dosegljivi napačno konfigurirani namestitvi je bil možen prevzem znanega računa brez njegovega poštnega predala. Odgovor po popravku vedno ohrani generično potrditev. Enkratna poverilnica ostane v e-pošti, baza prejme zgoščeno vrednost. Lokalna regresija uporablja lažni mailer in sintetični račun. Dve testni datoteki, trije uspešni testi.
+
+**A-03 · Low · potencialno.** Veja za obstoječ račun v obnovitvi opravi dodatne DB zapise in pošiljanje e-pošte. Razlika časov odgovorov bi lahko razkrila obstoj računov. Časovnega kanala v tej fazi nismo merili. Pred spremembo preveriti porazdelitve v izoliranem okolju. Pregled sej je potrdil opaque identifikatorje, strežniški potek in preklic sej pri ponastavitvi gesla.
