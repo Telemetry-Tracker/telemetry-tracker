@@ -17,5 +17,5 @@ test("the API runner defaults to the unprivileged Node user", () => {
   const dockerfile = readFileSync(new URL("../apps/api/Dockerfile", import.meta.url), "utf8");
   const runner = dockerfile.split(/^FROM .* AS runner\s*$/m).at(1);
   assert.ok(runner);
-  assert.match(runner, /^USER node$/m);
+  assert.match(runner, /^USER 1000:1000$/m);
 });
