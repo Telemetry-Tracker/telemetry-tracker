@@ -13,7 +13,6 @@ export function ForgotPasswordForm() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [devResetUrl, setDevResetUrl] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -22,7 +21,6 @@ export function ForgotPasswordForm() {
     formData.set("email", email.trim());
     setError(null);
     setMessage(null);
-    setDevResetUrl(null);
     startTransition(async () => {
       const r = await requestPasswordReset(formData);
       if (!r.ok) {
@@ -30,7 +28,6 @@ export function ForgotPasswordForm() {
         return;
       }
       setMessage(r.message);
-      if (r.resetUrl) setDevResetUrl(r.resetUrl);
     });
   }
 
@@ -56,15 +53,6 @@ export function ForgotPasswordForm() {
           {message}
         </p>
       ) : null}
-      {devResetUrl ? (
-        <p className="break-all text-sm">
-          Dev reset link:{" "}
-          <Link href={devResetUrl} className="text-primary underline">
-            {devResetUrl}
-          </Link>
-        </p>
-      ) : null}
-
       <AuthSubmitButton pending={pending}>
         {pending ? "Sending…" : "Send reset link"}
       </AuthSubmitButton>
