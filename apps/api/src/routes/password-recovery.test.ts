@@ -32,6 +32,7 @@ it("keeps the recovery credential in the mail channel and stores only its hash",
       ok: true, message: "If that email exists, a reset link was sent.",
     });
     expect(send).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ suppressDevLog: true }));
     const token = /token=([\da-f]{64})/.exec(send.mock.calls[0][0].html)?.[1];
     expect(token).toBeDefined();
     expect(create).toHaveBeenCalledWith({ data: {

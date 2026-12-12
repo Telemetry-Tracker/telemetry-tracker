@@ -386,6 +386,7 @@ export async function authRoutes(
     await sendTransactionalEmail({
       to: email,
       subject: "Reset your Telemetry Tracker password",
+      suppressDevLog: true,
       html: `<p>Reset your password:</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>This link expires in ${RESET_TOKEN_HOURS} hour(s).</p>`,
     });
 

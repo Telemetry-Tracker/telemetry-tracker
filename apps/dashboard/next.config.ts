@@ -46,6 +46,13 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: "/dashboard/:path*",
+        headers: [{
+          key: "Content-Security-Policy",
+          value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
+        }],
+      },
+      {
         source: "/reset-password",
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       },
