@@ -97,11 +97,15 @@ async function enqueue(tx: Prisma.TransactionClient, settings: Settings, key: st
   return true;
 }
 
+export function businessSignalReceipt(signal: Signal): string {
+  return JSON.stringify([signal.app, signal.kind, signal.key]);
+}
+
 export async function enqueueBusinessSignal(tx: Prisma.TransactionClient, settings: Settings, s: Signal) {
   if (!settings.digest) return false;
   const secret = process.env.BUSINESS_TELEGRAM_DEDUPE_SECRET;
   if (!secret || !/^[a-f0-9]{64}$/i.test(secret)) return false;
-  const receipt = JSON.stringify([s.app, s.kind, s.key]);
+  const receipt = businessSignalReceipt(s);
   const hash = (await scryptAsync(receipt, Buffer.from(secret, "hex"), 32) as Buffer).toString("hex");
   return enqueue(tx, settings, `business:signal:${hash}`, titles[s.kind], s.app, false, s.kind === "payment_succeeded" ? s.money : undefined);
 }

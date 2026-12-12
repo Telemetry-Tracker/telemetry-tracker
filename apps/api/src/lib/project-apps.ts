@@ -97,19 +97,18 @@ export async function findAppsAlreadyRegisteredInProject(
   const unique = [...new Set(appLabels.map(normalizeMapAppLabel).filter(Boolean))];
   if (unique.length === 0) return new Set();
   const inList = Prisma.join(unique.map((a) => Prisma.sql`${a}`));
+  // Registered labels need no historical scan. Older clients still count via telemetry.
   const rows = await prisma.$queryRaw<{ app: string }[]>(Prisma.sql`
-    SELECT DISTINCT TRIM(app) AS app FROM (
-      SELECT name AS app FROM "ProjectApp"
-        WHERE project_id = ${projectId}
-          AND deleted_at IS NULL
-          AND TRIM(name) IN (${inList})
-      UNION
-      SELECT app FROM "Event" WHERE project_id = ${projectId} AND TRIM(app) IN (${inList})
-      UNION
-      SELECT app FROM "Session" WHERE project_id = ${projectId} AND TRIM(app) IN (${inList})
-      UNION
-      SELECT app FROM "ErrorGroup" WHERE project_id = ${projectId} AND TRIM(app) IN (${inList})
-    ) AS u
+    SELECT requested.app
+    FROM unnest(ARRAY[${inList}]::text[]) AS requested(app)
+    WHERE CASE WHEN EXISTS (
+      SELECT 1 FROM "ProjectApp"
+      WHERE project_id = ${projectId} AND deleted_at IS NULL AND TRIM(name) = requested.app
+    ) THEN TRUE ELSE (
+      EXISTS (SELECT 1 FROM "Event" WHERE project_id = ${projectId} AND TRIM(app) = requested.app)
+      OR EXISTS (SELECT 1 FROM "Session" WHERE project_id = ${projectId} AND TRIM(app) = requested.app)
+      OR EXISTS (SELECT 1 FROM "ErrorGroup" WHERE project_id = ${projectId} AND TRIM(app) = requested.app)
+    ) END
   `);
   return new Set(rows.map((r) => normalizeMapAppLabel(r.app)));
 }

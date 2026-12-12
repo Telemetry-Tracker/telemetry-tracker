@@ -278,6 +278,27 @@ describe("batched event flush on page lifecycle", () => {
     return JSON.parse((call![1] as RequestInit).body as string);
   }
 
+  it("keeps configured batch sizes above the API limit from dropping events", async () => {
+    const { init, trackEvent, flush } = await import("./index.js");
+    init({
+      ingestUrl: "http://localhost:3001",
+      app: "test-app",
+      apiKey: "tt_live_pub_secret",
+      batchInterval: 60_000,
+      batchSize: 500,
+      webVitals: false,
+    });
+    fetchMock.mockClear();
+    const names = Array.from({ length: 205 }, (_, i) => `event-${i}`);
+    for (const name of names) trackEvent(name);
+    await flush();
+    const sent = fetchMock.mock.calls
+      .filter(([url]) => String(url).endsWith("/ingest/batch"))
+      .map(([, request]) => JSON.parse(String((request as RequestInit).body)).events as { name: string }[]);
+    expect(sent.map((batch) => batch.length)).toEqual([100, 100, 5]);
+    expect(sent.flat().map(({ name }) => name)).toEqual(names);
+  });
+
   it("flushes batched events on pagehide with keepalive", async () => {
     const { trackEvent } = await import("./index.js");
     trackEvent("$web_vital", { metric: "CLS", value: 0.05 });

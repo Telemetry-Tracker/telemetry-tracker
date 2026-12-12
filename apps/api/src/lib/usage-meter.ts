@@ -32,3 +32,22 @@ export async function addIngestUnits(
     },
   });
 }
+
+/** Reserve units inside the event transaction, after earlier quota validation. */
+export async function reserveEventIngestUnits(
+  tx: Pick<PrismaClient, "$executeRaw">,
+  projectId: string,
+  yearMonth: string,
+  units: number,
+  limit: number,
+): Promise<boolean> {
+  const count = await tx.$executeRaw`
+    INSERT INTO "UsageMonthly" (id, project_id, year_month, ingest_units, updated_at)
+    VALUES (gen_random_uuid(), ${projectId}, ${yearMonth}, ${units}, statement_timestamp() AT TIME ZONE 'UTC')
+    ON CONFLICT (project_id, year_month) DO UPDATE
+    SET ingest_units = "UsageMonthly".ingest_units + EXCLUDED.ingest_units,
+        updated_at = EXCLUDED.updated_at
+    WHERE "UsageMonthly".ingest_units <= ${limit - units}
+  `;
+  return count === 1;
+}

@@ -1,8 +1,7 @@
 import type { DashboardNotificationItem } from "./dashboard-notifications.js";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
-import { parseStoredConditions, resolveDestinationIds } from "./alert-rules.js";
-import { enqueueAlertWebhookDeliveries } from "./alert-webhook-dispatch.js";
+import { parseStoredConditions, PROJECT_EMAIL_DESTINATION_ID } from "./alert-rules.js";
 import { notifyProjectMembersByEmail } from "./notification-email-dispatch.js";
 
 type Trigger = { app: string; name: string; environment: string | null; properties?: unknown };
@@ -46,7 +45,7 @@ export async function listInstantEventBindings(
       if (!pairKeys.has(pairKey) || (environment !== null && environment !== e.environment)) continue;
       if (!Array.isArray(candidate.destination_ids)) continue;
       for (const destination of candidate.destination_ids) {
-        if (typeof destination !== "string" || (destination !== "project-email" && !/^[0-9a-f-]{36}$/i.test(destination))) continue;
+        if (typeof destination !== "string" || (destination !== PROJECT_EMAIL_DESTINATION_ID && !/^[0-9a-f-]{36}$/i.test(destination))) continue;
         if (!bindings.has(destination)) bindings.set(destination, { id: destination, label: candidate.name });
       }
     }
@@ -60,29 +59,72 @@ export function instantTriggerKey(e: Trigger) {
 }
 
 const href = "/dashboard/alerts";
-export async function enqueueInstantEventAlerts(tx: Prisma.TransactionClient, projectId: string, eventId: string,
-  trigger: Trigger, notificationKey: string | undefined, bindings: Binding[]) {
+type InstantEvent = {
+  eventId: string;
+  trigger: Trigger;
+  notificationKey?: string;
+  bindings: Binding[];
+};
+
+export async function enqueueInstantEventAlerts(
+  tx: Prisma.TransactionClient, projectId: string, eventId: string,
+  trigger: Trigger, notificationKey: string | undefined, bindings: Binding[],
+) {
+  return enqueueInstantEventAlertsBatch(tx, projectId, [{ eventId, trigger, notificationKey, bindings }]);
+}
+
+export async function enqueueInstantEventAlertsBatch(
+  tx: Prisma.TransactionClient, projectId: string, events: InstantEvent[],
+): Promise<DashboardNotificationItem[]> {
+  const candidates = new Map<string, { destination: string; alert: Prisma.AlertEventCreateManyInput & { id: string } }>();
+  const firedAt = new Date();
+  for (const { eventId, trigger, notificationKey, bindings } of events) {
+    if (eventIsInternal(trigger.properties)) continue;
+    const body = `Event received: ${trigger.name} (application: ${trigger.app}).`;
+    for (const binding of bindings) {
+      const hash = createHash("sha256").update(JSON.stringify([
+        // The optional receipt deduplicates notifications, never raw analytics.
+        binding.id, instantTriggerKey(trigger), notificationKey ?? eventId,
+      ])).digest("hex");
+      const dedupeKey = `immediate:event:${hash}`;
+      if (candidates.has(dedupeKey)) continue;
+      candidates.set(dedupeKey, {
+        destination: binding.id,
+        alert: { id: randomUUID(), project_id: projectId, rule: "ALERT_RULE",
+          title: binding.label, body, href, dedupe_key: dedupeKey, fired_at: firedAt },
+      });
+    }
+  }
+  if (!candidates.size) return [];
+
+  // Use one lock order for overlapping receipts from concurrent batches.
+  const created = await tx.alertEvent.createManyAndReturn({
+    data: [...candidates.keys()].sort().map((key) => candidates.get(key)!.alert),
+    skipDuplicates: true,
+    select: { id: true },
+  });
+  const createdIds = new Set(created.map(({ id }) => id));
   const emails: DashboardNotificationItem[] = [];
-  if (eventIsInternal(trigger.properties)) return emails;
-  const body = `Event received: ${trigger.name} (application: ${trigger.app}).`;
-  for (const binding of bindings) {
-    const hash = createHash("sha256").update(JSON.stringify([
-      // Using an opaque optional receipt, not the ingest API credential.
-      binding.id, instantTriggerKey(trigger), notificationKey ?? eventId,
-    ])).digest("hex");
-    const dedupeKey = `immediate:event:${hash}`;
-    const destinations = resolveDestinationIds([binding.id]);
-    const id = randomUUID();
-    const firedAt = new Date();
-    const created = await tx.alertEvent.createMany({
-      data: { id, project_id: projectId, rule: "ALERT_RULE", title: binding.label, body, href, dedupe_key: dedupeKey, fired_at: firedAt },
-      skipDuplicates: true,
+  const deliveries: Prisma.AlertWebhookDeliveryCreateManyInput[] = [];
+  for (const { destination, alert } of candidates.values()) {
+    if (!createdIds.has(alert.id)) continue;
+    if (destination === PROJECT_EMAIL_DESTINATION_ID) {
+      emails.push({ id: alert.dedupe_key, type: "alert", title: alert.title,
+        body: alert.body, href, occurredAt: firedAt.toISOString() });
+    } else {
+      deliveries.push({ webhook_id: destination, project_id: projectId, alert_event_id: alert.id,
+        dedupe_key: alert.dedupe_key, next_attempt_at: firedAt });
+    }
+  }
+  if (deliveries.length) {
+    const webhooks = await tx.projectWebhook.findMany({
+      where: { project_id: projectId, enabled: true, deleted_at: null,
+        id: { in: [...new Set(deliveries.map(({ webhook_id }) => webhook_id))] } },
+      select: { id: true },
     });
-    if (!created.count) continue;
-    if (destinations.email) emails.push({ id: dedupeKey, type: "alert" as const, title: binding.label, body, href, occurredAt: firedAt.toISOString() });
-    else await enqueueAlertWebhookDeliveries(tx, {
-      projectId, alertEventId: id, webhookIds: destinations.webhookIds, dedupeKey,
-    });
+    const allowed = new Set(webhooks.map(({ id }) => id));
+    const enabledDeliveries = deliveries.filter(({ webhook_id }) => allowed.has(webhook_id));
+    if (enabledDeliveries.length) await tx.alertWebhookDelivery.createMany({ data: enabledDeliveries });
   }
   return emails;
 }

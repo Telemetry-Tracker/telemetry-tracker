@@ -152,3 +152,39 @@ Pri prevzemu Brief in webhook opravil sta `SELECT … FOR UPDATE SKIP LOCKED` in
 ### Regresije in tveganja
 
 Ciljni API suite je uspel v obeh časovnih pasovih (`UTC`, `Europe/Ljubljana`), **66/66 testov v vsakem**. Pokriva seštevke in paginacijo Events, sočasni claim, nedospele in zakupljene vrste, ponovne poskuse in varovalke Telegram. API build, dashboard build in ciljni lint so uspešni. Pri zelo velikem projektu so še možni začasni SQL sorti in višje število buffer hitov pri nekaterih načrtih. Krajši polling ali manjši pool bi zahtevala ločen preizkus na reprezentativni hosted oziroma self-hosted topologiji. Faza 3 se ni začela.
+
+## Faza 3 — Event Ingestion & Database Writes
+
+### Profil in merilni pogoji
+
+Lokalni PostgreSQL 16.9 z `pg_stat_statements`, Node 24.10.0, sveži sintetični projekti BUSINESS, veljavni projektni API ključi, privzeti PII scrub in dodaten projektni deny ključ. Enako Fastify okolje `NODE_ENV=test` za obe reviziji, loopback HTTP, štirje sočasni odjemalci, osem ogrevalnih zahtev na scenarij in 100 merjenih batch zahtev po 10 dogodkov oziroma 60 po 100. Primerjava je potekala v zaporedju pred → po → po → pred. Vsako ujemajoče se pravilo za meritve pošilja v en sintetični webhook. Workerji in zunanji kanali so izključeni, zato merimo do potrjenega outbox zapisa.
+
+Ločen mikrovzorec s 3.000 ponovitvami za 100 dogodkov je dal povprečno **0,060 ms za JSON parse, 0,087 ms za Zod validacijo in 0,213 ms za PII scrubbing**. To so izolirani časi v procesu, brez omrežja, avtentikacije in podatkovne baze. SQL profil 60 batch zahtev po 100 je pokazal 6.000 posamičnih INSERT-ov v `Event`. Pri vklopljenem pravilu je bilo še po 6.000 zapisov v tabeli obvestil in outboxa ter 6.000 preverjanj webhooka. Že prisotno prednalaganje PII nastavitev in pravil je ostalo na ravni zahteve.
+
+### Spremembe in merljive koristi
+
+- **Dogodki, meter in outbox.** En množični zapis dogodkov v isti transakciji kot obvestila, outbox, prvi prejem in obračun. Pri instant pravilih PostgreSQL vrne le na novo vstavljena obvestila, tako da trajni outbox prejme samo te vrstice. Preverjanje omogočenih webhookov je združeno in omejeno na projekt. Vrstni red pridobivanja ključev za deduplikacijo je določen tudi pri prekrivajočih se batchih. Pošiljanje e-pošte ostane po potrditvi transakcije.
+- **Pravilnost obračuna.** Pogojni upsert v isti transakciji ponovno uveljavi mejo mesečne kvote za `/ingest/event` in `/ingest/batch`. Mesec UTC je isti pri predhodnem preverjanju in vpisu. Napaka oziroma izguba tekme za kvoto razveljavi vse zapise zahteve. Posamezni event uporablja isto pot. V dodatnem primerjalnem vzorcu je bil p95 posameznega eventa 10,05 → 10,66 ms brez pravila in 11,59 → 11,67 ms s pravilom.
+- **Notranji dogodki in poslovni digest.** Routing preveri izvirno oznako `internal` še pred učinki projektnega PII deny seznama. Ponovljena poslovna potrdila v enem batchu ostanejo samostojni dogodki, izračun Scrypt in zapis digest potrdila pa se zgodita le enkrat na ključ. V sintetičnem opt-in scenariju je imel vsak batch 100 kopij istega poslovnega potrdila. Trije merjeni batchi so trajali 2.453–2.539 ms pred in 33–36 ms po spremembi. Obe izvedbi sta zapisali 400 Event vrstic in štiri digest potrdila, vključno z ogrevanjem. Ta učinek pokriva ponovljena potrdila. Enako velik batch različnih poslovnih potrdil ima drugačen strošek.
+- **SDK.** Konfiguracija Core `batchSize > 100` je lahko ustvarila zahtevo, ki jo je API zavrnil. SDK zdaj omeji največje število dogodkov na 100, brez sprememb javne oblike zahteve ali privzetega batcha. Regresija za 205 dogodkov z nastavitvijo 500 preveri pošiljanje 100 + 100 + 5, v izvirnem vrstnem redu.
+
+Primerjava izolira spremembo množičnih zapisov. Spodaj sledi še ločen kontrolni preizkus spremembe preverjanja aplikacij.
+
+| Pravilo | Dogodkov/batch | p95 pred → po (ms) | Dogodkov/s pred → po | SQL stavkov/zahtevo pred → po |
+|---|---:|---|---|---|
+| Izključeno | 10 | 11,9 → 8,7–9,2 | 4.838–4.915 → 5.390–5.947 | 29 → 20 |
+| Izključeno | 100 | 45,1–46,6 → 16,5–19,5 | 10.420–11.359 → 28.363–32.473 | 119 → 20 |
+| Vključeno | 10 | 18,4–19,4 → 10,6–11,3 | 2.451–2.627 → 4.529–4.687 | 79 → 23 |
+| Vključeno | 100 | 118,8–150,1 → 25,9–41,2 | 3.782–3.859 → 14.526–18.216 | 619 → 23 |
+
+SQL stavki so zaokroženi in vključujejo pripravo, avtentikacijo, `BEGIN/COMMIT` ter pomožne poizvedbe, ki se dokončajo po odgovoru. Za 60 zahtev po 100 s pravilom je CPU čas Node procesa z lokalnim odjemalcem padel s 4,23–4,28 s na 0,74–0,78 s. Skupni SQL execution time je bil pri tem scenariju 523–557 ms pred ter 340–720 ms po spremembi, največja variacija je bila v INSERT-u outboxa. Porabe CPU na DB in trajne produkcijske kapacitete iz tega vzorca ne sklepamo. Pri vsakem zagonu in vsaki nastavitvi pravila je bilo **7.880 dogodkov in 7.880 obračunskih enot** z ogrevanjem. Vklopljeno pravilo je imelo 7.880 novih obvestil in 7.880 outbox vrstic, izklopljeno pa nič.
+
+**Preverjanje registracije aplikacij.** Po uvedbi množičnih zapisov je plansko preverjanje znanih app oznak še vedno pregledovalo `Event`, `Session` in `ErrorGroup`. Zdaj za registrirane oznake najprej uporabi `ProjectApp`, pri manjkajočih pa preveri obstoj zgodovinske telemetrije. Normalizacija starejših oznak s presledki in omejitev na projekt sta ohranjeni. Ponovitev v zaporedju bulk → končna različica → končna → bulk pri 60 batch zahtevah po 100 je brez pravil znižala čas SQL za preverjanje oznak s 47–48 ms na 0,47–0,61 ms, s pravili pa s 47–50 ms na 0,45–0,52 ms. Končni p95 je bil 17,9–21,3 ms brez pravil in 24,0–26,3 ms z njimi. HTTP variacija kontrolnih zagonov je večja od učinka tega posameznega SQL stavka, zato korist ocenjujemo po izmerjenem času poizvedbe.
+
+**Napaka pri kvotnem obvestilu.** Regresija ob hkratnem izteku kvote in brisanju projekta je pokazala nezajeto zavrnitev iz ugnezdenega asinhronega pošiljanja. Pošiljanje zdaj teče znotraj obstoječega obravnavanja napak. Klici iz ingesta ga še vedno izvajajo zunaj odgovorne poti.
+
+### Ponovitev, regresije in omejitve
+
+Uporabi izolirano bazo in postopek faze 1, PostgreSQL ob zagonu dodaj `-c shared_preload_libraries=pg_stat_statements` in v testni bazi izvedi `CREATE EXTENSION pg_stat_statements`. [Merilni skripti](scripts/ingest-performance-baseline.mjs) podaj pot do zgrajenega API-ja stare oziroma nove revizije. Vsak zagon potrebuje `NODE_ENV=test`, lokalni `DATABASE_URL` z imenom baze `telemetry_audit_baseline` ter ločen JSONL izpis. Skripta po scenariju potrdi število dogodkov, enot, obvestil in vrstic v outboxu. Zunanje storitve v merilnem okolju ostanejo izključene.
+
+Ciljni testi zajemajo PII deny ključe, projekt in app scope, veljavnost zahtev, replay z istim potrdilom obvestila ter tekmovanje dveh batchov za zadnji dve kvotni enoti. Tekmovalni test izsili, da sta obe zahtevi že opravili začetno preverjanje. Prejemnik odgovora 429 v bazi ne pusti dogodkov ali outboxa. Obstoječi zahtevki SDK brez ID-ja dogodka še vedno štejejo ponovljeno, uspešno oddano zahtevo kot ponoven surovi dogodek. `notification_key` ostaja ključ obvestila. Zagotovilo exactly-once po izgubljenem HTTP odgovoru bi zahtevalo poseben identifikator in protokol; samodejnih ponovitev zato nismo dodali. Session in error poti ohranjata ločen, obstoječi obračun. Za njune vzporedne zapise ta sprememba ne uvede transakcijskega preverjanja kvote. E-pošta in že obstoječe pomožne posodobitve ostajajo zunaj transakcije. Uspelo je 81 ciljnih API testov, 9 Core SDK testov, API build, build vseh petih SDK paketov in ciljni lint. Faza 4 se ni začela.

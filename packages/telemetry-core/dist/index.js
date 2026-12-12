@@ -79,6 +79,7 @@ const sanitizedGlobalErrorDedupe = createSanitizedGlobalErrorDedupeStore();
 let reportingGlobalError = false;
 const DEFAULT_BATCH_INTERVAL = 5000;
 const DEFAULT_BATCH_SIZE = 10;
+const MAX_BATCH_EVENTS = 100; // /ingest/batch enforces this server limit.
 const eventQueue = [];
 let flushTimer = null;
 function ensureUrlFromCfg(cfg, path) {
@@ -483,7 +484,7 @@ function scrubEventProperties(cfg, properties) {
 export function trackEvent(name, properties) {
     const cfg = getConfigOrNull();
     const interval = cfg?.batchInterval ?? DEFAULT_BATCH_INTERVAL;
-    const batchSize = cfg?.batchSize ?? DEFAULT_BATCH_SIZE;
+    const batchSize = Math.min(cfg?.batchSize ?? DEFAULT_BATCH_SIZE, MAX_BATCH_EVENTS);
     const scrubbedProperties = scrubEventProperties(cfg, properties ?? undefined);
     const item = {
         name,

@@ -1,5 +1,6 @@
-import { deliverInstantEmails, enqueueInstantEventAlerts, instantTriggerKey, listInstantEventBindings } from "../lib/event-alerts.js";
-import { businessSettings, enqueueBusinessSignal, eventBusinessSignal, isExternalBusinessProject } from "../lib/business-telegram.js";
+import { randomUUID } from "node:crypto";
+import { deliverInstantEmails, enqueueInstantEventAlertsBatch, eventIsInternal, instantTriggerKey, listInstantEventBindings } from "../lib/event-alerts.js";
+import { businessSettings, businessSignalReceipt, enqueueBusinessSignal, eventBusinessSignal, isExternalBusinessProject } from "../lib/business-telegram.js";
 import { recordFirstTelemetry } from "../lib/signup-funnel.js";
 import type {
   FastifyInstance,
@@ -11,9 +12,9 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/db.js";
 import { createIngestAuthPreHandler, requireIngestProjectId } from "../middleware/ingest-auth.js";
-import { assertIngestPlanOrReply } from "../lib/plan-enforcement.js";
+import { assertIngestPlanOrReply, getMonthlyIngestUsed, monthlyIngestQuotaResponse } from "../lib/plan-enforcement.js";
 import { ensureProjectAppsSeenOnIngest } from "../lib/project-apps.js";
-import { addIngestUnits } from "../lib/usage-meter.js";
+import { addIngestUnits, reserveEventIngestUnits } from "../lib/usage-meter.js";
 import { notifyNewErrorGroupEmail } from "../lib/notification-email-dispatch.js";
 import { maybeNotifyErrorSpike } from "../lib/error-spike-alert.js";
 import { maybeEvaluateAlertRules } from "../lib/alert-rules.js";
@@ -150,32 +151,97 @@ function assertIngestAppAllowed(
   return true;
 }
 
-async function storeEvent(request: FastifyRequest, projectId: string, body: z.infer<typeof eventSchema>, notification: Pick<z.infer<typeof eventSchema>, "notification_key" | "notification_amount_minor" | "notification_currency">, preloaded?: Awaited<ReturnType<typeof listInstantEventBindings>>) {
-  const data = {
-    project_id: projectId, app: body.app, platform: body.platform ?? null,
-    environment: normalizeIngestEnvironment(body.environment), release: body.release ?? null,
-    name: body.name, user_id: body.user_id ?? null, session_id: body.session_id ?? null,
-    anonymous_id: body.anonymous_id ?? null, sdk_version: body.sdk_version ?? null,
-    properties: (body.properties ?? undefined) as Prisma.InputJsonValue | undefined,
-  };
+type IngestEvent = z.infer<typeof eventSchema>;
+
+class EventQuotaExceeded extends Error {}
+
+async function ingestEvents(
+  request: FastifyRequest, reply: FastifyReply, projectId: string, events: IngestEvent[],
+) {
+  for (const event of events) {
+    if (!assertIngestAppAllowed(request, event.app, reply)) return;
+  }
+  const apps = events.map(({ app }) => app);
+  const plan = await assertIngestPlanOrReply(prisma, projectId, events.length, apps);
+  if (!plan.ok) return reply.status(plan.status).send(plan.body);
+  if (events.length === 0) {
+    void maybeNotifyQuotaAlerts(prisma, projectId).catch(() => {});
+    return reply.status(204).send();
+  }
+
+  const denyKeys = await loadProjectPiiDenyKeys(prisma, projectId);
+  const data = events.map((raw) => {
+    const event = scrubIngestEventFields(raw, process.env, { denyKeys });
+    return {
+      id: randomUUID(), project_id: projectId, app: event.app, platform: event.platform ?? null,
+      environment: normalizeIngestEnvironment(event.environment), release: event.release ?? null,
+      name: event.name, user_id: event.user_id ?? null, session_id: event.session_id ?? null,
+      anonymous_id: event.anonymous_id ?? null, sdk_version: event.sdk_version ?? null,
+      properties: event.properties as Prisma.InputJsonValue | undefined,
+    };
+  });
+  // Keep the raw internal flag for routing even if the project's PII rules scrub it.
+  const eligible = events.flatMap((event, index) => eventIsInternal(event.properties) ? [] : [{
+    trigger: data[index]!,
+    notificationKey: event.notification_key,
+    amount: event.notification_amount_minor,
+    currency: event.notification_currency,
+  }]);
+  const bindings = await listInstantEventBindings(prisma, projectId, eligible.map(({ trigger }) => trigger));
+  const immediate = eligible.flatMap(({ trigger, notificationKey }) => {
+    const matches = bindings.get(instantTriggerKey(trigger));
+    return matches ? [{ eventId: trigger.id, trigger, notificationKey, bindings: matches }] : [];
+  });
   const settings = businessSettings();
-  const signal = settings && eventBusinessSignal(settings, projectId, request.ingestApiKeyId, {
-    ...data, notification_key: notification.notification_key,
-    notification_amount_minor: notification.notification_amount_minor, notification_currency: notification.notification_currency,
-  });
-  const bindings = (preloaded ?? await listInstantEventBindings(prisma, projectId, [data])).get(instantTriggerKey(data)) ?? [];
-  if ((!signal || !settings?.digest) && !bindings.length) return prisma.event.create({ data });
-  const { row, emails } = await prisma.$transaction(async tx => {
-    const row = await tx.event.create({ data });
-    if (signal && settings?.digest && (signal.kind !== "app_connected" || await isExternalBusinessProject(tx, settings, projectId)))
-      await enqueueBusinessSignal(tx, settings, signal);
-    const emails = await enqueueInstantEventAlerts(tx, projectId, row.id, data, notification.notification_key, bindings);
-    return { row, emails };
-  });
+  const signals = new Map<string, NonNullable<ReturnType<typeof eventBusinessSignal>>>();
+  if (settings?.digest) {
+    for (const { trigger, notificationKey, amount, currency } of eligible) {
+      const signal = eventBusinessSignal(settings, projectId, request.ingestApiKeyId, {
+        ...trigger,
+        notification_key: notificationKey,
+        notification_amount_minor: amount,
+        notification_currency: currency,
+      });
+      if (!signal) continue;
+      const receipt = businessSignalReceipt(signal);
+      if (!signals.has(receipt)) signals.set(receipt, signal);
+    }
+  }
+  // Acquire business receipt locks in the same order across overlapping batches.
+  const orderedSignals = [...signals.keys()].sort().map((key) => signals.get(key)!);
+
+  let emails;
+  try {
+    emails = await prisma.$transaction(async (tx) => {
+      await tx.event.createMany({ data });
+      if (settings && orderedSignals.length) {
+        const hasConnected = orderedSignals.some(({ kind }) => kind === "app_connected");
+        const external = hasConnected && await isExternalBusinessProject(tx, settings, projectId);
+        for (const signal of orderedSignals) {
+          if (signal.kind !== "app_connected" || external) await enqueueBusinessSignal(tx, settings, signal);
+        }
+      }
+      const pendingEmails = await enqueueInstantEventAlertsBatch(tx, projectId, immediate);
+      await recordFirstTelemetry(tx, projectId);
+      if (!await reserveEventIngestUnits(tx, projectId, plan.yearMonth, data.length, plan.monthlyIngestLimit)) {
+        throw new EventQuotaExceeded();
+      }
+      return pendingEmails;
+    }, { timeout: 15_000 });
+  } catch (error) {
+    if (!(error instanceof EventQuotaExceeded)) throw error;
+    const used = await getMonthlyIngestUsed(prisma, projectId, plan.yearMonth);
+    if (used >= plan.monthlyIngestLimit) void maybeNotifyQuotaAlerts(prisma, projectId).catch(() => {});
+    const quota = monthlyIngestQuotaResponse(plan.monthlyIngestLimit, used);
+    return reply.status(quota.status).send(quota.body);
+  }
+
   if (emails.length) await deliverInstantEmails(prisma, projectId, emails).catch(() =>
     request.log.warn("Could not enqueue event alert e-mail")
   );
-  return row;
+  void ensureProjectAppsSeenOnIngest(prisma, projectId, apps).catch(() => {});
+  void maybeNotifyQuotaAlerts(prisma, projectId).catch(() => {});
+  return reply.status(204).send();
 }
 
 export async function ingestRoutes(
@@ -190,18 +256,7 @@ export async function ingestRoutes(
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.flatten() });
     }
-    const denyKeys = await loadProjectPiiDenyKeys(prisma, projectId);
-    const body = scrubIngestEventFields(parsed.data, process.env, { denyKeys });
-    const app = body.app;
-    if (!assertIngestAppAllowed(request, app, reply)) return;
-    const planOk = await assertIngestPlanOrReply(prisma, projectId, 1, [app]);
-    if (!planOk.ok) return reply.status(planOk.status).send(planOk.body);
-    await storeEvent(request, projectId, body, parsed.data);
-    await recordFirstTelemetry(prisma, projectId);
-    void ensureProjectAppsSeenOnIngest(prisma, projectId, [app]).catch(() => {});
-    await addIngestUnits(prisma, projectId, 1);
-    void maybeNotifyQuotaAlerts(prisma, projectId).catch(() => {});
-    return reply.status(204).send();
+    return ingestEvents(request, reply, projectId, [parsed.data]);
   });
 
   app.post("/session", async (request, reply) => {
@@ -340,28 +395,7 @@ export async function ingestRoutes(
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.flatten() });
     }
-    const n = parsed.data.events.length;
-    for (const ev of parsed.data.events) {
-      if (!assertIngestAppAllowed(request, ev.app, reply)) return;
-    }
-    const batchApps = parsed.data.events.map((e) => e.app);
-    const planOk = await assertIngestPlanOrReply(prisma, projectId, n, batchApps);
-    if (!planOk.ok) return reply.status(planOk.status).send(planOk.body);
-    const denyKeys = await loadProjectPiiDenyKeys(prisma, projectId);
-    const preloaded = await listInstantEventBindings(prisma, projectId, parsed.data.events.map(e => ({
-      app: e.app, name: e.name, environment: normalizeIngestEnvironment(e.environment), properties: e.properties,
-    })));
-    for (const raw of parsed.data.events) {
-      const body = scrubIngestEventFields(raw, process.env, { denyKeys });
-      await storeEvent(request, projectId, body, raw, preloaded);
-    }
-    if (n > 0) await recordFirstTelemetry(prisma, projectId);
-    if (n > 0) {
-      void ensureProjectAppsSeenOnIngest(prisma, projectId, batchApps).catch(() => {});
-    }
-    await addIngestUnits(prisma, projectId, n);
-    void maybeNotifyQuotaAlerts(prisma, projectId).catch(() => {});
-    return reply.status(204).send();
+    return ingestEvents(request, reply, projectId, parsed.data.events);
   });
 
   app.post("/error", async (request, reply) => {

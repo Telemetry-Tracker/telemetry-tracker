@@ -75,27 +75,16 @@ export async function loadPlanContextForOrganization(
 
 export async function getMonthlyIngestUsed(
   prisma: PrismaClient,
-  projectId: string
+  projectId: string,
+  yearMonth = currentYearMonth(),
 ): Promise<number> {
-  const ym = currentYearMonth();
   const row = await prisma.usageMonthly.findUnique({
     where: {
-      project_id_year_month: { project_id: projectId, year_month: ym },
+      project_id_year_month: { project_id: projectId, year_month: yearMonth },
     },
     select: { ingest_units: true },
   });
   return row?.ingest_units ?? 0;
-}
-
-function checkMonthlyIngestUnits(
-  used: number,
-  additional: number,
-  limits: PlanLimits
-): { ok: true } | { ok: false; error: string } {
-  if (used + additional > limits.monthlyIngestUnits) {
-    return { ok: false, error: QUOTA_EXCEEDED };
-  }
-  return { ok: true };
 }
 
 export async function assertIngestPlanOrReply(
@@ -103,7 +92,7 @@ export async function assertIngestPlanOrReply(
   projectId: string,
   additionalUnits: number,
   appLabels: string[]
-): Promise<{ ok: true } | { ok: false; status: number; body: Record<string, unknown> }> {
+): Promise<{ ok: true; yearMonth: string; monthlyIngestLimit: number } | { ok: false; status: number; body: Record<string, unknown> }> {
   const ctx = await loadPlanContextForProject(prisma, projectId);
   if (!ctx) {
     return {
@@ -112,22 +101,16 @@ export async function assertIngestPlanOrReply(
       body: { error: "Project not found or organization inactive." },
     };
   }
-  const used = await getMonthlyIngestUsed(prisma, projectId);
-  const m = checkMonthlyIngestUnits(used, additionalUnits, ctx.limits);
-  if (!m.ok) {
+  const yearMonth = currentYearMonth();
+  const used = await getMonthlyIngestUsed(prisma, projectId, yearMonth);
+  if (used + additionalUnits > ctx.limits.monthlyIngestUnits) {
     if (used >= ctx.limits.monthlyIngestUnits) {
       const { maybeNotifyQuotaAlerts } = await import("./quota-alert.js");
       void maybeNotifyQuotaAlerts(prisma, projectId).catch(() => {});
     }
     return {
       ok: false,
-      status: 429,
-      body: {
-        error: m.error,
-        code: "monthly_ingest_quota",
-        limit: ctx.limits.monthlyIngestUnits,
-        used,
-      },
+      ...monthlyIngestQuotaResponse(ctx.limits.monthlyIngestUnits, used),
     };
   }
   if (!consumeIngestRps(projectId, ctx.limits.maxIngestRps)) {
@@ -162,7 +145,11 @@ export async function assertIngestPlanOrReply(
       };
     }
   }
-  return { ok: true };
+  return { ok: true, yearMonth, monthlyIngestLimit: ctx.limits.monthlyIngestUnits };
+}
+
+export function monthlyIngestQuotaResponse(limit: number, used: number) {
+  return { status: 429, body: { error: QUOTA_EXCEEDED, code: "monthly_ingest_quota", limit, used } };
 }
 
 const SERIALIZABLE_TX = {
