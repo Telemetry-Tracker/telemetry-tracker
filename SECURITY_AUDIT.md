@@ -73,3 +73,7 @@ Hladen zagon, eksplicitna invalidacija ali predhodno izpraznjen predpomnilnik š
 **A-10 · Informational · preverjeno.** `alert-webhook-dispatch.ts` omeji DNS in HTTPS, zavrne interno ciljno omrežje, pripne preverjeni naslov za povezavo in zavrne preusmeritve. Telegram ima ločeno redakcijo skrivnosti. 59 lokalnih testov v treh datotekah je uspelo. Testi uporabijo sintetične naslove, vbrizgan DNS oziroma transport in preverjanje oblike payloadov.
 
 **A-11 · Medium · potencialno, odprto.** Aplikacijski filter nima vpogleda v usmerjevalne tabele in nestandardna zasebna omrežja posamezne namestitve. Privzete cloud egress politike in dejanske integracije s ponudniki ostajajo nepreverjene. Priporočena je neodvisna omejitev egressa ter tehnična potrditev v stagingu.
+
+## 9. Billing and business logic
+
+**A-12 · Medium · potrjena pogojna kontrola, odprto.** Stripe endpoint v `stripe-webhook.ts` preveri podpis na surovem telesu pred obdelavo. Skupni DB claim in deduplikacija se izvajata le z vključenim `AFFILIATES_ENABLED`. Pri izklopljeni zastavici se ponovljena veljavna dostava posreduje handlerju. Poslovna škoda je odvisna od idempotentnosti posameznega handlerja in ni bila potrjena. Pred odklopom kontrole od affiliate zastavice potrditi obstoječe učinke in recovery handlerjev. Podpisane sintetične dostave, sočasni claim, ponovni prevzem, plan enforcement in route limiter so skupaj prestali 18 testov v štirih datotekah na izoliranem PostgreSQL.
