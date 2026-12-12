@@ -7,7 +7,8 @@ import { notifyProjectMembersByEmail } from "./notification-email-dispatch.js";
 import { products } from "./business-telegram-config.js";
 
 type Trigger = { app: string; name: string; environment: string | null; platform?: string | null; properties?: unknown };
-type Binding = { id: string; label: string };
+type Binding = { id: string; label: string; requiresReceipt?: boolean };
+const isReceipt = (value: string | undefined) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 export function eventIsInternal(properties: unknown) {
   if (typeof properties !== "object" || properties === null) return false;
   const internal = (properties as Record<string, unknown>).internal;
@@ -35,6 +36,7 @@ export async function listInstantEventBindings(
     return [{
       candidate,
       environment: condition.environment,
+      requiresReceipt: condition.requiresReceipt === true,
       pairKeys: new Set(pairs.map(({ app, eventName }) => JSON.stringify([app, eventName]))),
     }];
   });
@@ -43,12 +45,16 @@ export async function listInstantEventBindings(
   for (const e of tuples) {
     const bindings = new Map<string, Binding>();
     const pairKey = JSON.stringify([e.app, e.name]);
-    for (const { candidate, environment, pairKeys } of rules) {
+    for (const { candidate, environment, pairKeys, requiresReceipt } of rules) {
       if (!pairKeys.has(pairKey) || (environment !== null && environment !== e.environment)) continue;
       if (!Array.isArray(candidate.destination_ids)) continue;
       for (const destination of candidate.destination_ids) {
         if (typeof destination !== "string" || (destination !== "project-email" && !/^[0-9a-f-]{36}$/i.test(destination))) continue;
-        if (!bindings.has(destination)) bindings.set(destination, { id: destination, label: candidate.name });
+        const existing = bindings.get(destination);
+        // An unrestricted overlapping rule must still deliver events without a receipt.
+        if (!existing || (existing.requiresReceipt && !requiresReceipt)) {
+          bindings.set(destination, { id: destination, label: candidate.name, ...(requiresReceipt ? { requiresReceipt: true } : {}) });
+        }
       }
     }
     if (bindings.size) result.set(instantTriggerKey(e), [...bindings.values()].sort((a,b) => a.id.localeCompare(b.id)));
@@ -65,7 +71,7 @@ export function checkoutProductLabel(trigger: Trigger, notificationKey: string |
   // The trusted checkout producer supplies a receipt generated from its server-side
   // session ID. Never display that receipt or the incoming property itself.
   if (trigger.name !== "checkout_started" || trigger.environment !== "production" || trigger.platform !== "web"
-    || !notificationKey || !/^[a-f0-9]{64}$/.test(notificationKey)
+    || !isReceipt(notificationKey)
     || typeof trigger.properties !== "object" || trigger.properties === null) return undefined;
   const { product } = trigger.properties as Record<string, unknown>;
   return typeof product === "string" ? products.get(product) : undefined;
@@ -75,6 +81,8 @@ export async function enqueueInstantEventAlerts(tx: Prisma.TransactionClient, pr
   trigger: Trigger, notificationKey: string | undefined, bindings: Binding[]) {
   const emails: DashboardNotificationItem[] = [];
   if (eventIsInternal(trigger.properties)) return emails;
+  bindings = bindings.filter(binding => !binding.requiresReceipt || isReceipt(notificationKey));
+  if (!bindings.length) return emails;
   const baseBody = `Event received: ${trigger.name} (application: ${trigger.app}).`;
   const product = checkoutProductLabel(trigger, notificationKey);
   const webhookIds = product ? bindings.map(binding => binding.id).filter(id => id !== "project-email") : [];

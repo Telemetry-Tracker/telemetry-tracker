@@ -86,6 +86,7 @@ type AlertEventSelection = { app: string; eventNames: string[] };
 export type EventReceivedCondition = {
   type: "EVENT_RECEIVED";
   environment: string | null;
+  requiresReceipt?: boolean;
 } & (AlertEventPair | { pairs: AlertEventPair[] });
 
 export type EventReceivedConditionDraft = {
@@ -93,6 +94,7 @@ export type EventReceivedConditionDraft = {
   type: "EVENT_RECEIVED";
   selections: AlertEventSelection[];
   environment: string;
+  requiresReceipt: boolean;
 };
 const MAX_ALERT_EVENT_PAIRS = 1000;
 
@@ -226,7 +228,7 @@ export function createEmptyNoEventsCondition(
   };
 }
 
-function createEventReceivedDraft(environment: string, pairs: AlertEventPair[] = []): EventReceivedConditionDraft {
+function createEventReceivedDraft(environment: string, pairs: AlertEventPair[] = [], requiresReceipt = false): EventReceivedConditionDraft {
   const eventsByApp = new Map<string, Set<string>>();
   for (const { app, eventName } of pairs) {
     const eventNames = eventsByApp.get(app) ?? new Set<string>();
@@ -237,6 +239,7 @@ function createEventReceivedDraft(environment: string, pairs: AlertEventPair[] =
     key: nextDraftKey(),
     type: "EVENT_RECEIVED",
     environment,
+    requiresReceipt,
     selections: Array.from(eventsByApp, ([app, eventNames]) => ({ app, eventNames: [...eventNames] })),
   };
 }
@@ -310,7 +313,7 @@ export function updateDraftCondition(
   draft: AlertRuleFormDraft,
   index: number,
   patch: Partial<Omit<ErrorCountConditionDraft, "key" | "type">> &
-    Partial<Omit<NoEventsConditionDraft, "key" | "type">> & { selections?: AlertEventSelection[] }
+    Partial<Omit<NoEventsConditionDraft, "key" | "type">> & { selections?: AlertEventSelection[]; requiresReceipt?: boolean }
 ): AlertRuleFormDraft {
   const conditions = draft.conditions.map((c, i) => {
     if (i !== index) return c;
@@ -327,7 +330,7 @@ export function updateDraftCondition(
       };
     }
     if (c.type === "EVENT_RECEIVED") {
-      return { ...c, selections: patch.selections ?? c.selections, environment: patch.environment ?? c.environment };
+      return { ...c, selections: patch.selections ?? c.selections, environment: patch.environment ?? c.environment, requiresReceipt: patch.requiresReceipt ?? c.requiresReceipt };
     }
     return {
       ...c,
@@ -386,7 +389,7 @@ export function draftFromAlertRule(rule: AlertRuleRow): AlertRuleFormDraft {
         })
       );
     } else if (c.type === "EVENT_RECEIVED") {
-      editableConditions.push(createEventReceivedDraft(c.environment ?? "", "pairs" in c ? c.pairs : [c]));
+      editableConditions.push(createEventReceivedDraft(c.environment ?? "", "pairs" in c ? c.pairs : [c], c.requiresReceipt));
     } else if (c.type === "NO_EVENTS" && noEventsConditionIsEditable(c)) {
       editableConditions.push(
         createEmptyNoEventsCondition({
@@ -475,7 +478,7 @@ function formatConditionSummary(c: AlertRuleCondition): string {
       const summary = pairs.length > 1
         ? `${pairs.length} app/event pairs`
         : pairs.map(({ app, eventName }) => `${app} · ${eventName}`).join("");
-      return `${summary}${c.environment ? ` · ${c.environment}` : ""}`;
+      return `${summary}${c.environment ? ` · ${c.environment}` : ""}${c.requiresReceipt ? " · receipt required" : ""}`;
     }
     case "HEARTBEAT": {
       const env = c.environment ? ` in ${c.environment}` : "";
@@ -584,7 +587,7 @@ export function validateAlertRuleDraft(
       )) {
         return { ok: false, error: "Select valid applications and events and enter a valid optional environment" };
       }
-      conditions.push({ type: "EVENT_RECEIVED", pairs, environment: environment || null });
+      conditions.push({ type: "EVENT_RECEIVED", pairs, environment: environment || null, ...(c.requiresReceipt ? { requiresReceipt: true } : {}) });
       continue;
     }
     if (c.type === "NO_EVENTS") {
@@ -740,7 +743,7 @@ function isCondition(value: unknown): value is AlertRuleCondition {
           typeof o.eventName === "string")
       );
     case "EVENT_RECEIVED":
-      return isEnvironment(o.environment) && (
+      return isEnvironment(o.environment) && (o.requiresReceipt === undefined || typeof o.requiresReceipt === "boolean") && (
         Array.isArray(o.pairs)
           ? o.pairs.length > 0 && o.pairs.every(isAlertEventPair)
           : isAlertEventPair(o)

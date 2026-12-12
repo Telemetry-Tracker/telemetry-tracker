@@ -260,6 +260,11 @@ export function AlertRuleEditor({
                         value={condition.environment} disabled={pending}
                         onChange={e => updateCondition(index, { environment: e.target.value })} placeholder="production" />
                     </label>
+                    <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
+                      <input type="checkbox" checked={condition.requiresReceipt} disabled={pending}
+                        onChange={e => updateCondition(index, { requiresReceipt: e.target.checked })} />
+                      Require a notification receipt from the event producer
+                    </label>
                     <p className="text-[12px] text-muted-foreground">Any selected application and event pair can trigger an alert. Recipients see the rule, application, and event names.</p>
                   </div>
                 ) : condition.type === "NO_EVENTS" ? (
