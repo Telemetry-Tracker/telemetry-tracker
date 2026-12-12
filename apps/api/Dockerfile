@@ -37,6 +37,7 @@ FROM base AS runner
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /out /app
+USER node
 # Railway sets PORT (8080); the API defaults to 3001 when unset.
 EXPOSE 8080
 # Same as the Railpack start (`npm run start` -> node dist/index.js). Cron/worker

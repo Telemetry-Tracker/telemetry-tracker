@@ -83,3 +83,9 @@ Hladen zagon, eksplicitna invalidacija ali predhodno izpraznjen predpomnilnik š
 **A-13 · Low · utrjeno.** Stran `/reset-password` sprejema občutljiv token v URL-ju. Brez eksplicitne politike je od uporabniškega agenta in cilja odvisno, ali bo URL posredovan prek Refererja, zlasti pri zahtevah z istim originom. Dodan je ciljni `Referrer-Policy: no-referrer`. En test Next konfiguracije in osem obstoječih API testov za CORS in security headers je uspelo. Kontrola ne dodaja omrežnih zahtev.
 
 Sejni piškotek uporablja SameSite, mutacije dashboarda uporabljajo server actions, API pa Bearer avtentikacijo. Odprta ostajata pregled efektivne CSP v brskalniku na hosted in sistematična validacija vseh preusmeritev oziroma prikazov nezaupanja vrednih podatkov.
+
+## 11. Dependencies SDK MCP and infrastructure
+
+**A-14 · Medium · utrjeno v Dockerfile.** API runner ni deklariral uporabnika in je pri običajnem zagonu hosted slike lahko tekel kot root. Self-host compose je že nastavljal `node`. Runner zdaj izrecno uporabi `USER node`; aplikacijske datoteke ostanejo v lasti root in namenjene branju. Dve statični Docker regresiji in `docker compose config --quiet` s sintetičnimi vrednostmi sta uspeli. Dejanski Linux build, UID in zagoni API-ja, dashboarda in workerjev so nepreverjeni zaradi nedostopnega pogona.
+
+**A-15 · Medium · odprta verifikacija.** Lokalno sta pregledana frozen lockfile in CI/CodeQL; nekatere GitHub Actions reference uporabljajo premakljive major tage. Celoten pregled aktivnih advisoryjev, SBOM in sken končnih slik ostanejo odprti. Objavljeni SDK tarballi in dejanske Railway nastavitve niso bili preverjeni. 32 MCP testov v treh datotekah je uspelo, vključno z lokalnim PostgreSQL. MCP uporablja ločeno zgoščeno poverilnico in preverjanje obsega projekta.
