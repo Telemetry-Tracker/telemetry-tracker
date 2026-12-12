@@ -18,8 +18,9 @@ COPY packages/telemetry-core/package.json packages/telemetry-core/package.json
 COPY packages/telemetry-next/package.json packages/telemetry-next/package.json
 RUN pnpm install --frozen-lockfile
 
-COPY apps apps
-COPY packages packages
+COPY apps/dashboard apps/dashboard
+COPY packages/telemetry-core packages/telemetry-core
+COPY packages/telemetry-next packages/telemetry-next
 COPY CHANGELOG.md CHANGELOG.md
 COPY eslint.config.mjs ./eslint.config.mjs
 
@@ -32,7 +33,8 @@ ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
 
 RUN pnpm --filter @telemetry-tracker/core build && \
     pnpm --filter @telemetry-tracker/next build && \
-    pnpm --filter dashboard build
+    pnpm --filter dashboard build && \
+    rm -rf apps/dashboard/.next/cache
 
 FROM node:${NODE_VERSION}-slim AS runner
 ENV NODE_ENV=production \

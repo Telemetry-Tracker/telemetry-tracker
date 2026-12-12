@@ -3,6 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
+  "files": ["dist", "prisma", "assets", "scripts"],
   "scripts": {
     "dev": "node scripts/generate-api-version.cjs && tsx watch src/index.ts",
     "build": "node scripts/generate-api-version.cjs && prisma generate && tsc -p tsconfig.build.json",

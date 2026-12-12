@@ -28,10 +28,9 @@ COPY apps/api apps/api
 # lockfile is out of date instead of silently re-resolving.
 RUN pnpm install --frozen-lockfile --filter api...
 RUN pnpm --filter api build
-# Production-only, self-contained copy of the API (no devDependencies, no symlinks
-# into the workspace). Runs the API postinstall (api-version + prisma generate).
+# Copy only the production package files and dependencies into the runtime tree.
+# Generate Prisma for that tree after deploy.
 RUN pnpm --filter api deploy --prod /out && \
-    cp -R apps/api/dist /out/dist && \
     cd /out && node node_modules/prisma/build/index.js generate
 
 FROM base AS runner

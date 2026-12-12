@@ -361,4 +361,42 @@ Dva ločena procesa Fastify sta nad istim lokalnim PostgreSQL sprejela 16 hkratn
 
 V dveh ločenih delovnih procesih sta Webhook in Brief pred in po spremembah dosegla po en začetni prevzem in en ponovni prevzem po izteku. Guarded zaključevanje starega lastnika se je zavrnilo, novi lastnik pa je zaključil. Webhook pot in dosedanja obravnava dvoumnega izida dostave sta ohranjeni. Brief je prej lahko objavil rezultat, preden je preveril pravico do zaključka. Zdaj je zapis rezultata v isti transakciji kot zaključek lastnika. Ciljna testa potrdita en zapis pri veljavnem lastništvu in nič pri izgubljenem. Zunanji ponudniki v preizkusu niso bili klicani.
 
-Uspešnih je 128 ciljnih testov, 79 API, 36 SDK Core, 6 SDK Node in 7 dashboard. Uspešni so tudi API build, SDK Core build in preverjanje tipov produkcijskih datotek dashboarda. Polni dashboard `tsc` poroča o napakah v nespremenjenih testnih datotekah zunaj faze. Nabor ne predstavlja večurnega testa dostave ali merjenja produkcijskega prometa. Produkcijske objave ni bilo. Faza 8 se ni začela.
+Uspešnih je 128 ciljnih testov, 79 API, 36 SDK Core, 6 SDK Node in 7 dashboard. Uspešni so tudi API build, SDK Core build in preverjanje tipov produkcijskih datotek dashboarda. Polni dashboard `tsc` poroča o napakah v nespremenjenih testnih datotekah zunaj faze. Nabor ne predstavlja večurnega testa dostave ali merjenja produkcijskega prometa. Produkcijske objave ni bilo.
+
+## Faza 8 — Dead Code & Dependencies
+
+### Dosegljivost in spremembe
+
+Izhodišče je `00a3c339`. Pregled je povezal statične in literalne dinamične importe z vstopnimi točkami Next.js, izvozi SDK, npm skriptami, CI in produkcijskimi ukazi. Dodatno so pregledane reference po imenih in poteh, tudi v dokumentaciji in konfiguracijah. Odstranjene so štiri zasebne komponente dashboarda brez referenc (`BrandLogo`, `RangeTabs`, `ConditionalAppContext`, `DashboardLoadingShell`) ter neposredni odvisnosti `@flydotio/dockerfile` in `@radix-ui/react-label`. Prva je bila generator Dockerfileov, druga pa ni imela importov. Iz lockfila je odstranjenih 34 različic paketov, ki po tem niso več dosegljive iz nobenega workspace projekta. Ostale različice so enake.
+
+- Zasebni produkcijski paket API-ja vsebuje prevedene datoteke `dist`, Prisma shemo z migracijami, sredstva in skripte. Prej je lokalna ponovitev Dockerfile ukaza pokazala tudi izvorno kodo s testi in drugo kopijo prevedenih datotek v `dist/dist`. `pnpm deploy --prod` zdaj prenese eno kopijo `dist`. Prisma Client se še vedno generira v končnem produkcijskem drevesu.
+- Hosted in self-hosted dashboard builder kopirata le dashboard in SDK-ja Core ter Next. Self-hosted build po koncu v isti plasti odstrani regenerabilni webpack cache, kot je že počel hosted build. Cache ni del končnega standalone runnerja. Lokalni API `dist`, TypeScript build metadata in Git metapodatki so izločeni iz Docker konteksta.
+- Izvozi, deklaracije in manifesti petih javnih SDK-jev, vključno s podpotjo `@telemetry-tracker/next/server`, so ohranjeni. Sentry zagonski vrstni red, dinamično nalaganje source map funkcij, hosted javni build argumenti ter retention, evaluator, webhook, Brief in vzdrževalni ukazi ostajajo. Self-hosted profil `jobs` je preverjen z razčlenitvijo Compose. CI konfiguracija ostaja enaka, saj njeni testi, migracije na testni bazi in preverjanje generiranih datotek še služijo aktivnim potem.
+
+### Meritve pred → po
+
+Lokalni macOS ARM64, Node 24.10.0, pnpm 9.15.9 in PostgreSQL 16.9. MB v tabeli pomeni 1.000.000 bajtov. Pri drevesih seštevek vsebuje navadne datoteke brez podvajanja vsebine prek simboličnih povezav. Časi namestitve in gradnje so orientacijski.
+
+| Metrika | Pred → po |
+|---|---:|
+| Odvisnosti v svežem dashboard builderju (`node_modules/.pnpm`) | 821,32 → 813,24 MB |
+| Sveža namestitev dashboard builderja iz lokalnega storea, dve ponovitvi | 4,11–4,33 → 3,91–4,17 s |
+| Tracked vhodne datoteke za dashboard `COPY apps/packages` | 1.149 datotek / 6,93 MB → 631 datotek / 4,12 MB |
+| Produkcijsko drevo API-ja s Prisma Clientom in odvisnostmi | 344,21 → 340,45 MB |
+| Aplikacijske datoteke v produkcijskem drevesu API-ja brez `node_modules` | 887 datotek / 5,21 MB → 279 datotek / 1,44 MB |
+| Dashboard standalone runner s statiko in sredstvi za hosted nastavitev | 142,19 → 142,19 MB |
+| Vsi statični JS chunki skupaj, raw / posamezno gzip | 3.499.467 / 1.127.675 → 3.499.516 / 1.127.755 B |
+| Skupni prvi JS dashboarda po poročilu Next.js | 178 → 178 kB |
+| Hladen standalone build dashboarda, en zagon na različico | 36,7 → 38,9 s |
+| API do uspešnega `/health` s preverjanjem DB in zagonsko migracijo | 577 → 582 ms |
+| Dashboard standalone do konca odgovora `/login` | 316 → 314 ms |
+
+Zagon je mediana petih izmeničnih ponovitev po ogrevanju. Zmanjšal se je obseg nameščenih odvisnosti, gradbenih vhodov in produkcijskega drevesa API-ja. Kratki vzorci ne kažejo zanesljive pohitritve gradnje ali zagona. CSS je enake velikosti, razlika vseh gzipanih JS datotek je 80 B. Lokalni webpack cache je po polni gradnji meril približno 1,16 GiB. Izbris ob koncu self-hosted gradnje zmanjša ohranjeni gradbeni sloj, končni runner pa cache-a že prej ni vseboval.
+
+Lokalni `pnpm pack` je pred in po vrnil bajtno enake arhive. Core 17.249 B, Next 5.866 B, Node 7.425 B, React Native 2.410 B in Vite plugin 4.465 B. Enakost pokrije vse datoteke arhivov, tudi manifest in javne izvoze. Paketi niso bili objavljeni.
+
+### Preverjanje in omejitve
+
+Uspešnih je 162 ciljnih testov. Od tega 65 API testov, 19 dashboard testov, 61 SDK testov in 17 testov zaščit pri objavi. Uspešni so tudi lint celotnega repozitorija, API build, oba dashboard standalone builda, stroga namestitev z zamrznjenim lockfilom in parser self-hosted Compose. Oba dashboard builda sta uporabljala enako začasno izključitev testnih datotek pri TypeScript preverjanju zaradi obstoječih napak tipov iz faze 7. TypeScript konfiguracija v repozitoriju in CI ukazi so ostali enaki. Končni paket API-ja uspešno izpiše `--help` za retention, evaluator, webhook, Brief in PII backfill.
+
+Docker Desktop se na lokalni vtičnici ni odzval. Velikosti Linux slik in časov Docker buildov zato ni bilo mogoče potrditi. Navedena sta lokalno pripravljeni drevesi, ki ju kopirata runnerja, in ločeno obseg vhodnih datotek. Lokalni preizkusi niso uporabili dejanske hosted infrastrukture. Produkcijske objave ni bilo. Faza 9 se ni začela.
