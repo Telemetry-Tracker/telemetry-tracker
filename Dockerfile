@@ -2,7 +2,7 @@
 # Railway dashboard service: Root Directory = empty, Build → Dockerfile path = this file. Do not use for API.
 # syntax = docker/dockerfile:1
 
-ARG NODE_VERSION=20
+ARG NODE_VERSION=22
 FROM node:${NODE_VERSION}-trixie-slim AS base
 
 WORKDIR /app
