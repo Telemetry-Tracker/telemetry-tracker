@@ -1,6 +1,6 @@
 # Telemetry Tracker — Final Integration & Production Readiness
 
-**Status izdaje: zadržana.** Lokalni kandidat je na `audit/security`, izhodišče te faze je `e4fbc276`. Aktualni `origin/main@ac74dbb4` je integriran samo v audit vejo. Primerjava z `origin/develop@8a3e3180` se združi brez konflikta. Dokazi prejšnjih faz so v [performance auditu](PERFORMANCE_AUDIT.md), [security auditu](SECURITY_AUDIT.md), [hardening poročilu](SECURITY_HARDENING.md) in [SBOM](SECURITY_SBOM.cdx.json).
+**Status izdaje: GO za preverjeni kandidat.** Za merge in produkcijsko objavo je potrebna ločena odobritev. Lokalni kandidat je na `audit/security`, izhodišče te faze je `e4fbc276`. Aktualni `origin/main@ac74dbb4` je integriran samo v audit vejo. Primerjava z `origin/develop@8a3e3180` se združi brez konflikta. Dokazi prejšnjih faz so v [performance auditu](PERFORMANCE_AUDIT.md), [security auditu](SECURITY_AUDIT.md), [hardening poročilu](SECURITY_HARDENING.md) in [SBOM](SECURITY_SBOM.cdx.json).
 
 ## Odpravljeno in preverjeno
 
@@ -68,7 +68,7 @@ Skupni SQL seštevek je zrasel za približno 2 %, kar je blizu enemu dodatnemu s
 
 Uspelo je 64 ciljnih API in sedem ciljnih dashboard testov. Med njimi so dejanski HTTP zahtevki na dva API procesa, PII zavrnitve in recovery, prekrivanje pravil za obvestila, arhiviranje tujih projektov/organizacij, Stripe izguba claima in poznejša dostava predhodne posodobitve že preklicane naročnine. Uspešni so TypeScript build API-ja in dashboarda, ciljni lint, CLI smoke štirih workerjev ter lokalna gradnja in pregled petih SDK tarballov. Benchmark je uporabljal svež dashboard kandidata. Referenčni dashboard je obstoječi standalone artefakt iz performance preverjanja.
 
-## Odločitev o izdaji po Linux validaciji
+## Začetna odločitev po Linux validaciji
 
 **NO-GO.** [Osnutek PR #1002](https://github.com/Telemetry-Tracker/telemetry-tracker/pull/1002) cilja na `main`.
 
@@ -89,3 +89,17 @@ Uspelo je 64 ciljnih API in sedem ciljnih dashboard testov. Med njimi so dejansk
 - **Stripe sandbox je uspel.** V samostojnem testnem računu smo potrdili `livemode=false` in uporabili ničelno ceno brez plačilne metode. Lokalni staging API je sprejel sedem podpisanih dostav štirih dogodkov, ki jih je ustvaril Stripe sandbox. Strogo kontrolirani vrstni red dostav je bil v preizkusu lokalno predvajan. Kanonično stanje je API prebral iz Stripe. Potrjeni so prehod PRO → BUSINESS, zakasnela posodobitev, podvojitve, ponovni prevzem izteklega claima (dva poskusa, status `processed`) in preklic na FREE. Stripe produkcija ni bila uporabljena.
 
 Vmesni [preizkus Debian 13 slim](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49040141090) je imel po 46 High in 0 Critical na vsaki sliki, vse v baznem OS. npm in skrivnosti so ostali brez najdb. Polni CI in CodeQL sta uspela. Ker vse tri slike še vedno padajo na istem pragu, kandidat prehaja na Debian 13 Distroless, ki odstrani runtime pripomočke brez aplikacijske uporabe. [Vsebina Distroless CC](https://github.com/GoogleContainerTools/distroless/blob/main/cc/README.md).
+
+### Končni rezultat slik
+
+| Slika | Začetni Trivy High / Critical | Debian 13 slim High / Critical | Distroless High / Critical |
+|---|---:|---:|---:|
+| API in workerji | 104 / 4 | 46 / 0 | 0 / 0 |
+| Hosted dashboard | 73 / 8 | 46 / 0 | 0 / 0 |
+| Self-hosted dashboard | 73 / 8 | 46 / 0 | 0 / 0 |
+
+Začetni stolpec prikazuje celoten Trivy seštevek po sliki pred deduplikacijo. Vmesnih 46 najdb na sliko izhaja iz osnovnih paketov, med drugim util-linux, SQLite, systemd, ncurses, Perl in libacl. HTTP handlerji ne izvajajo teh sistemskih pripomočkov ali odpirajo SQLite baz. Odstranjeni so bili z uporabo podprte minimalne baze ob ohranitvi ABI Debian 13, Node 22 in UID 1000. Končni sken ni našel High, Critical ali skrivnosti v nobeni sliki. Prag in skenerja ostajata enaka. [Začetni sken](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49021091485) · [Končni Linux build, smoke in sken](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49040881351).
+
+Polni CI s testi, gradnjo in preverjanjem artefaktov ter CodeQL sta uspela na preverjenem kandidatu `b83fdec2`. Docker runtime na sintetičnem PostgreSQL je potrdil migracijo in status sheme, API, obe obliki dashboarda ter štiri workerje. Railway uporablja Dockerfile privzete zagone oziroma neposredne ukaze `node`, ki jih končne slike podpirajo. Iz slike je odstranjen tudi interaktivni shell. [Polni CI](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49040881382) · [CodeQL](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49040881365).
+
+**GO za trenutni enoreplikni kandidat.** Dve ločeni opozorili iz registra npm ostajata dokumentirani zgoraj. Pri Zod še velja omejitev vhodov in avtentikacija; glob 7 ostaja v tooling poti React Native. Obstoječi vrstni red migracije in rollbacka ostaja veljaven. PR #1002 ostaja osnutek. Railway sledi `main`, zato merge in produkcijska objava zahtevata izrecno sprostitev.
