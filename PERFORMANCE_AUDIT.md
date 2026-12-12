@@ -188,3 +188,34 @@ SQL stavki so zaokroženi in vključujejo pripravo, avtentikacijo, `BEGIN/COMMIT
 Uporabi izolirano bazo in postopek faze 1, PostgreSQL ob zagonu dodaj `-c shared_preload_libraries=pg_stat_statements` in v testni bazi izvedi `CREATE EXTENSION pg_stat_statements`. [Merilni skripti](scripts/ingest-performance-baseline.mjs) podaj pot do zgrajenega API-ja stare oziroma nove revizije. Vsak zagon potrebuje `NODE_ENV=test`, lokalni `DATABASE_URL` z imenom baze `telemetry_audit_baseline` ter ločen JSONL izpis. Skripta po scenariju potrdi število dogodkov, enot, obvestil in vrstic v outboxu. Zunanje storitve v merilnem okolju ostanejo izključene.
 
 Ciljni testi zajemajo PII deny ključe, projekt in app scope, veljavnost zahtev, replay z istim potrdilom obvestila ter tekmovanje dveh batchov za zadnji dve kvotni enoti. Tekmovalni test izsili, da sta obe zahtevi že opravili začetno preverjanje. Prejemnik odgovora 429 v bazi ne pusti dogodkov ali outboxa. Obstoječi zahtevki SDK brez ID-ja dogodka še vedno štejejo ponovljeno, uspešno oddano zahtevo kot ponoven surovi dogodek. `notification_key` ostaja ključ obvestila. Zagotovilo exactly-once po izgubljenem HTTP odgovoru bi zahtevalo poseben identifikator in protokol; samodejnih ponovitev zato nismo dodali. Session in error poti ohranjata ločen, obstoječi obračun. Za njune vzporedne zapise ta sprememba ne uvede transakcijskega preverjanja kvote. E-pošta in že obstoječe pomožne posodobitve ostajajo zunaj transakcije. Uspelo je 81 ciljnih API testov, 9 Core SDK testov, API build, build vseh petih SDK paketov in ciljni lint. Faza 4 se ni začela.
+
+## Faza 4 — Frontend Performance
+
+### Metoda
+
+Ista lokalna baza in isti API iz zaključene faze 3 za oba builda Next.js 15.5.28. Sintetična avtenticirana seja je uporabljala enega od štirih projektov, 44.000 dogodkov, 4.400 sej, 50 skupin napak s 1.000 pojavitvami in 32 alertov. Overview in Events sta uporabljala `range=7d`. Notifications je prikazal 82 vrstic. Meritev v Chrome 158 headless prek CDP je uporabila 1.365 × 900, 4× omejitev CPU, 20 ms simulirane latence in 20 Mbit/s v obe smeri. Zunanji promet je bil blokiran, produkcijski Next build je tekel lokalno.
+
+Po enem ogrevalnem obhodu za vsako različico smo opravili pet neposrednih nalaganj na stran z izklopljenim HTTP predpomnilnikom. CDP je zajel Navigation Timing, FCP/LCP, Resource Timing in števec layouta ter čas skript/glavne niti. JS ob `load` je vsota prenesenih komprimiranih teles skript, katerih zahteva se je začela do `loadEventEnd`. Skupno opazovanje se konča približno 1,6 s po `document.readyState=complete`. Ločen topel scenarij z vklopljenim predpomnilnikom je izmeril tri kroge Overview → Events → Notifications → Overview prek obstoječih povezav. Topla latenca meri od klika do novega naslova strani, s preverjanjem na približno 50 ms. Gre za lokalne laboratorijske vzorce.
+
+### Meritve
+
+| Stran | Next First Load JS | JS ob `load`, kB | TTFB, ms | FCP, ms | LCP, ms | Topla navigacija do naslova, ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Overview | 349 → 351 kB | 408,9 → 411,2 | 20,8 → 20,9 | 240 → 232 | 504 → 480 | 438 → 380 |
+| Events | 350 → 226 kB | 415,0 → 290,5 | 20,9 → 20,9 | 220 → 216 | 476 → 420 | 390 → 382 |
+| Notifications | 210 → 211 kB | 280,2 → 280,4 | 20,8 → 21,0 | 212 → 212 | 392 → 392 | 376 → 381 |
+
+| Stran | Zahteve brskalnika | Zahteve do API-ja | Čas skript, ms | Čas opravil glavne niti, ms | Layouti |
+|---|---:|---:|---:|---:|---:|
+| Overview | 63 → 64 | 9 → 9 | 692 → 529 | 1.324 → 1.087 | 191 → 147 |
+| Events | 62 → 62 | 10 → 10 | 475 → 405 | 930 → 828 | 133 → 116 |
+| Notifications | 54 → 54 | 7 → 7 | 216 → 202 | 430 → 427 | 6 → 6 |
+
+Tabele prikazujejo mediane. TTFB časovno označuje začetek pretočnega HTML odgovora. Čas skript in layouti kažejo delo brskalnika. Topli vzorec in manjše razlike na Notifications ostajajo orientacijski. V prvotnem vzorcu Events je CDP zabeležil eno nedoločeno izjemo `Uncaught`. V končnem vzorcu se ni ponovila. API je v petih hladnih obhodih pri obeh različicah prejel 130 zahtev. Med drugim sta v Notifications ločena obstoječa klica za obvestila aktivnega projekta v predalu in za obvestila organizacije na strani.
+
+### Spremembe in preverjanje
+
+- **Events.** Modul analitičnih grafikonov se naloži, ko asinhroni rezultat analitike potrebuje prikaz. Obstoječa skeleton postavitev ostane med čakanjem. Brskalnik je pri tem scenariju do `load` prenesel 125 kB manj JS. Po končani analitiki je skupni JS v opazovalnem oknu znašal 427,2 → 424,4 kB. Prihranek je predvsem na začetni poti. Preverjeno je bilo eno nalaganje podatkov za analitiko, trije interaktivni grafi in devet iskric za skupine dogodkov.
+- **Overview.** Sekcija Signals ohrani naslove in dimenzije grafov. Sekundarni grafi se prvič izrišejo ob približanju v območje 200 px od vidnega dela. Glavni interaktivni graf se izriše takoj. Ob začetnem nalaganju je bilo v vzorcu 15 → 6 Recharts SVG-jev. Brskalniški preizkus je v Signals zabeležil nič grafov pred pomikom in vse štiri po njem. Statične iskrice v Overview in Events uporabljajo lažji SVG z ravnimi odseki, istimi barvnimi tokeni, dostopnimi oznakami in vrzelmi pri manjkajočih podatkih. Odstranjeni so opazovalci velikosti in teme za vsako iskrico.
+- **Notifications.** Polni lokalni časi za tooltipe ponovno uporabijo `Intl.DateTimeFormat`. Relativni časi vrstic v predalu se oblikujejo ob odprtju. Izoliran Chrome primerjalni test z 82 sintetičnimi časi je pri dveh ponovitvah na različico izmeril 6,23–6,40 → 0,18–1,40 ms na 82 absolutnih prikazov, z enakim besedilom. Na celotni strani LCP ostaja 392 ms. Preverjeni so badge `9+`, odpiranje in zapiranje z Escape, filter Alerts ter trajno označevanje 32 prikazanih obvestil po ponovnem nalaganju.
+- **Regresije.** Produkcijska builda sta uspela z lintom in preverjanjem tipov. Štirje ciljni testni sklopi za iskrice, lokalne čase, razvrščanje obvestil in prazne grafe so uspešni v UTC ter Europe/Ljubljana, 9/9 testov v vsakem okolju. Prejšnji API, ingest in polling popravki ostajajo del izhodišča. Faza 5 se ni začela.
