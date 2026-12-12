@@ -20,6 +20,39 @@ describe("event notification bindings", () => {
   });
 });
 
+describe("receipt-required notifications", () => {
+  const trigger = { app: "Tacko", name: "purchase_confirmed", environment: "production", platform: "web" };
+  const id = randomUUID();
+  const rule = { name: "Confirmed payment", destination_ids: [id],
+    conditions: [{ type: "EVENT_RECEIVED", app: trigger.app, eventName: trigger.name, environment: "production", requiresReceipt: true }] };
+
+  it("only enqueues the gated rule when confirmation is present", async () => {
+    const source = { alertRule: { findMany: vi.fn(async () => [rule]) } };
+    const list = await listInstantEventBindings(source as never, "project", [trigger]);
+    const bindings = list.get(instantTriggerKey(trigger))!;
+    expect(bindings).toEqual([{ id, label: rule.name, requiresReceipt: true }]);
+    // No transaction methods should be touched when trusted metadata is absent.
+    expect(await enqueueInstantEventAlerts({} as never, "project", randomUUID(), trigger, undefined, bindings)).toEqual([]);
+    const store = vi.fn(async (_args: { data: { body: string; dedupe_key: string } }) => ({ count: 0 }));
+    const tx = { alertEvent: { createMany: store } };
+    const receipt = "a".repeat(64);
+    await enqueueInstantEventAlerts(tx as never, "project", randomUUID(), trigger, receipt, bindings);
+    await enqueueInstantEventAlerts(tx as never, "project", randomUUID(), trigger, receipt, bindings);
+    expect(store).toHaveBeenCalledTimes(2);
+    const [first, second] = store.mock.calls.map(([args]) => args.data);
+    expect(first?.dedupe_key).toBe(second?.dedupe_key);
+    expect(first?.body).not.toContain(receipt);
+  });
+
+  it("preserves unrestricted rules and coalesces overlapping destinations", async () => {
+    const open = { ...rule, name: "Existing rule",
+      conditions: [{ type: "EVENT_RECEIVED", app: trigger.app, eventName: trigger.name, environment: "production" }] };
+    const source = { alertRule: { findMany: vi.fn(async () => [rule, open]) } };
+    const list = await listInstantEventBindings(source as never, "project", [trigger]);
+    expect(list.get(instantTriggerKey(trigger))).toEqual([{ id, label: open.name }]);
+  });
+});
+
 describe("checkout alert detail", () => {
   const trigger = { app: "Tacko", name: "checkout_started", environment: "production", platform: "web",
     properties: { product: "handoff", source: "https://private.example.test" } };
