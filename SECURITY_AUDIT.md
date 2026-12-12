@@ -45,3 +45,9 @@ Pregled temelji na [performance auditu](PERFORMANCE_AUDIT.md), [arhitekturi](doc
 **A-04 · Informational · preverjeno.** `read-project-request.ts` z omejeno parametrizirano poizvedbo preveri članstvo in obseg projekta. Arhiviranje ima ločeno vejo. Lokalna DB regresija faze 11 potrdi dovoljeno skupino, zavrnjen tuj projekt, neusklajena headerja, arhivirano organizacijo in ohranjen fallback. Dashboard deduplikacija obsega sejo, organizacijo in projekt. Osem testov v treh datotekah je uspelo.
 
 Popis Fastify vključuje ločene družine za auth, dashboard/exports, project management, ingest, check-ins, affiliate/admin, billing in MCP. Pokritost rezultatov se nanaša na preizkušene poti. Matrika vseh poti × vlog × stanj članstva, predvsem izvozov in administrativnih kombinacij, ostaja odprta validacija.
+
+## 4. API keys and secrets
+
+**A-05 · High · odpravljeno v konfiguraciji.** V skupnem Docker kontekstu je `.dockerignore` že izločal `.env`, datoteke `.env.local` in `.env.production` pa so lahko vstopile v kontekst in široke `COPY apps/…` korake. Predpogoj je lokalna datoteka z občutljivimi vrednostmi. Vpliv vključuje CI builder in predpomnilnik plasti. Dodano pravilo za vse `.env.*` lokacije. Sintetična statična regresija konfiguracije je uspela. Dejanski kontekst in plasti ostajajo odprti zaradi nedosegljivega Docker pogona.
+
+`api-key-auth.ts` uporablja zgoščevanje in primerjavo s konstantnim časom, preveri preklic in vrne omejitve aplikacije ter source-map. Ciljni testi za source-map avtorizacijo so uspeli. Sprememba vpliva na build kontekst, runtime pot je nespremenjena.
