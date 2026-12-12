@@ -81,6 +81,13 @@ describe("maybeNotifyQuotaAlerts", () => {
     );
   });
 
+  it("contains rejected notifications when the project vanishes during dispatch", async () => {
+    fireProjectAlert.mockRejectedValueOnce(new Error("Project deleted"));
+
+    await expect(maybeNotifyQuotaAlerts({} as never, "project-1")).resolves.toBeUndefined();
+    expect(fireProjectAlert).toHaveBeenCalledTimes(1);
+  });
+
   it("swallows load failures so fire-and-forget ingest hooks stay rejection-safe", async () => {
     loadPlanContextForProject.mockRejectedValueOnce(
       new Error("Inconsistent query result: Field organization is required")

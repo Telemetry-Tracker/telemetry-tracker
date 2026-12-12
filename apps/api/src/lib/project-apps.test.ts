@@ -9,7 +9,7 @@ import {
 } from "./project-apps.js";
 
 function mockPrisma(overrides: Record<string, unknown> = {}) {
-  return {
+  const client = {
     projectApp: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
@@ -20,8 +20,10 @@ function mockPrisma(overrides: Record<string, unknown> = {}) {
       upsert: vi.fn(),
     },
     $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
     ...overrides,
-  } as never;
+  };
+  return { ...client, $transaction: (fn: (tx: typeof client) => unknown) => fn(client) } as never;
 }
 
 describe("isProjectAppFramework", () => {

@@ -43,14 +43,14 @@ describe("releaseFilterMatchSql", () => {
     const text = prismaSqlText(sql);
     expect(text).toContain("IS NULL");
     expect(text).toContain("TRIM");
-    expect(prismaSqlValues(sql)).toContain(UNKNOWN_RELEASE_KEY);
+    expect(text).toContain(`'${UNKNOWN_RELEASE_KEY}'`);
   });
 
   it("treats whitespace-only filter as Unknown", () => {
     const sql = releaseFilterMatchSql(Prisma.sql`e."release"`, "   ");
     const text = prismaSqlText(sql);
     expect(text).toContain("IS NULL");
-    expect(prismaSqlValues(sql)).toContain(UNKNOWN_RELEASE_KEY);
+    expect(text).toContain(`'${UNKNOWN_RELEASE_KEY}'`);
   });
 });
 

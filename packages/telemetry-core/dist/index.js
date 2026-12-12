@@ -12,9 +12,7 @@ export { WEB_VITAL_EVENT_NAME, installWebVitals, rateWebVital, buildWebVitalProp
 export { SANITIZED_GLOBAL_ERROR_DEDUPE_WINDOW_MS, SANITIZED_GLOBAL_ERROR_MAX_PER_WINDOW, isSanitizedBrowserScriptError, sanitizedGlobalErrorDedupeKey, shouldReportSanitizedGlobalError, clearSanitizedGlobalErrorDedupe, createSanitizedGlobalErrorDedupeStore, buildSanitizedScriptErrorContext, } from "./sanitized-script-error.js";
 const ANON_STORAGE_KEY = "tacko_telemetry_anon_id";
 /** In-flight ingest promises so a later fatal flush can await trackError(e); throw e. */
-const inFlightIngest = new WeakMap();
-/** Completed error reports — WeakSet so we never mutate frozen/sealed Error objects. */
-const reportedErrors = new WeakSet();
+const errorDedupByConfig = new WeakMap();
 let anonymousId = null;
 let fallbackIdSeq = 0;
 function bytesToUuid(bytes) {
@@ -79,6 +77,7 @@ const sanitizedGlobalErrorDedupe = createSanitizedGlobalErrorDedupeStore();
 let reportingGlobalError = false;
 const DEFAULT_BATCH_INTERVAL = 5000;
 const DEFAULT_BATCH_SIZE = 10;
+const MAX_BATCH_EVENTS = 100; // /ingest/batch enforces this server limit.
 const eventQueue = [];
 let flushTimer = null;
 function ensureUrlFromCfg(cfg, path) {
@@ -105,36 +104,64 @@ function buildSessionPayload(cfg, endedAt) {
         identity_updated_at: identityUpdatedAt?.toISOString(),
     };
 }
-async function postSession(cfg, endedAt) {
+const MAX_DIRECT_REQUESTS = 16;
+const TRANSPORT_TIMEOUT_MS = 15000;
+let activeDirectRequests = 0;
+let lastOverflowWarning = -Infinity;
+function warnTransportOverflow() {
+    const now = Date.now();
+    if (now - lastOverflowWarning < TRANSPORT_TIMEOUT_MS)
+        return;
+    lastOverflowWarning = now;
+    console.warn("[telemetry] transport capacity exceeded; dropping new telemetry");
+}
+async function fetchIngest(url, init) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TRANSPORT_TIMEOUT_MS);
+    try {
+        return await fetch(url, { ...init, signal: controller.signal });
+    }
+    finally {
+        clearTimeout(timer);
+    }
+}
+async function sendDirect(url, init) {
+    if (activeDirectRequests >= MAX_DIRECT_REQUESTS) {
+        warnTransportOverflow();
+        return;
+    }
+    activeDirectRequests++;
+    try {
+        const response = await fetchIngest(url, init);
+        if (!response.ok)
+            console.warn("[telemetry] ingest failed:", response.status);
+    }
+    catch (error) {
+        console.warn("[telemetry] send error:", error);
+    }
+    finally {
+        activeDirectRequests--;
+    }
+}
+async function postSession(cfg, endedAt, keepalive) {
     if (!sessionId)
         return;
     try {
-        const res = await fetch(ensureUrlFromCfg(cfg, "/ingest/session"), {
+        await sendDirect(ensureUrlFromCfg(cfg, "/ingest/session"), {
             method: "POST",
             headers: buildIngestHeaders(cfg),
             body: JSON.stringify(buildSessionPayload(cfg, endedAt)),
+            ...(keepalive ? { keepalive: true } : {}),
         });
-        if (!res.ok) {
-            console.warn("[telemetry] session ingest failed:", res.status, await res.text());
-        }
     }
-    catch (e) {
-        console.warn("[telemetry] session send error:", e);
+    catch (error) {
+        console.warn("[telemetry] session send error:", error);
     }
 }
 function postSessionKeepalive(endedAt) {
     const cfg = getConfigOrNull();
-    if (!cfg || !sessionId)
-        return;
-    try {
-        void fetch(ensureUrlFromCfg(cfg, "/ingest/session"), {
-            method: "POST",
-            headers: buildIngestHeaders(cfg),
-            body: JSON.stringify(buildSessionPayload(cfg, endedAt)),
-            keepalive: true,
-        });
-    }
-    catch (_) { }
+    if (cfg)
+        void postSession(cfg, endedAt, true);
 }
 /** End the current session via keepalive POST and clear in-memory session state. */
 function closeSessionKeepalive(endedAt) {
@@ -289,6 +316,8 @@ export function init(c) {
     const preservedUserId = preserveIdentity ? userId : null;
     const preservedUserEmail = preserveIdentity ? userEmail : null;
     const preservedIdentityTimestamp = preserveIdentity ? identityUpdatedAt : null;
+    if (config)
+        flushEvents();
     if (sessionId) {
         endSession(); // This clears identityUpdatedAt
     }
@@ -374,7 +403,7 @@ function warnIfMissingApiKey(cfg) {
 async function send(path, body) {
     const cfg = getConfig();
     try {
-        const res = await fetch(ensureUrl(path), {
+        await sendDirect(ensureUrl(path), {
             method: "POST",
             headers: buildIngestHeaders(cfg),
             body: JSON.stringify({
@@ -387,47 +416,68 @@ async function send(path, body) {
                 sdk_version: SDK_VERSION,
             }),
         });
-        if (!res.ok) {
-            console.warn("[telemetry] ingest failed:", res.status, await res.text());
-        }
     }
     catch (e) {
         console.warn("[telemetry] send error:", e);
     }
 }
-function flushEvents() {
-    const cfg = getConfigOrNull();
-    if (!cfg || eventQueue.length === 0)
-        return;
-    const batch = eventQueue.splice(0, eventQueue.length);
-    sendEventBatch(cfg, batch, false);
-}
+const MAX_CONCURRENT_EVENT_BATCHES = 4;
+const MAX_WAITING_EVENT_BATCHES = 32;
+const MAX_PENDING_EVENTS = 1000;
+const MAX_EVENT_BATCH_CHARS = 200 * 1024;
+const waitingBatches = [];
+let waitingEventCount = 0;
 /** Batch requests still in flight, so flush() can await them. */
 const inFlightBatches = new Set();
-/** Number of events queued but not yet sent. */
-export function pendingEventCount() {
-    return eventQueue.length;
-}
-/**
- * Send all queued events now and resolve once every in-flight batch request
- * has settled. Never rejects. Batching for long-running processes is unchanged.
- */
-export async function flush() {
-    flushEvents();
-    while (inFlightBatches.size > 0) {
-        await Promise.allSettled([...inFlightBatches]);
+function pumpEventBatches(keepalive) {
+    while (waitingBatches.length > 0 && inFlightBatches.size < MAX_CONCURRENT_EVENT_BATCHES) {
+        const batch = waitingBatches.shift();
+        waitingEventCount -= batch.count;
+        sendEventBatch(batch, keepalive);
     }
 }
-/** Flush queued events with keepalive for tab hide / unload (CLS and short visits). */
-function flushEventsKeepalive() {
+function flushEvents(keepalive = false) {
     const cfg = getConfigOrNull();
-    if (!cfg || eventQueue.length === 0)
-        return;
-    const batch = eventQueue.splice(0, eventQueue.length);
-    sendEventBatch(cfg, batch, true);
+    if (cfg && eventQueue.length > 0) {
+        const events = eventQueue.splice(0, eventQueue.length);
+        try {
+            const body = serializeEventBatch(cfg, events);
+            if (waitingBatches.length >= MAX_WAITING_EVENT_BATCHES || body.length > MAX_EVENT_BATCH_CHARS) {
+                warnTransportOverflow();
+            }
+            else {
+                waitingBatches.push({ config: cfg, body, count: events.length });
+                waitingEventCount += events.length;
+            }
+        }
+        catch (e) {
+            console.warn("[telemetry] batch send error:", e);
+        }
+    }
+    pumpEventBatches(keepalive);
 }
-function sendEventBatch(cfg, batch, keepalive) {
-    const base = cfg.ingestUrl.replace(/\/$/, "");
+/** Number of events queued but not yet sent. */
+export function pendingEventCount() {
+    return eventQueue.length + waitingEventCount;
+}
+/** Send all queued events and wait for every batch request to settle. Never rejects. */
+let drainingBatches;
+export function flush() {
+    flushEvents();
+    if (inFlightBatches.size === 0)
+        return Promise.resolve();
+    drainingBatches ?? (drainingBatches = (async () => {
+        while (inFlightBatches.size > 0) {
+            await Promise.allSettled([...inFlightBatches]);
+        }
+    })().finally(() => { drainingBatches = undefined; }));
+    return drainingBatches;
+}
+/** Tab hide / unload cannot wait for active network requests to settle. */
+function flushEventsKeepalive() {
+    flushEvents(true);
+}
+function serializeEventBatch(cfg, batch) {
     const anonId = getAnonymousId();
     const events = batch.map((e) => ({
         app: cfg.app,
@@ -441,15 +491,26 @@ function sendEventBatch(cfg, batch, keepalive) {
         sdk_version: SDK_VERSION,
         properties: e.properties,
     }));
+    return JSON.stringify({ events });
+}
+function sendEventBatch(batch, keepalive) {
+    const base = batch.config.ingestUrl.replace(/\/$/, "");
     try {
-        const p = fetch(`${base}/ingest/batch`, {
+        const p = fetchIngest(`${base}/ingest/batch`, {
             method: "POST",
-            headers: buildIngestHeaders(cfg),
-            body: JSON.stringify({ events }),
+            headers: buildIngestHeaders(batch.config),
+            body: batch.body,
             ...(keepalive ? { keepalive: true } : {}),
         })
+            .then((response) => {
+            if (!response.ok)
+                console.warn("[telemetry] batch ingest failed:", response.status);
+        })
             .catch((e) => console.warn("[telemetry] batch send error:", e))
-            .finally(() => inFlightBatches.delete(p));
+            .finally(() => {
+            inFlightBatches.delete(p);
+            pumpEventBatches(false);
+        });
         inFlightBatches.add(p);
     }
     catch (e) {
@@ -483,7 +544,11 @@ function scrubEventProperties(cfg, properties) {
 export function trackEvent(name, properties) {
     const cfg = getConfigOrNull();
     const interval = cfg?.batchInterval ?? DEFAULT_BATCH_INTERVAL;
-    const batchSize = cfg?.batchSize ?? DEFAULT_BATCH_SIZE;
+    const batchSize = Math.min(cfg?.batchSize ?? DEFAULT_BATCH_SIZE, MAX_BATCH_EVENTS);
+    if (pendingEventCount() >= MAX_PENDING_EVENTS) {
+        warnTransportOverflow();
+        return;
+    }
     const scrubbedProperties = scrubEventProperties(cfg, properties ?? undefined);
     const item = {
         name,
@@ -515,10 +580,20 @@ export function ingestError(error, context) {
         if (!cfg)
             return Promise.resolve();
         const err = toReportableError(error);
-        const existing = inFlightIngest.get(err);
+        let dedup = errorDedupByConfig.get(cfg);
+        if (!dedup) {
+            dedup = { inFlight: new WeakMap(), reported: new WeakSet() };
+            errorDedupByConfig.set(cfg, dedup);
+        }
+        const { inFlight, reported } = dedup;
+        const existing = inFlight.get(err);
         if (existing)
             return existing;
-        if (reportedErrors.has(err)) {
+        if (reported.has(err)) {
+            return Promise.resolve();
+        }
+        if (activeDirectRequests >= MAX_DIRECT_REQUESTS) {
+            warnTransportOverflow();
             return Promise.resolve();
         }
         let message = err.message;
@@ -538,7 +613,7 @@ export function ingestError(error, context) {
             }
         }
         // Non-mutating dedupe — safe for Object.freeze / seal / preventExtensions.
-        reportedErrors.add(err);
+        reported.add(err);
         const pending = send("/ingest/error", {
             message,
             stack: stack ?? undefined,
@@ -548,9 +623,9 @@ export function ingestError(error, context) {
         })
             .catch(() => { })
             .finally(() => {
-            inFlightIngest.delete(err);
+            inFlight.delete(err);
         });
-        inFlightIngest.set(err, pending);
+        inFlight.set(err, pending);
         return pending;
     }
     catch {

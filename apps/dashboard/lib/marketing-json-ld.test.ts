@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { marketingJsonLd } from "./marketing-json-ld";
+import { serializeJsonLd, marketingJsonLd } from "./marketing-json-ld";
 
 describe("marketingJsonLd", () => {
   it("emits Organization, SoftwareApplication, and WebSite", () => {
@@ -13,4 +13,11 @@ describe("marketingJsonLd", () => {
     };
     expect(app?.offers?.priceCurrency).toBe("EUR");
   });
+});
+
+it("round-trips JSON-LD without raw markup delimiters", () => {
+  const payload = { name: "A < B" };
+  const rendered = serializeJsonLd(payload);
+  expect(rendered).not.toContain("<");
+  expect(JSON.parse(rendered)).toEqual(payload);
 });

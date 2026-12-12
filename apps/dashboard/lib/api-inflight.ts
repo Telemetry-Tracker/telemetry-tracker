@@ -10,8 +10,3 @@ export function coalesceApiRequest<T>(key: string, run: () => Promise<T>): Promi
   inflight.set(key, promise);
   return promise;
 }
-
-/** Coalesce overview fetches by full path + scope headers. */
-export function coalesceOverviewRequest<T>(key: string, run: () => Promise<T>): Promise<T> {
-  return coalesceApiRequest(`overview:${key}`, run);
-}

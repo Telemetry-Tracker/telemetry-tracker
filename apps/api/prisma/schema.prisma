@@ -268,6 +268,7 @@ model Project {
   deleted_at      DateTime?      @map("deleted_at")
   api_keys        ApiKey[]
   usage_monthly   UsageMonthly[]
+  ingest_rate_bucket IngestRateBucket?
   events          Event[]
   sessions        Session[]
   error_groups    ErrorGroup[]
@@ -1049,4 +1050,12 @@ model McpRateBucket {
   key String @id
   window_start DateTime
   count Int
+}
+
+
+model IngestRateBucket {
+  project_id String   @id
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  tokens     Float
+  refilled_at DateTime @db.Timestamptz(6)
 }

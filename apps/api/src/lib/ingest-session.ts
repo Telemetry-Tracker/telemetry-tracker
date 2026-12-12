@@ -2,7 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import { normalizeMapAppLabel } from "./source-map-artifact.js";
 
 export async function findIngestSession(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "session">,
   projectId: string,
   sessionId: string,
   app: string

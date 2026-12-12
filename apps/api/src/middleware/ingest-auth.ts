@@ -13,7 +13,7 @@ export async function resolveIngestProjectId(
   prisma: PrismaClient,
   request: FastifyRequest
 ): Promise<
-  { projectId: string; allowedApp: string | null | undefined; keyId?: string } | IngestAuthFailure
+  { projectId: string; allowedApp: string | null | undefined; keyId?: string; piiPolicy?: unknown } | IngestAuthFailure
 > {
   const verified = await verifyIngestApiKey(prisma, request);
   if (verified) {
@@ -21,6 +21,7 @@ export async function resolveIngestProjectId(
       projectId: verified.projectId,
       allowedApp: verified.allowedApp,
       keyId: verified.id,
+      piiPolicy: verified.piiPolicy,
     };
   }
   if (process.env.INGEST_ALLOW_UNAUTHENTICATED === "true") {
@@ -50,6 +51,7 @@ export function createIngestAuthPreHandler(prisma: PrismaClient) {
     request.ingestProjectId = result.projectId;
     request.ingestApiKeyAllowedApp = result.allowedApp;
     request.ingestApiKeyId = result.keyId;
+    request.ingestPiiPolicy = result.piiPolicy;
   };
 }
 

@@ -23,8 +23,9 @@ COPY packages/telemetry-next/package.json packages/telemetry-next/package.json
 
 RUN pnpm install --frozen-lockfile
 
-COPY apps apps
-COPY packages packages
+COPY apps/dashboard apps/dashboard
+COPY packages/telemetry-core packages/telemetry-core
+COPY packages/telemetry-next packages/telemetry-next
 COPY CHANGELOG.md CHANGELOG.md
 COPY eslint.config.mjs ./eslint.config.mjs
 

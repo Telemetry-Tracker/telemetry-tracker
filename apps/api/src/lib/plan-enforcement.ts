@@ -1,10 +1,11 @@
 import { Prisma, type PlanTier, type PrismaClient } from "@prisma/client";
 import { limitsForPlan, type PlanLimits } from "../config/plans.js";
 import { effectivePlanTierForLimits } from "./effective-plan-tier.js";
-import { consumeIngestRps } from "./ingest-project-rps.js";
+import { consumeIngestRps, consumeSharedIngestRps } from "./ingest-project-rps.js";
 import {
   countDistinctAppsInProject,
   findAppsAlreadyRegisteredInProject,
+  lockProjectAppAdmission,
 } from "./project-apps.js";
 import { normalizeMapAppLabel } from "./source-map-artifact.js";
 import { currentYearMonth } from "./usage-meter.js";
@@ -27,7 +28,7 @@ const PROJECT_LIMIT = "Project limit reached for this organization (plan limit).
 const KEY_LIMIT = "API key limit reached for this project (plan limit).";
 
 export async function loadPlanContextForProject(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "project" | "organization">,
   projectId: string
 ): Promise<PlanContext | null> {
   // Do not select the required `organization` relation. Concurrent hard-deletes
@@ -46,7 +47,7 @@ export async function loadPlanContextForProject(
 }
 
 export async function loadPlanContextForOrganization(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "organization">,
   organizationId: string
 ): Promise<PlanContext | null> {
   const row = await prisma.organization.findFirst({
@@ -74,36 +75,34 @@ export async function loadPlanContextForOrganization(
 }
 
 export async function getMonthlyIngestUsed(
-  prisma: PrismaClient,
-  projectId: string
+  prisma: Pick<PrismaClient, "usageMonthly">,
+  projectId: string,
+  yearMonth = currentYearMonth(),
 ): Promise<number> {
-  const ym = currentYearMonth();
   const row = await prisma.usageMonthly.findUnique({
     where: {
-      project_id_year_month: { project_id: projectId, year_month: ym },
+      project_id_year_month: { project_id: projectId, year_month: yearMonth },
     },
     select: { ingest_units: true },
   });
   return row?.ingest_units ?? 0;
 }
 
-function checkMonthlyIngestUnits(
-  used: number,
-  additional: number,
-  limits: PlanLimits
-): { ok: true } | { ok: false; error: string } {
-  if (used + additional > limits.monthlyIngestUnits) {
-    return { ok: false, error: QUOTA_EXCEEDED };
-  }
-  return { ok: true };
-}
+type AppAdmission = { labels: string[]; limit: number };
+export type IngestPlanRejection = { ok: false; status: number; body: Record<string, unknown> };
+
+const appLimitRejection = (limit: number): IngestPlanRejection => ({
+  ok: false,
+  status: 403,
+  body: { error: APP_LIMIT, code: "max_apps_per_project", limit },
+});
 
 export async function assertIngestPlanOrReply(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   projectId: string,
   additionalUnits: number,
   appLabels: string[]
-): Promise<{ ok: true } | { ok: false; status: number; body: Record<string, unknown> }> {
+): Promise<{ ok: true; yearMonth: string; monthlyIngestLimit: number; appAdmission: AppAdmission | null } | IngestPlanRejection> {
   const ctx = await loadPlanContextForProject(prisma, projectId);
   if (!ctx) {
     return {
@@ -112,25 +111,18 @@ export async function assertIngestPlanOrReply(
       body: { error: "Project not found or organization inactive." },
     };
   }
-  const used = await getMonthlyIngestUsed(prisma, projectId);
-  const m = checkMonthlyIngestUnits(used, additionalUnits, ctx.limits);
-  if (!m.ok) {
-    if (used >= ctx.limits.monthlyIngestUnits) {
-      const { maybeNotifyQuotaAlerts } = await import("./quota-alert.js");
-      void maybeNotifyQuotaAlerts(prisma, projectId).catch(() => {});
-    }
+  const yearMonth = currentYearMonth();
+  const used = await getMonthlyIngestUsed(prisma, projectId, yearMonth);
+  if (used + additionalUnits > ctx.limits.monthlyIngestUnits) {
     return {
       ok: false,
-      status: 429,
-      body: {
-        error: m.error,
-        code: "monthly_ingest_quota",
-        limit: ctx.limits.monthlyIngestUnits,
-        used,
-      },
+      ...monthlyIngestQuotaResponse(ctx.limits.monthlyIngestUnits, used),
     };
   }
-  if (!consumeIngestRps(projectId, ctx.limits.maxIngestRps)) {
+  const allowedByRate = process.env.INGEST_RATE_LIMIT_STORE === "postgres"
+    ? await consumeSharedIngestRps(prisma, projectId, ctx.limits.maxIngestRps)
+    : consumeIngestRps(projectId, ctx.limits.maxIngestRps);
+  if (!allowedByRate) {
     return {
       ok: false,
       status: 429,
@@ -151,18 +143,40 @@ export async function assertIngestPlanOrReply(
   if (newLabels.length > 0) {
     const totalDistinct = await countDistinctAppsInProject(prisma, projectId);
     if (totalDistinct + newLabels.length > ctx.limits.maxAppsPerProject) {
-      return {
-        ok: false,
-        status: 403,
-        body: {
-          error: APP_LIMIT,
-          code: "max_apps_per_project",
-          limit: ctx.limits.maxAppsPerProject,
-        },
-      };
+      return appLimitRejection(ctx.limits.maxAppsPerProject);
     }
   }
-  return { ok: true };
+  return {
+    ok: true,
+    yearMonth,
+    monthlyIngestLimit: ctx.limits.monthlyIngestUnits,
+    appAdmission: newLabels.length ? { labels: newLabels, limit: ctx.limits.maxAppsPerProject } : null,
+  };
+}
+
+export async function admitIngestApps(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  admission: AppAdmission | null,
+): Promise<IngestPlanRejection | undefined> {
+  if (!admission) return;
+  await lockProjectAppAdmission(tx, projectId);
+  const existing = await findAppsAlreadyRegisteredInProject(tx, projectId, admission.labels);
+  const missing = admission.labels.filter((label) => !existing.has(label));
+  if (missing.length === 0) return;
+  const count = await countDistinctAppsInProject(tx, projectId);
+  if (count + missing.length > admission.limit) return appLimitRejection(admission.limit);
+  for (const name of missing) {
+    await tx.projectApp.upsert({
+      where: { project_id_name: { project_id: projectId, name } },
+      create: { project_id: projectId, name },
+      update: { deleted_at: null },
+    });
+  }
+}
+
+export function monthlyIngestQuotaResponse(limit: number, used: number) {
+  return { status: 429, body: { error: QUOTA_EXCEEDED, code: "monthly_ingest_quota", limit, used } };
 }
 
 const SERIALIZABLE_TX = {

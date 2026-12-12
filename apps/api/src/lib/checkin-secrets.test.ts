@@ -50,6 +50,19 @@ describe("check-in credentials, limits and privacy", () => {
     expect(limiter.consume("m2", "p", 0)).toBe(true);
     expect(limiter.consume("m1", "p", 60_000)).toBe(true);
   });
+  it("expires monitor and project limits at their own boundary between sweeps", () => {
+    const limiter = new CheckInRateLimiter();
+    expect(limiter.consume("sweep-anchor", "other", 0)).toBe(true);
+    for (let i = 0; i < 12; i++) expect(limiter.consume("m", "p", 30_000)).toBe(true);
+    for (let i = 0; i < 600; i++) expect(limiter.consume(`other-${i}`, "busy", 30_000)).toBe(true);
+    expect(limiter.consume("sweep-anchor", "other", 60_000)).toBe(true);
+
+    expect(limiter.consume("m", "p", 89_999)).toBe(false);
+    expect(limiter.consume("new-monitor", "busy", 89_999)).toBe(false);
+    expect(limiter.consume("m", "p", 90_000)).toBe(true);
+    expect(limiter.consume("new-monitor", "busy", 90_000)).toBe(true);
+  });
+
   it("enforces a project-wide cap even across distinct monitors", () => {
     const limiter = new CheckInRateLimiter();
     for (let i = 0; i < 600; i++) expect(limiter.consume(`m${i}`, "p", 0)).toBe(true);

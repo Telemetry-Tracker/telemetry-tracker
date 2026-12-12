@@ -107,12 +107,12 @@ export async function dedupeWebhookEvent(
  * Only marks if the claim token matches (ownership guard).
  */
 export async function markWebhookProcessed(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "$executeRaw">,
   webhookEventId: string,
   claimToken: string
-): Promise<void> {
+): Promise<boolean> {
   const now = new Date();
-  await prisma.$executeRaw(
+  const changed = await prisma.$executeRaw(
     Prisma.sql`
       UPDATE "WebhookEvent"
       SET status = 'processed',
@@ -124,6 +124,7 @@ export async function markWebhookProcessed(
         AND locked_at <= ${now}
     `
   );
+  return changed === 1;
 }
 
 /**

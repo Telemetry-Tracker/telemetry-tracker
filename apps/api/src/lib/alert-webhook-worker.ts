@@ -71,7 +71,7 @@ async function deliverClaimedAlertWebhook(
   nowFn: () => Date
 ): Promise<AlertWebhookWorkerProcessResult> {
   const webhook = await deps.prisma.projectWebhook.findFirst({
-    where: { id: job.webhookId, deleted_at: null },
+    where: { id: job.webhookId, project_id: job.projectId, deleted_at: null },
     select: {
       id: true,
       url: true,
@@ -123,7 +123,7 @@ async function deliverClaimedAlertWebhook(
   }
 
   const event = await deps.prisma.alertEvent.findUnique({
-    where: { id: job.alertEventId },
+    where: { id: job.alertEventId, project_id: job.projectId },
     select: {
       rule: true,
       title: true,
@@ -245,7 +245,7 @@ async function deliverClaimedAlertWebhook(
       deliveryId: job.id,
       workerId,
       httpStatus: result.httpStatus,
-    });
+    }).catch(() => false);
     if (completed) {
       return { status: "success", deliveryId: job.id };
     }
@@ -259,7 +259,7 @@ async function deliverClaimedAlertWebhook(
     if (finalized) {
       return { status: "success", deliveryId: job.id };
     }
-    // DB unreachable / row deleted — nothing left to reclaim for a duplicate.
+    // The remote accepted the POST, but its final status could not be persisted.
     return {
       status: "failed",
       deliveryId: job.id,

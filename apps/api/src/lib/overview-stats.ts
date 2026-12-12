@@ -473,6 +473,7 @@ export type OverviewEventWindowStats = {
   distinctEventNames: number;
   distinctApps: number;
   distinctSdkVersions: number;
+  activeUsers: OverviewCountPair;
 };
 
 export type OverviewCountPair = {
@@ -522,6 +523,19 @@ export async function getOverviewEventWindowStats(
     release,
   } = params;
   const filters = eventFilterSql(projectId, app, environment, platform, release);
+  const windowStart = since < previousSince ? since : previousSince;
+  const windowEnd = until > previousUntil ? until : previousUntil;
+  const activeUsersSql = release
+    // Release active users are attributed through sessions, independently of event KPIs.
+    ? Prisma.sql`0::bigint AS active_users, 0::bigint AS active_users_previous`
+    : Prisma.sql`
+        COUNT(DISTINCT COALESCE(e."user_id", e."anonymous_id")) FILTER (
+          WHERE e."created_at" >= ${since} AND e."created_at" <= ${until}
+        )::bigint AS active_users,
+        COUNT(DISTINCT COALESCE(e."user_id", e."anonymous_id")) FILTER (
+          WHERE e."created_at" >= ${previousSince} AND e."created_at" < ${previousUntil}
+        )::bigint AS active_users_previous
+      `;
 
   const rows = await prisma.$queryRaw<
     [
@@ -531,6 +545,8 @@ export async function getOverviewEventWindowStats(
         distinct_event_names: bigint;
         distinct_apps: bigint;
         distinct_sdk_versions: bigint;
+        active_users: bigint;
+        active_users_previous: bigint;
       },
     ]
   >(Prisma.sql`
@@ -551,11 +567,12 @@ export async function getOverviewEventWindowStats(
         WHERE e."created_at" >= ${since}
           AND e."created_at" <= ${until}
           AND e."sdk_version" IS NOT NULL
-      )::bigint AS distinct_sdk_versions
+      )::bigint AS distinct_sdk_versions,
+      ${activeUsersSql}
     FROM "Event" e
     WHERE ${filters}
-      AND e."created_at" >= ${previousSince}
-      AND e."created_at" <= ${until}
+      AND e."created_at" >= ${windowStart}
+      AND e."created_at" <= ${windowEnd}
   `);
 
   const row = rows[0];
@@ -565,6 +582,10 @@ export async function getOverviewEventWindowStats(
     distinctEventNames: Number(row?.distinct_event_names ?? 0),
     distinctApps: Number(row?.distinct_apps ?? 0),
     distinctSdkVersions: Number(row?.distinct_sdk_versions ?? 0),
+    activeUsers: {
+      current: Number(row?.active_users ?? 0),
+      previous: Number(row?.active_users_previous ?? 0),
+    },
   };
 }
 
@@ -596,11 +617,11 @@ export async function getOverviewErrorCountsPair(
   } = params;
   const whereSql = errorOccurrenceScopeSql(
     projectId,
-    previousSince,
+    since < previousSince ? since : previousSince,
     undefined,
     app,
     environment,
-    until,
+    until > previousUntil ? until : previousUntil,
     platform,
     release
   );
@@ -627,78 +648,18 @@ export async function getOverviewErrorCountsPair(
   };
 }
 
-/** One Event scan for current and compare-window active user counts. */
-export async function getOverviewActiveUsersPair(
+/** Session-based identity and effective release attribution for release-scoped Overview. */
+export async function getOverviewReleaseActiveUsersPair(
   prisma: PrismaClient,
-  params: {
-    projectId: string;
-    since: Date;
-    until: Date;
-    previousSince: Date;
-    previousUntil: Date;
-    app?: string;
-    environment?: string;
-    platform?: string;
-    release?: string;
-  }
+  scope: Scope & { release: string },
+  previousSince: Date,
+  previousUntil: Date,
 ): Promise<OverviewCountPair> {
-  const {
-    projectId,
-    since,
-    until,
-    previousSince,
-    previousUntil,
-    app,
-    environment,
-    platform,
-    release,
-  } = params;
-
-  // Release scope: distinct session identities with effective-release attribution
-  // (same rule as session KPIs / Release Health).
-  if (release) {
-    const scope: Scope = {
-      projectId,
-      since,
-      until,
-      app,
-      environment,
-      platform,
-      release,
-    };
-    const [current, previous] = await Promise.all([
-      countActiveUsers(prisma, scope),
-      countActiveUsers(prisma, { ...scope, since: previousSince }, previousUntil),
-    ]);
-    return { current, previous };
-  }
-
-  const filters = eventFilterSql(projectId, app, environment, platform);
-
-  const rows = await prisma.$queryRaw<[{ active_users: bigint; active_users_previous: bigint }]>(
-    Prisma.sql`
-      SELECT
-        COUNT(DISTINCT CASE
-          WHEN e."created_at" >= ${since} AND e."created_at" <= ${until}
-          THEN COALESCE(e."user_id", e."anonymous_id")
-        END)::bigint AS active_users,
-        COUNT(DISTINCT CASE
-          WHEN e."created_at" >= ${previousSince} AND e."created_at" < ${previousUntil}
-          THEN COALESCE(e."user_id", e."anonymous_id")
-        END)::bigint AS active_users_previous
-      FROM "Event" e
-      WHERE ${filters}
-        AND e."created_at" >= ${previousSince}
-        AND e."created_at" <= ${until}
-        AND (e."user_id" IS NOT NULL OR e."anonymous_id" IS NOT NULL)
-    `
-  );
-
-  const row = rows[0];
-  return {
-    current: Number(row?.active_users ?? 0),
-    previous: Number(row?.active_users_previous ?? 0),
-  };
+  const [current, previous] = await Promise.all([
+    countActiveUsers(prisma, scope),
+    countActiveUsers(prisma, { ...scope, since: previousSince }, previousUntil),
+  ]);
+  return { current, previous };
 }
 
 /** One Session scan for current and compare-window counts (simple scope only). */
@@ -733,8 +694,8 @@ export async function getOverviewSessionsPair(
         )::bigint AS sessions_previous
       FROM "Session" s
       WHERE s."project_id" = ${scope.projectId}
-        AND s."started_at" >= ${previousSince}
-        AND s."started_at" <= ${until}
+        AND s."started_at" >= ${scope.since < previousSince ? scope.since : previousSince}
+        AND s."started_at" <= ${until > previousUntil ? until : previousUntil}
         ${appClause}
         ${platformClause}
     `

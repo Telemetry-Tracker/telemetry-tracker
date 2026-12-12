@@ -102,50 +102,40 @@ export async function claimNextAlertWebhookDelivery(
   const leaseMs = resolveAlertWebhookWorkerLeaseMs(input.env);
   const leaseExpiresAt = new Date(input.now.getTime() + leaseMs);
 
-  return prisma.$transaction(async (tx) => {
-    // Never reclaim sendTestWebhook rows (PROCESSING + lease, alert_event_id null,
-    // dedupe webhook:test:…). Those are single-shot; reclaim would duplicate POSTs
-    // or send a generic alert.fired payload. Expired tests are abandoned separately.
-    const rows = await tx.$queryRaw<DeliveryDbRow[]>(Prisma.sql`
-      SELECT *
-      FROM "AlertWebhookDelivery"
-      WHERE "status" IN ('PENDING', 'FAILED', 'PROCESSING')
-        AND "next_attempt_at" <= ${input.now}
-        AND ("lease_expires_at" IS NULL OR "lease_expires_at" < ${input.now})
-        AND "dedupe_key" NOT LIKE 'webhook:test:%'
-        AND NOT ("status" = 'PROCESSING' AND (
-          "dedupe_key" LIKE 'business:%'
-          OR ("dedupe_key" LIKE 'immediate:event:%' AND EXISTS (
-            SELECT 1 FROM "ProjectWebhook" w WHERE w.id = "AlertWebhookDelivery".webhook_id AND w.provider = 'TELEGRAM'
+  // The candidate stays locked through the update. Test sends and ambiguous
+  // Telegram sends are finalized separately and must never be replayed.
+  const [row] = await prisma.$queryRaw<(DeliveryDbRow & { attempt_charged: boolean })[]>(Prisma.sql`
+    WITH candidate AS (
+      SELECT d."id", d."status" <> 'PROCESSING' AS attempt_charged
+      FROM "AlertWebhookDelivery" d
+      WHERE d."status" IN ('PENDING', 'FAILED', 'PROCESSING')
+        AND d."next_attempt_at" <= (${input.now}::timestamptz AT TIME ZONE 'UTC')
+        AND (d."lease_expires_at" IS NULL OR d."lease_expires_at" < (${input.now}::timestamptz AT TIME ZONE 'UTC'))
+        AND d."dedupe_key" NOT LIKE 'webhook:test:%'
+        AND NOT (d."status" = 'PROCESSING' AND (
+          d."dedupe_key" LIKE 'business:%'
+          OR (d."dedupe_key" LIKE 'immediate:event:%' AND EXISTS (
+            SELECT 1 FROM "ProjectWebhook" w WHERE w.id = d.webhook_id AND w.provider = 'TELEGRAM'
           ))
         ))
-      ORDER BY "next_attempt_at" ASC, "created_at" ASC
+      ORDER BY d."next_attempt_at" ASC, d."created_at" ASC
       LIMIT 1
-      FOR UPDATE SKIP LOCKED
-    `);
+      FOR UPDATE OF d SKIP LOCKED
+    )
+    UPDATE "AlertWebhookDelivery" d
+    SET "status" = 'PROCESSING',
+        "lease_owner" = ${input.workerId},
+        "lease_expires_at" = ${leaseExpiresAt}::timestamptz AT TIME ZONE 'UTC',
+        "attempt" = d."attempt" + candidate.attempt_charged::int,
+        "error" = NULL,
+        "http_status" = NULL,
+        "updated_at" = statement_timestamp() AT TIME ZONE 'UTC'
+    FROM candidate
+    WHERE d.id = candidate.id
+    RETURNING d.*, candidate.attempt_charged
+  `);
 
-    const candidate = rows[0];
-    if (!candidate) return null;
-
-    // Reclaiming an expired PROCESSING lease must not burn retry budget — the prior
-    // worker may never have completed an outbound POST.
-    const attemptChargedOnClaim =
-      candidate.status !== AlertWebhookDeliveryStatus.PROCESSING;
-
-    const updated = await tx.alertWebhookDelivery.update({
-      where: { id: candidate.id },
-      data: {
-        status: AlertWebhookDeliveryStatus.PROCESSING,
-        lease_owner: input.workerId,
-        lease_expires_at: leaseExpiresAt,
-        ...(attemptChargedOnClaim ? { attempt: { increment: 1 } } : {}),
-        error: null,
-        http_status: null,
-      },
-    });
-
-    return { ...mapDelivery(updated), attemptChargedOnClaim };
-  });
+  return row ? { ...mapDelivery(row), attemptChargedOnClaim: row.attempt_charged } : null;
 }
 
 export async function renewAlertWebhookDeliveryLease(
