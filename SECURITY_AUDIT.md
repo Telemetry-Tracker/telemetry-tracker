@@ -89,3 +89,69 @@ Sejni piškotek uporablja SameSite, mutacije dashboarda uporabljajo server actio
 **A-14 · Medium · utrjeno v Dockerfile.** API runner ni deklariral uporabnika in je pri običajnem zagonu hosted slike lahko tekel kot root. Self-host compose je že nastavljal `node`. Runner zdaj izrecno uporabi `USER node`; aplikacijske datoteke ostanejo v lasti root in namenjene branju. Dve statični Docker regresiji in `docker compose config --quiet` s sintetičnimi vrednostmi sta uspeli. Dejanski Linux build, UID in zagoni API-ja, dashboarda in workerjev so nepreverjeni zaradi nedostopnega pogona.
 
 **A-15 · Medium · odprta verifikacija.** Lokalno sta pregledana frozen lockfile in CI/CodeQL; nekatere GitHub Actions reference uporabljajo premakljive major tage. Celoten pregled aktivnih advisoryjev, SBOM in sken končnih slik ostanejo odprti. Objavljeni SDK tarballi in dejanske Railway nastavitve niso bili preverjeni. 32 MCP testov v treh datotekah je uspelo, vključno z lokalnim PostgreSQL. MCP uporablja ločeno zgoščeno poverilnico in preverjanje obsega projekta.
+
+## 12. Security regression and final validation
+
+### Rezultati
+
+Nad končno kodo je uspelo **213 ciljnih testov**. API 200, dashboard 5, Node SDK 6 in statični Docker konfiguraciji 2. Integracije avtorizacije, MCP in obračunavanja so tekle na namenski lokalni PostgreSQL bazi. Uspeli so tudi API build, dashboard `tsc --noEmit` in validacija self-host Compose s sintetičnimi vrednostmi. Dashboard obrazec in server action zdaj obdelata generično potrditev obnovitve. Prejšnji razvojni prikaz reset povezave je odstranjen skupaj z njenim vračanjem iz API-ja. Dostava prek e-pošte ostaja kanal obnove.
+
+### Primerjava pred in po
+
+Izhodišče je `3dcb6794`. Lokalne meritve z Node 24.10.0 in PostgreSQL 16 uporabljajo kopijo sintetične baze performance audita, enak projekt in sejo ter zamrznjen čas za relativne filtre. Merilnik po ogrevanju požene 100 skupin po štiri sočasna avtenticirana Fastify branja (events, Overview, bootstrap in session context). Uporabljeni so trije sveži procesi na različico, v vrstnem redu A B B A A B. Tabela prikazuje mediane posameznih krogov.
+
+| Metrika | Pred | Po |
+|---|---:|---:|
+| p50 | 12,28 ms | 11,11 ms |
+| p95 | 44,81 ms | 44,26 ms |
+| p99 | 47,58 ms | 46,96 ms |
+| Prepustnost | 92,4 zahtev/s | 93,3 zahtev/s |
+| CPU API na 400 zahtev | 1.096,8 ms | 1.093,7 ms |
+| RSS API po krogu | 196,8 MiB | 197,3 MiB |
+| Neuspešne zahteve | 0 / 1.200 | 0 / 1.200 |
+
+Zgoščena vrednost začetnih štirih odzivov je identična v vseh šestih krogih. Meritev na pregledanih branjih ne kaže regresije. CPU in RSS se nanašata na proces API. DB štetje stavkov, sistemska obremenitev, dolg mešani ingest in dejanski HTTP promet v tej primerjavi niso bili ponovno merjeni. Rezultat ni ocena zmogljivosti mešanega prometa. PII regresija pri osvežitvi izvede enake DB klice in ohranja obstoječi TTL. Ostali popravki vplivajo na obnovo gesla, glavo ene Next poti ali pripravo in zagon slik.
+
+Za ponovitev zgradi API v obeh revizijah, iz performance fixture pripravi kopijo baze z imenom `telemetry_security_perf` ter obema tekoma podaj isti fixture JSON s polji `project`, `organization` in `session`. Merilnik na tej lokalni testni bazi posodobi veljavnost sintetične seje.
+
+```sh
+NODE_ENV=test DATABASE_URL=postgresql://telemetry@127.0.0.1:56427/telemetry_security_perf \
+  SECURITY_BENCH_NOW_MS=1797101826556 \
+  node --expose-gc scripts/security-read-benchmark.mjs <api-dist> <fixture.json>
+```
+
+### Register
+
+| ID | Resnost | Status | Komponenta in ugotovitev |
+|---|---|---|---|
+| A-01 | Informational | Evidentirano | Trust model edgea in namestitve |
+| A-02 | High | Odpravljeno | Poverilnica za obnovitev gesla v javnem razvojnem odgovoru API |
+| A-03 | Low | Potencialno | Časovna razlika pri zahtevi za obnovitev računa |
+| A-04 | Informational | Preverjen vzorec | Izolacija branja in deduplikacije dashboarda |
+| A-05 | High | Odpravljeno v konfiguraciji | Lokalne dotenv datoteke v Docker build kontekstu |
+| A-06 | Informational | Preverjen vzorec | SQL interpolacija in omejitve API vhodov |
+| A-07 | Medium | Odprto | Omejitev zahtev velja na proces |
+| A-08 | Medium | Potencialno | SDK čakanje pri dolgotrajnem izpadu transporta |
+| A-09 | Medium | Delno odpravljeno | PII politika ob neuspelem branju in zapisu, ki vseeno uspe |
+| A-10 | Informational | Preverjen vzorec | Pripenjanje DNS in omejitve webhookov |
+| A-11 | Medium | Potencialno | Egress v nestandardno usmerjenih omrežjih |
+| A-12 | Medium | Odprto | Deduplikacija Stripe je pogojna |
+| A-13 | Low | Utrjeno | Referrer politika strani za obnovo gesla |
+| A-14 | Medium | Utrjeno v Dockerfile | Privzeti uporabnik API runnerja |
+| A-15 | Medium | Odprta verifikacija | Supply chain, advisoryji, SDK paketi in konfiguracija namestitve |
+
+V pregledanem obsegu ni bila potrjena ugotovitev Critical. Audit ne daje celovite atestacije ASVS ali popolne pokritosti vseh 12 področij. Tabele faz ločujejo neposredno preizkušene kontrole od odprtih preverjanj.
+
+### Production readiness
+
+- [x] Odpravi vračanje reset poverilnice iz API-ja in odstrani njen prikaz v dashboardu.
+- [x] Preveri ciljne invariantne rezultate branja, izolacijo tenantov, MCP scope, Stripe claim in obnašanje SDK flush.
+- [x] Preveri izločitev lokalnih dotenv datotek in unprivilegiran API runner v konfiguraciji.
+- [ ] Z delujočim Docker pogonom zgradi hosted API, hosted dashboard in self-host dashboard. Preveri dejanski kontekst, sloje, UID in zagon API-ja, dashboarda ter opcijskih workerjev.
+- [ ] V izoliranem stagingu preveri egress, proxy trust, skupno omejitev zahtev in dejanske varnostne glave.
+- [ ] Dopolni matriko poti, vlog, izvozov in tokov brisanja. Odloči o obnašanju ingesta, kadar PII politika ni dosegljiva.
+- [ ] Preveri idempotentnost vseh Stripe handlerjev in pokritost deduplikacije z izklopljeno affiliate zastavico.
+- [ ] Preglej aktualne advisories, SBOM, namestitvene privilegije in pakete SDK.
+- [ ] Ponovi vzdrževan mešani ingest/read/worker test, če je zahtevana celovita ponovna potrditev zmogljivosti.
+
+Spremembe so lokalne na `audit/security`. Produkcijska pripravljenost ostaja nepotrjena zaradi odprtih nalog.
