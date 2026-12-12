@@ -32,9 +32,10 @@ import {
   scrubIngestSessionUserEmail,
 } from "../lib/ingest-pii-scrub.js";
 import {
-  loadProjectPiiDenyKeys,
+  ProjectPiiPolicyUnavailable,
   loadProjectPiiScrubSettings,
 } from "../lib/project-pii-scrub-cache.js";
+import { parseStoredProjectPiiScrubSettings } from "../lib/project-pii-scrub-settings.js";
 import { normalizeIngestEnvironment } from "../lib/ingest-environment.js";
 
 /**
@@ -195,6 +196,15 @@ async function reserveIngest(tx: Prisma.TransactionClient, projectId: string, un
   }
 }
 
+async function ingestPiiPolicy(request: FastifyRequest, projectId: string) {
+  // API-key verification already reads the project row on every request.
+  if (!request.ingestApiKeyId) return loadProjectPiiScrubSettings(prisma, projectId);
+  if (request.ingestPiiPolicy === undefined) throw new ProjectPiiPolicyUnavailable();
+  const settings = parseStoredProjectPiiScrubSettings(request.ingestPiiPolicy);
+  if (!settings) throw new ProjectPiiPolicyUnavailable();
+  return settings;
+}
+
 async function ingestEvents(
   request: FastifyRequest, reply: FastifyReply, projectId: string, events: IngestEvent[],
 ) {
@@ -209,7 +219,7 @@ async function ingestEvents(
     return reply.status(204).send();
   }
 
-  const denyKeys = await loadProjectPiiDenyKeys(prisma, projectId);
+  const { denyKeys } = await ingestPiiPolicy(request, projectId);
   const data = events.map((raw) => {
     const event = scrubIngestEventFields(raw, process.env, { denyKeys });
     return {
@@ -302,7 +312,7 @@ export async function ingestRoutes(
     const body = parsed.data;
     const app = body.app;
     if (!assertIngestAppAllowed(request, app, reply)) return;
-    const piiSettings = await loadProjectPiiScrubSettings(prisma, projectId);
+    const piiSettings = await ingestPiiPolicy(request, projectId);
     const scrubSessionEmail = piiSettings.scrubSessionUserEmail;
 
     // Check if session exists to determine if this counts as new telemetry
@@ -454,7 +464,7 @@ export async function ingestRoutes(
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.flatten() });
     }
-    const denyKeys = await loadProjectPiiDenyKeys(prisma, projectId);
+    const { denyKeys } = await ingestPiiPolicy(request, projectId);
     const body = scrubIngestErrorFields(parsed.data, process.env, { denyKeys });
     const app = body.app;
     const release = normalizeMapReleaseLabel(body.release);

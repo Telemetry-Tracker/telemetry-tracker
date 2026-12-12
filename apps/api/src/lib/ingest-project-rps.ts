@@ -33,3 +33,24 @@ export function resetIngestRpsBucketsForTests(): void {
   buckets.clear();
   nextSweepAt = 0;
 }
+
+/** One DB row per project, shared across replicas. Rejected requests do not update it. */
+export async function consumeSharedIngestRps(
+  prisma: Pick<import("@prisma/client").PrismaClient, "$queryRaw">,
+  projectId: string,
+  maxRps: number
+): Promise<boolean> {
+  if (!Number.isFinite(maxRps) || maxRps <= 0) return true;
+  const rows = await prisma.$queryRaw<{ project_id: string }[]>`
+    INSERT INTO "IngestRateBucket" AS bucket (project_id, tokens, refilled_at)
+    VALUES (${projectId}, ${maxRps}::float8 - 1, statement_timestamp())
+    ON CONFLICT (project_id) DO UPDATE SET
+      tokens = LEAST(${maxRps}::float8, bucket.tokens + GREATEST(0,
+        EXTRACT(EPOCH FROM EXCLUDED.refilled_at - bucket.refilled_at)) * ${maxRps}::float8) - 1,
+      refilled_at = GREATEST(bucket.refilled_at, EXCLUDED.refilled_at)
+    WHERE LEAST(${maxRps}::float8, bucket.tokens + GREATEST(0,
+      EXTRACT(EPOCH FROM EXCLUDED.refilled_at - bucket.refilled_at)) * ${maxRps}::float8) >= 1
+    RETURNING project_id
+  `;
+  return rows.length === 1;
+}

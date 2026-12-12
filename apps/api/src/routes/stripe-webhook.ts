@@ -107,7 +107,10 @@ export async function registerStripeWebhookIfConfigured(
 
         try {
           await processStripeEvent(event, request, stripe);
-          await markWebhookProcessed(prisma, dedupeResult.id, dedupeResult.claimToken);
+          const completed = await markWebhookProcessed(prisma, dedupeResult.id, dedupeResult.claimToken);
+          if (!completed) {
+            return reply.header("Retry-After", "5").code(409).send({ error: "Webhook claim was superseded" });
+          }
         } catch (err) {
           const errorMessage = err instanceof Error ? err.message : String(err);
           await markWebhookFailed(prisma, dedupeResult.id, dedupeResult.claimToken, errorMessage);

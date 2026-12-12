@@ -1,7 +1,7 @@
 import { Prisma, type PlanTier, type PrismaClient } from "@prisma/client";
 import { limitsForPlan, type PlanLimits } from "../config/plans.js";
 import { effectivePlanTierForLimits } from "./effective-plan-tier.js";
-import { consumeIngestRps } from "./ingest-project-rps.js";
+import { consumeIngestRps, consumeSharedIngestRps } from "./ingest-project-rps.js";
 import {
   countDistinctAppsInProject,
   findAppsAlreadyRegisteredInProject,
@@ -119,7 +119,10 @@ export async function assertIngestPlanOrReply(
       ...monthlyIngestQuotaResponse(ctx.limits.monthlyIngestUnits, used),
     };
   }
-  if (!consumeIngestRps(projectId, ctx.limits.maxIngestRps)) {
+  const allowedByRate = process.env.INGEST_RATE_LIMIT_STORE === "postgres"
+    ? await consumeSharedIngestRps(prisma, projectId, ctx.limits.maxIngestRps)
+    : consumeIngestRps(projectId, ctx.limits.maxIngestRps);
+  if (!allowedByRate) {
     return {
       ok: false,
       status: 429,

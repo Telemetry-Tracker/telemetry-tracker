@@ -9,7 +9,7 @@ import {
   type ProjectPiiScrubSettings,
 } from "./project-pii-scrub-settings.js";
 
-class ProjectPiiPolicyUnavailable extends Error {
+export class ProjectPiiPolicyUnavailable extends Error {
   readonly statusCode = 503;
   readonly headers = { "retry-after": "5" };
 

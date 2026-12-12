@@ -197,6 +197,22 @@ describeIf("Stripe webhook deduplication", () => {
     expect(event?.locked_at).not.toEqual(staleDate);
   });
 
+  it("only lets the current owner acknowledge a reclaimed webhook", async () => {
+    const eventId = "evt_lost_owner_" + Date.now();
+    createdEventIds.push(eventId);
+    const first = await dedupeWebhookEvent(prisma, "stripe", eventId);
+    if (first.kind !== "first_delivery") throw new Error("Expected first claim");
+    await prisma.webhookEvent.update({
+      where: { id: first.id },
+      data: { locked_at: new Date(Date.now() - 11 * 60_000) },
+    });
+    const next = await dedupeWebhookEvent(prisma, "stripe", eventId);
+    if (next.kind !== "first_delivery") throw new Error("Expected reclaimed event");
+    expect(await markWebhookProcessed(prisma, first.id, first.claimToken)).toBe(false);
+    expect(await markWebhookProcessed(prisma, next.id, next.claimToken)).toBe(true);
+    expect(await dedupeWebhookEvent(prisma, "stripe", eventId)).toEqual({ kind: "duplicate" });
+  });
+
   it("existing billing behavior unchanged", async () => {
     if (!app) return;
 
