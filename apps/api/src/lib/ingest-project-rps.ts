@@ -1,9 +1,18 @@
 /** In-memory token bucket per project for plan `maxIngestRps` (single-process; sufficient for self-host v1). */
+const INACTIVE_MS = 60_000;
+let nextSweepAt = 0;
 const buckets = new Map<string, { tokens: number; lastRefillMs: number }>();
 
 export function consumeIngestRps(projectId: string, maxRps: number): boolean {
   if (!Number.isFinite(maxRps) || maxRps <= 0) return true;
   const now = Date.now();
+  if (now >= nextSweepAt) {
+    nextSweepAt = now + INACTIVE_MS;
+    // A project unused this long would refill to its full allowance anyway.
+    for (const [id, bucket] of buckets) {
+      if (now - bucket.lastRefillMs >= INACTIVE_MS) buckets.delete(id);
+    }
+  }
   let bucket = buckets.get(projectId);
   if (!bucket) {
     bucket = { tokens: maxRps, lastRefillMs: now };
@@ -22,4 +31,5 @@ export function consumeIngestRps(projectId: string, maxRps: number): boolean {
 /** Test helper */
 export function resetIngestRpsBucketsForTests(): void {
   buckets.clear();
+  nextSweepAt = 0;
 }

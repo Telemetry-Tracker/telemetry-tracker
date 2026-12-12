@@ -27,6 +27,18 @@ describe("loadProjectPiiDenyKeys", () => {
     expect(projectPiiScrubCacheHas("proj-b")).toBe(true);
   });
 
+  it("releases expired entries even when the expired project never returns", async () => {
+    const findFirst = vi.fn().mockResolvedValue({ pii_scrub_settings: { denyKeys: ["private"] } });
+    const prisma = { project: { findFirst } } as unknown as PrismaClient;
+    await loadProjectPiiDenyKeys(prisma, "retired", 1_000);
+    await loadProjectPiiDenyKeys(prisma, "active", 60_999);
+
+    await loadProjectPiiDenyKeys(prisma, "unrelated", 61_000);
+    expect(projectPiiScrubCacheHas("retired")).toBe(false);
+    expect(await loadProjectPiiDenyKeys(prisma, "active", 61_001)).toEqual(["private"]);
+    expect(findFirst).toHaveBeenCalledTimes(3);
+  });
+
   it("invalidates a single project on clear", async () => {
     const findFirst = vi
       .fn()

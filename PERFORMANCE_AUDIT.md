@@ -250,4 +250,63 @@ Tabela prikazuje primerjavo po glavnih spremembah agregacij. Število SQL za dig
 
 Primerjava celotnih JSON odgovorov na istem seedu je bila za sedem scenarijev enaka. Pri fixture za seznam napak smo uporabili edinstvene vrednosti glavnega kriterija razvrščanja, saj je prejšnja paginacija pri izenačenih vrednostih vračala različne veljavne podnabore. Osmi scenarij, Overview s poznejšim primerjalnim oknom, je razkril obstoječo napako. Prejšnja zunanja meja je predpostavljala, da je primerjalno okno vedno pred glavnim, zato je del podatkov manjkal. Zdaj so zunanje meje dovolj široke, oba agregata pa ohranita lastne meje in prej izključujoči zgornji rob primerjalnega okna. Pri večjem seedu je neodvisni SQL potrdil 133.420 dogodkov in 13.342 sej v glavnem obdobju ter 117.880 dogodkov in 11.788 sej v primerjalnem. Ločena regresija preveri tudi pravilnost Apdex pri 300 in 1.200 ms, neveljavna trajanja ter pravilno KPI vrednost, ko je izris omejen na zadnjih 120 košev.
 
-Uspešnih je 195 ciljnih testov in API build. Uporabljeni so lokalni sintetični podatki. Široko besedilno iskanje, agregatno razvrščanje globokih strani in celotni Release Health povzetek ostajajo potencialno dražji pri drugih razmerjih kardinalnosti. API pogodbe, nastavitve PostgreSQL v repozitoriju in produkcijsko okolje so ostali brez sprememb. Faza 6 se ni začela.
+Uspešnih je 195 ciljnih testov in API build. Uporabljeni so lokalni sintetični podatki. Široko besedilno iskanje, agregatno razvrščanje globokih strani in celotni Release Health povzetek ostajajo potencialno dražji pri drugih razmerjih kardinalnosti. API pogodbe, nastavitve PostgreSQL v repozitoriju in produkcijsko okolje so ostali brez sprememb.
+
+## Faza 6 — Memory & Resource Management
+
+### Metodologija
+
+Lokalno okolje macOS ARM64, Node 24.10.0, PostgreSQL 16.9 in sintetični seed s 44.000 dogodki, 4.400 sejami in štirimi projekti. Primerjava z vejo po fazi 5 je uporabila isti dashboard build, enak začetni obseg podatkov in isti razpored obremenitve. API je merjen kot proces Fastify prek lokalnega HTTP. Dashboard je strežniški proces Next.js za Overview, Events in Notifications. SDK Core in Node adapter tečeta v ločenih procesih. Webhook in Brief tečeta ločeno s produkcijskima funkcijama za prevzem in obdelavo dela ter enosekundnim premorom ob prazni vrsti. Webhook uporablja 75 ms lokalni nadomestek prejemnika s HTTP 204. Brief prevzame namerno pretečena opravila in konča pred zunanjim klicem. Profiliranje ne vključuje brskalniškega rendererja, React Native runtimea, zunanjih ponudnikov ali omrežnih razmer hosted okolja.
+
+Vsak proces ima ogreto 8 s mirovanje, 14 s dela in 8 s okrevanja. API ostane zagnan ves približno triminutni obhod. Vzorčenje procesa je na sekundo, PostgreSQL po vlogah na 400 ms. Povezave glede na vlogo merimo z označenim `application_name`, TCP vire pa z Node števcem. Njuni enoti sta različni. Časovnik meritve uporablja `unref`. Dinamični deli zahtevajo odprto testno povezavo. Procesni obhod ima en zagon na različico, zato so drobne razlike orientacijske. Dashboard ima ločen par obhodov nad isto nespremenjeno bazo. S tem izločimo vpliv sintetičnih vnosov med skupnima obhodoma. Alert rules evaluator ima ločen par s 6 s mirovanja in šestimi zaporednimi pregledi brez ustreznih pravil v seedu. To meri osnovno delo procesa in povezavo. V self-hosted postavitvi običajni interval znaša pet minut.
+
+### Ponovljiva izolirana primerjava
+
+Dve ponovitvi na različico v zaporedju pred → po → pred → po. Osem valov po 20.000 različnih projektnih ključev z 61 s simuliranega časa med valovi, s prisilnim GC po vsakem valu. Probe pokliče produkcijski limiter in PII cache s sintetičnim branjem nastavitev brez SQL, da izmeri zadržane objekte neodvisno od driverja. Izmerjenih 20.000 check-in klicev v enem časovnem oknu vključuje 5.000 začetnih vnosov in 15.000 ponovitev. Podatki iz izoliranega testa prikazujejo lokalni strošek funkcij.
+
+| Metrika | Pred | Po |
+|---|---:|---:|
+| Začetni heap po GC (MiB) | 4,5 | 4,5 |
+| Heap po osmem valu in GC (MiB) | 73,7 | 4,8 |
+| RSS po osmem valu (MiB) | 236 | 179–182 |
+| p95 event-loop lag skozi test z valovi (ms) | 12,6–13,7 | 11,8–11,9 |
+| CPU za 20.000 check-in klicev (ms) | 444–447 | 14–17 |
+| Pretečeni čas check-in klicev (ms) | 429–431 | 8,7–10,3 |
+
+- **Ingest.** Procesni token bucket čisti neaktivne projekte v največ enem prehodu na minuto pod prometom. Po eni minuti brez uporabe bi bil bucket že poln, zato izbrišemo le stanje, ki ga ni več treba hraniti. Zmanjšanje zadržanega heap-a po valovih je približno 69 MiB. RSS vključuje rezervacije allocatorja in po zaključku vala še vedno presega začetni RSS.
+- **PII.** Nastavitve imajo isti 60-sekundni TTL in obstoječo invalidacijo ob spremembi. Ob prometu cache počisti tudi pretečene vnose za projekte, ki se ne vrnejo. Pri obeh različicah se TTL aktivnega ključa še vedno preveri ob branju. Prejšnja različica je po osmem valu še hranila prvi ključ.
+- **Check-in.** Čiščenje celotnega zemljevida je največ enkrat na minuto. Pretečeni števci uporabljenih ključev se sproti obnovijo. Omejitvi 12 na monitor in 600 na projekt v fiksnem 60-sekundnem oknu ostajata veljavni. Vse tri spremembe čistijo ob prometu. Če proces povsem miruje, čiščenje počaka do naslednjega klica. Veliko število hkrati aktivnih projektov še vedno porabi sorazmeren pomnilnik.
+
+### Procesne meritve pred → po
+
+Heap, RSS in povezave so največje opažene vrednosti v oknu. CPU je mediana procesnega časa v milisekundah na sekundo. Za zakasnitev zanke je prikazana mediana sekundnih p95 z ločljivostjo 10 ms. Aktivne PG povezave so največje zaznano število backendov v stanju `active`, odprte vključujejo tudi neaktivne. Kratka opravila med odvzemi vzorcev lahko uidejo števcu.
+
+| Proces | Okno | Heap MiB | RSS MiB | CPU ms/s | p95 lag ms | TCP | Aktivne/odprte PG |
+|---|---|---:|---:|---:|---:|---:|---:|
+| API | Mirovanje | 47,6 → 47,7 | 158,1 → 157,6 | 4,0 → 2,7 | 12,1 → 12,1 | 2 → 2 | 0/15 → 0/15 |
+| API | Delo | 82,8 → 92,3 | 243,7 → 248,3 | 261,6 → 262,6 | 12,1 → 12,1 | 4 → 4 | 3/16 → 3/17 |
+| Dashboard Next.js | Mirovanje | 146,2 → 146,2 | 409,7 → 407,0 | 2,7 → 3,0 | 12,1 → 12,1 | 1 → 1 | 0/0 → 0/0 |
+| Dashboard Next.js | Delo | 219,3 → 199,9 | 473,3 → 457,6 | 278,7 → 279,0 | 12,5 → 12,6 | 11 → 16 | 0/0 → 0/0 |
+| SDK Core | Mirovanje | 8,1 → 8,1 | 97,3 → 97,3 | 2,6 → 2,9 | 12,1 → 12,1 | 0 → 0 | 0/0 → 0/0 |
+| SDK Core | Delo | 11,4 → 11,9 | 103,0 → 103,9 | 25,6 → 24,8 | 12,1 → 12,1 | 1 → 1 | 0/0 → 0/0 |
+| SDK Node | Mirovanje | 8,3 → 8,3 | 98,0 → 98,2 | 2,7 → 3,1 | 12,1 → 12,1 | 0 → 0 | 0/0 → 0/0 |
+| SDK Node | Delo | 11,8 → 11,8 | 104,5 → 104,6 | 24,4 → 23,5 | 12,1 → 12,1 | 1 → 1 | 0/0 → 0/0 |
+| Webhook worker | Mirovanje | 11,7 → 11,7 | 84,9 → 84,9 | 5,8 → 6,4 | 12,1 → 12,1 | 0 → 0 | 0/1 → 0/1 |
+| Webhook worker | Delo | 13,1 → 13,1 | 89,6 → 89,3 | 42,3 → 42,8 | 12,1 → 12,1 | 0 → 0 | 1/1 → 0/1 |
+| Brief worker | Mirovanje | 11,5 → 11,5 | 83,6 → 83,9 | 4,3 → 4,5 | 12,1 → 12,1 | 0 → 0 | 0/1 → 0/1 |
+| Brief worker | Delo | 19,0 → 17,0 | 101,9 → 102,2 | 3,7 → 3,7 | 12,1 → 12,1 | 0 → 0 | 3/5 → 4/5 |
+| Alert rules evaluator | Mirovanje | 12,1 → 12,0 | 85,6 → 85,0 | 3,1 → 2,8 | 12,1 → 12,1 | 0 → 0 | 0/1 → 0/1 |
+| Alert rules evaluator | Delo | 13,1 → 13,1 | 86,8 → 86,2 | 8,5 → 8,8 | 12,1 → 12,1 | 0 → 0 | 0/1 → 0/1 |
+
+Med okrevanjem sta bila vrha heap/RSS v MiB pri API-ju 72,5/244,0 → 76,1/248,4, pri dashboardu 140,1/476,0 → 127,6/459,2, pri Core 11,2/98,2 → 11,2/95,0, pri Node 11,5/95,1 → 11,8/94,9, pri Webhook 13,3/89,6 → 13,3/89,3 in pri Brief 13,6/101,9 → 17,2/102,2. Celotni 186-sekundni obhod API-ja je imel vrh heap/RSS 95,2/254,9 → 103,9/264,2 MiB. Običajni kratek mešani promet torej ne pokaže zmanjšanja skupne procesne porabe API-ja. Merljiva korist velja za potrjeno zadrževanje stanja pri menjavanju najemnikov in strošek check-in limiterja.
+
+### Čakalne vrste, obračunavanje in stroški
+
+- API je pri enakem ritmu generatorja končal 496 → 494 zahtev, od tega je bilo v bazi 4.460 → 4.440 sintetičnih dogodkov iz paketov. Core je oddal 1.360 → 1.365 dogodkov, Node 1.365 → 1.365. Oba SDK-ja sta v vsakem zagonu zabeležila po 139 uspešnih HTTP odgovorov, nič zavrnitev, največ en klic v teku in največ devet dogodkov v medpomnilniku. Po `flush()` sta oba števca dosegla nič. Končni SQL pregled je potrdil vseh 7.170 pričakovanih dogodkov, dve novi SDK seji in 7.172 obračunskih enot.
+- Webhook po obeh obhodih zabeleži 90 od 90 uspešnih dostav in nič čakajočih vrstic. Brief po obeh obhodih prestavi 100 od 100 namerno pretečenih opravil v `EXPIRED`, prav tako brez ostanka. Ločen preizkus Core je namerno ustavil transport za 2.000 dogodkov. Pri paketu desetih dogodkov je imel 200 nerešenih zahtev in največ devet dogodkov v medpomnilniku. Po sprostitvi transporta je `flush()` zaključil vse zahteve. V tem vzorcu je bil heap po GC 6,14 → 6,34 → 6,22 MiB. Velikost medpomnilnika ne omejuje števila zahtev v teku. Omejitev sočasnosti bi vplivala na sprejemanje in dostavo, zato rezultat služi kot opažanje.
+- Dashboard odstrani končane zahteve iz predpomnilnika in ob odklopu čisti opazovalce. Časovnik Core za batching ne zadržuje procesa Node in se ob `shutdown()` odstrani. Workerja v mirovanju obdržita po eno povezavo. Večji pool se odpre šele pri sočasnih operacijah. Vzorčenje približno treh minut in izolirani pospešeni valovi pokrijejo različne vrste rasti stanja. Večurnega obnašanja vseh procesov in nasičenja čakalne vrste ta vzorec ne potrjuje.
+- Za dolgožive replike je potencial prihranka manj zadržanega heap-a ob menjavanju aktivnih najemnikov in manj CPU dela pri gostem check-in prometu. Na običajni lokalni mešanici zahtev ni zaznanega padca CPU API-ja. Konfiguracija poola in intervali workerjev ostajajo iz prejšnjih faz. Lokalni obhod ne daje podlage za novo dimenzioniranje instanc ali finančno oceno hosted in self-hosted postavitev.
+
+### Regresije
+
+API build in 28 od 28 ciljnih API testov so uspešni, vključno s štirimi integracijskimi testi na lokalnem PostgreSQL. Pokrivajo iztek števcev, aktivne omejitve, izolacijo PII, atomski ingest, obračunsko mejo, prevzem opravil, retry in outbox. Uspešnih je tudi 24 testov SDK Core in 6 testov SDK Node. Spremembe so omejene na čiščenje procesnega stanja v API-ju. Produkcijske objave ni bilo. Faza 7 se ni začela.
