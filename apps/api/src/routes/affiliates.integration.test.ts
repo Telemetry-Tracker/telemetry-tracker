@@ -1748,16 +1748,13 @@ testSuite("Native affiliate integration", () => {
         expect(checkout.statusCode).toBe(200);
         expect(capturedCheckoutArgs?.metadata?.tt_org_id).toBeUndefined();
         expect(capturedCheckoutArgs?.metadata?.referral).toBeUndefined();
-        const invoice = await paidInvoice({
-          orgId,
-          invoiceId: `in_flagoff_${Date.now()}`,
-          amountPaid: 2900,
-        });
+        const invoiceId = `in_flagoff_${Date.now()}`;
+        const invoice = await paidInvoice({ orgId, invoiceId, amountPaid: 2900 });
         expect(invoice.statusCode).toBe(200);
         expect(await prisma.affiliateCommission.count({ where: { organization_id: orgId } })).toBe(0);
-        expect(await prisma.webhookEvent.count({ where: { event_id: { startsWith: "evt_in_flagoff_" } } })).toBe(
-          0
-        );
+        expect(await prisma.webhookEvent.count({
+          where: { provider: "stripe", event_id: `evt_${invoiceId}`, status: "processed" },
+        })).toBe(1);
       } finally {
         process.env.AFFILIATES_ENABLED = previous;
       }
