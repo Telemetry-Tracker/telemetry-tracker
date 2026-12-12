@@ -185,7 +185,7 @@ describe.skipIf(!runDbIntegration)("dashboard summary query semantics (integrati
   });
 
   it("keeps historical-only releases and window KPI counts", async () => {
-    const filter = { range: { gte: since, lte: until } };
+    const filter = { range: { gte: windowAt, lte: new Date(windowAt.getTime() + 2_000) } };
     const window = resolveReleasesSummaryWindow(filter.range, until);
     const summary = await fetchReleasesPageSummary(prisma, filter, projectId!, window);
 
@@ -195,7 +195,9 @@ describe.skipIf(!runDbIntegration)("dashboard summary query semantics (integrati
     expect(v1?.events).toBe(0);
     expect(v1?.sessions).toBe(0);
     expect(v1?.firstSeenAt).toBe(oldAt.toISOString());
-    expect(v2).toBeDefined();
+    expect(v1?.lastSeenAt).toBe(oldAt.toISOString());
+    expect(v2?.firstSeenAt).toBe(windowAt.toISOString());
+    expect(v2?.lastSeenAt).toBe(filter.range.lte.toISOString());
     expect(v2?.events).toBe(4);
     expect(v2?.sessions).toBe(3);
     expect(v2?.errors).toBe(1);

@@ -38,11 +38,11 @@ Pregled temelji na [arhitekturi](docs/ARCHITECTURE.md), [Railway nastavitvah](do
 | Workerji in obvestila | Retention uporablja batch po projektih. Scheduled alert evaluation je dokumentiran na 5 min. Webhook in Brief worker privzeto spita 1 s ob prazni vrsti. Webhook claim že uporablja transakcijo, lease in `FOR UPDATE SKIP LOCKED`. Telegram digest je opcijski na istem workerju z minutnim preverjanjem in dedupe logiko. Instant alerts, inbox, e-pošta in outbox imajo različne kritične poti. |
 | Hosted in self-hosted | Railway opisuje ločene procese API, dashboard, cron in opcijske workerje. Self-hosted Compose deklarira PostgreSQL 16, API in dashboard ter evaluator v profilu `jobs`. Brief in webhook worker v tem Compose nista deklarirana. Self-hosted API in dashboard že uporabljata 60-sekundne healthchecke po startu. Dejanska poraba, topologija in računi hosted okolja niso bili odčitani. |
 
-### Meritve
+### Prvotni poskus meritev
 
 **Okolje.** Apple M5 Pro, arm64, 15 logičnih jeder, 24 GiB RAM. Node 24.10.0, pnpm 9.15.9, Fastify 5.12.8, Prisma 6.19.3 in svež lokalni PostgreSQL 16.9 z 61 migracijami. Sintetični seed ima eno organizacijo BUSINESS, štiri projekte, 44.000 dogodkov in 4.400 sej v 30 dneh ter 50 skupin napak s 1.000 pojavitvami. Merjeni projekt vsebuje 35.000 zgodovinskih dogodkov in 3.500 sej, tri aplikacije, osem oznak release, dva environmenta ter mešanico ogledov, zahtev, web vitals in custom dogodkov. Analitiko PostgreSQL smo osvežili z `ANALYZE`. Instant pravila, zunanji kanali in Sentry med meritvijo niso bili konfigurirani.
 
-**Postopek.** `pnpm install --frozen-lockfile`, `pnpm --filter api build` in `prisma migrate deploy` z lokalnim `DATABASE_URL`. Skripta je zagnala zgrajeni `createApp()` na loopback z `NODE_ENV=test` (logger izklopljen, testne omejitve) in `HEALTH_CHECK_DATABASE=true`. Berljive poti so uporabljale veljavno sintetično sejo in identifikator projekta, ingest pa veljaven projektni API ključ. Za vsak scenarij v vsakem krogu je odjemalec Node `fetch` opravil 10 zaporednih ogrevalnih zahtev, nato meril štiri sočasne odjemalce od začetka zahteve do prebranega telesa. p50/p95/p99 so nearest-rank percentili po krogu. Krogi so potekali zaporedno na isti bazi. Branja v drugem krogu so vključevala tudi zapise iz prvega.
+**Postopek.** `pnpm install --frozen-lockfile`, `pnpm --filter api build` in `prisma migrate deploy` z lokalnim `DATABASE_URL`. Skripta je zagnala zgrajeni `createApp()` na loopback z `NODE_ENV=test` (logger izklopljen, testne omejitve) in `HEALTH_CHECK_DATABASE=true`. Bralne poti so uporabljale veljavno sintetično sejo in identifikator projekta, ingest pa veljaven projektni API ključ. Za vsak scenarij v vsakem krogu je odjemalec Node `fetch` opravil 10 zaporednih ogrevalnih zahtev, nato meril štiri sočasne odjemalce od začetka zahteve do prebranega telesa. p50/p95/p99 so nearest-rank percentili po krogu. Krogi so potekali zaporedno na isti bazi. Branja v drugem krogu so vključevala tudi zapise iz prvega.
 
 | Scenarij | Zahtev/krog | Krog 1 p50 / p95 / p99 (ms) | Krog 2 p50 / p95 / p99 (ms) | Zahtev/s, krog 1 / 2 |
 |---|---:|---:|---:|---:|
@@ -66,11 +66,46 @@ V dveh končanih krogih je bilo 1.800 merjenih zahtev s pričakovanimi statusi. 
 | React Native | 2.031 | 828 | — |
 | Vite plugin | 7.375 | 2.493 | — |
 
-### Spremembe in tveganja
+### Zaključek odprtih nalog faze 1
 
-Faza 1 je dokumentacijska. Koda, konfiguracija repozitorija, odvisnosti in schema produkta so brez sprememb. API in SDK buildi so uspeli. Produkcijski build dashboarda se je ustavil z `ENOSPC`. Zaradi iste omejitve prostora smo začetni, večji poskus seedanja zamenjali s 44.000 dogodki. Velikost dashboard JS, brskalniške metrike, pomnilnik in integracije z zunanjimi ponudniki ostajajo odprti. Loopback na enem računalniku z izklopljenim logiranjem pokriva lokalno izvajanje. Hosted RTT, omejitve kontejnerjev, produkcijsko razmerje endpointov in dejanski strošek potrebujejo svoje podatke.
+**Časovni pas releasov.** Prisma v surovi poizvedbi veže `Date` kot `timestamptz`. PostgreSQL je zato v `COALESCE` vrednost iz UTC stolpca `timestamp without time zone` interpretiral v časovnem pasu seje. Neposredna reprodukcija na PostgreSQL 16.9 v `Europe/Ljubljana` je za isti vhod dala `12:00Z` iz stolpca in `10:00Z` po implicitni pretvorbi. Enaka kombinacija tipov je vplivala tudi na primerjave s časovnim oknom. Poizvedba zdaj pretvori samo parametre mej v UTC `timestamp`, tako pri primerjavi kot pri `COALESCE`. Oblika odgovora in podatkovna shema ostajata enaki. Razširjeni integracijski test preveri `firstSeenAt`, `lastSeenAt` in KPI-je na vključujočih mejah okna. Pred popravkom je v `Europe/Ljubljana` uspel v 3/4 primerih. Po popravku so uspeli 4/4 v vsakem od `UTC` in `Europe/Ljubljana`, tako v bazi kot v procesu Node. Uspešnih je tudi 14/14 enotskih testov povzetka in API build.
 
-Ciljni `dashboard-query-perf.integration.test.ts` je pri časovnem pasu PostgreSQL `Europe/Ljubljana` uspel v 3/4 primerih. Test zgodovinskega releasea je vrnil `firstSeenAt` ob 10:00Z namesto pričakovanih 12:00Z. Ponovitev z UTC samo v procesu Node je imela enak rezultat. Po nastavitvi UTC tudi na izolirani testni bazi so uspeli vsi 4 testi. Časovni pas DB je zato treba določiti pri primerjavah. Občutljivost release povzetka ostaja odprto vprašanje združljivosti za self-hosted.
+**Disk in dashboard.** Prvotni build je izpisal `ENOSPC`. Ob nadaljevanju je bila na istem disku na voljo večja rezerva, približno 16 GiB. `pnpm --filter dashboard build` je z Next.js 15.5.28 uspešno končal prebuild lint, optimizirano kompilacijo, preverjanje tipov in generiranje strani. Kompilacija je trajala 30,9 s, generiranih je bilo 65 strani. Build je uporabljal lokalni URL za API in izključeno Next telemetrijo. Nextov izpis *First Load JS* je 177 kB skupnih chunkov, 349 kB za overview, 350 kB za events, 210 kB za notifications in 206 kB za releases. To so številke iz produkcijskega builda. Brskalniške meritve ostajajo v fazi 4. Po končanih meritvah smo odstranili samo regenerabilni predpomnilnik auditnega builda (1,2 GiB) in ustavljeno sintetično PostgreSQL instanco (331 MiB). Build in merilni dnevniki so ostali na voljo.
+
+**Prekinitev tretjega kroga.** Zadnja izpisana meritev je bila health ob 10:21:33. Dnevniki macOS med 10:21:45 in 10:21:50 kažejo `ENOSPC` na istem volumnu ter kritično obvestilo APFS o prostoru. PostgreSQL je pred tem med večjim seedanjem na istem volumnu potrdil `ENOSPC` pri razširitvi tabele in pisanju WAL. Kritično pomanjkanje prostora je najverjetnejši vzrok prekinitve. Prvotni merilni proces je pustil prazno datoteko stderr, zato konkretne operacije, ki je sprožila izhod, ni bilo mogoče potrditi. Ponovitev z zadostnim prostorom beleži začetek vsakega scenarija, časovno omeji posamezne zahteve na 15 s ter izpiše krog, scenarij, fazo in napako ob neuspehu.
+
+### Ponovljivi baseline
+
+Za vsak neodvisni zagon uporabi svežo lokalno PostgreSQL 16 bazo `telemetry_audit_baseline` s časovnim pasom UTC in uporabi [merilno skripto](scripts/performance-baseline.mjs). Naslednji primer predpostavlja, da so orodja PostgreSQL 16 na `PATH` in da je port 56427 prost. Za primerjave uporabi enake pogoje, vključujoč prosto kapaciteto diska, in zaganjaj meritev ločeno od buildov ter workerjev.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter api build
+audit_dir=$(mktemp -d /tmp/tt-baseline.XXXXXXXX)
+TZ=UTC initdb -D "$audit_dir/pg" -U telemetry -A trust
+pg_ctl -D "$audit_dir/pg" -l "$audit_dir/postgres.log" \
+  -o "-h 127.0.0.1 -p 56427 -k $audit_dir" -w start
+createdb -h 127.0.0.1 -p 56427 -U telemetry telemetry_audit_baseline
+audit_url=postgresql://telemetry@127.0.0.1:56427/telemetry_audit_baseline
+psql "$audit_url" -v ON_ERROR_STOP=1 -c "ALTER DATABASE telemetry_audit_baseline SET TimeZone TO 'UTC';"
+DATABASE_URL="$audit_url" pnpm --filter api exec prisma migrate deploy
+env -i PATH="$PATH" HOME="$HOME" TZ=UTC NODE_ENV=test HEALTH_CHECK_DATABASE=true \
+  DATABASE_URL="$audit_url" node --trace-exit scripts/performance-baseline.mjs \
+  > "$audit_dir/results.jsonl" 2> "$audit_dir/progress.log"
+pg_ctl -D "$audit_dir/pg" -m fast -w stop
+```
+
+Dva neodvisna zagona s svežim seedom sta zaključila po tri kroge, skupaj **5.400 merjenih zahtev**. V vsakem zagonu je bilo **6.930 novih zapisov in 6.930 obračunskih enot**, vključno z ogrevanjem. Razponi spodaj so minimum in maksimum rezultatov posameznih krogov.
+
+| Scenarij | p50 (ms) | p95 (ms) | p99 (ms) | Zahtev/s |
+|---|---:|---:|---:|---:|
+| Health z DB | 0,46–0,92 | 0,74–2,31 | 0,87–5,49 | 3428,5–8070,1 |
+| Events, 7 dni | 52,08–65,50 | 57,26–73,35 | 60,58–82,53 | 59,9–76,0 |
+| Overview, 7 dni | 23,94–29,30 | 28,35–33,25 | 33,72–39,25 | 134,8–160,1 |
+| Ingest, en dogodek | 6,51–9,38 | 9,00–11,55 | 10,33–12,53 | 418,4–589,6 |
+| Ingest, batch po 10 | 9,31–13,55 | 11,02–17,40 | 11,42–19,95 | 287,0–418,0 |
+
+To je lokalni baseline pri štirih sočasnih zahtevah. Zaradi drugačnega stanja diska razlika proti prvotnemu poskusu ni meritev učinka popravka. Maksimalni stabilni throughput in infrastrukturni stroški ostajajo odprti. Faza 2 še ni bila začeta.
 
 ### Prednostni vrstni red za fazo 2
 
