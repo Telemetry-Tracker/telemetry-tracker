@@ -1,10 +1,11 @@
-import { randomUUID, scrypt } from "node:crypto";
+import { createHash, randomUUID, scrypt } from "node:crypto";
 import { promisify } from "node:util";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { appNames, businessSettings, native, products, type Kind, type Settings } from "./business-telegram-config.js";
 export { businessSettings } from "./business-telegram-config.js";
 import { collectProductRollups } from "./business-product-rollups.js";
 import { enqueueAlertWebhookDeliveries } from "./alert-webhook-dispatch.js";
+import { deliverInstantEmails, enqueueInstantEventAlerts, instantTriggerKey, listInstantEventBindings } from "./event-alerts.js";
 
 const scryptAsync = promisify(scrypt);
 
@@ -122,12 +123,30 @@ async function isExternalBusinessOrg(prisma: Prisma.TransactionClient, settings:
 
 export async function notifyNativeBusiness(prisma: PrismaClient, kind: Kind, key: string, options: { email?: string; enabled?: boolean; orgId?: string; money?: Money } = {}) {
   const settings = businessSettings();
-  if (!settings || options.enabled === false || (options.email && internalBusinessEmail(settings, options.email))) return;
+  if (options.enabled === false || (settings && options.email && internalBusinessEmail(settings, options.email))) return;
   const signal = { app: native, kind, key, money: options.money };
-  if (settings.digest) await prisma.$transaction(async tx => {
+  if (settings?.digest) await prisma.$transaction(async tx => {
     if (options.orgId && !await isExternalBusinessOrg(tx, settings, options.orgId)) return;
     await enqueueBusinessSignal(tx, settings, signal);
   });
+
+  // Route the hosted product's trusted Stripe signals into the same opt-in custom
+  // rule path as tracked applications, without an ingest credential or digest.
+  const projectId = process.env.NATIVE_BILLING_ALERT_PROJECT_ID?.trim();
+  if (process.env.NODE_ENV !== "production" || options.enabled !== true || !options.orgId ||
+    !projectId || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(projectId) ||
+    (kind !== "checkout_started" && kind !== "payment_succeeded")) return;
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, deleted_at: null, organization: { deleted_at: null } }, select: { id: true },
+  });
+  if (!project || (settings && !await isExternalBusinessOrg(prisma, settings, options.orgId))) return;
+  const trigger = { app: native, name: kind, environment: "production" };
+  const bindings = (await listInstantEventBindings(prisma, project.id, [trigger])).get(instantTriggerKey(trigger));
+  if (!bindings?.length) return;
+  // Stable across Stripe replays; never persist or mention Stripe/customer IDs.
+  const receipt = createHash("sha256").update(JSON.stringify([native, kind, key])).digest("hex");
+  const emails = await prisma.$transaction(tx => enqueueInstantEventAlerts(tx, project.id, randomUUID(), trigger, receipt, bindings));
+  if (emails.length) await deliverInstantEmails(prisma, project.id, emails);
 }
 
 const lj = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Ljubljana", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
