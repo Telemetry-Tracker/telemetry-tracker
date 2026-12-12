@@ -26,9 +26,9 @@ function go(path: string, title: string) {
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 
 describe("GoogleAnalytics page views", () => {
-  let gtag: ReturnType<typeof vi.fn>;
+  const gtag = vi.fn<(...args: unknown[]) => void>();
   beforeEach(() => {
-    gtag = vi.fn();
+    gtag.mockReset();
     window.gtag = gtag;
     go("/", "Home");
   });
@@ -134,7 +134,7 @@ describe("GoogleAnalytics page views", () => {
   it("omits page_referrer when there is none", async () => {
     render(<GoogleAnalytics measurementId={ID} serverChoice="accepted" />);
     await flush();
-    expect("page_referrer" in pageViews()[0]![2]).toBe(false);
+    expect(pageViews()[0]![2]).not.toHaveProperty("page_referrer");
   });
 
   it("sends nothing without consent", async () => {
@@ -187,7 +187,10 @@ describe("GoogleAnalytics page views", () => {
     go("/docs", "Docs");
     rerender(<GoogleAnalytics measurementId={ID} serverChoice="accepted" />);
     await flush();
-    expect(pageViews().map((c) => c[2].traffic_type)).toEqual(["internal", "internal"]);
+    expect(pageViews().map((c) => c[2])).toEqual([
+      expect.objectContaining({ traffic_type: "internal" }),
+      expect.objectContaining({ traffic_type: "internal" }),
+    ]);
     document.cookie = "qa=; Max-Age=0; Path=/";
     sessionStorage.clear();
   });

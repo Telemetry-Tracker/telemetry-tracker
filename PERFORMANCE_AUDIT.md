@@ -435,7 +435,61 @@ Regresije preverjajo atomske pakete in outbox iz faze 3, iztek stanja iz faze 6 
 
 ### Končna validacija
 
-Uspešnih je 185 ciljnih testov, 143 API, 36 SDK Core in 6 SDK Node. Uspešna sta tudi API build in lint repozitorija. Produkcijske objave in objave SDK paketov ni bilo. Faza 10 se ni začela.
+Uspešnih je 185 ciljnih testov, 143 API, 36 SDK Core in 6 SDK Node. Uspešna sta tudi API build in lint repozitorija. Produkcijske objave in objave SDK paketov ni bilo.
 
 - Odpraviti obstoječe TypeScript napake v nespremenjenih testnih datotekah dashboarda in ponovno izvesti polni `tsc` ter običajni CI build brez začasnih izključitev testov.
 - Z delujočim Docker pogonom zgraditi končne Linux slike hosted API-ja, hosted dashboarda in self-hosted dashboarda, preveriti njihovo velikost ter z lokalno sintetično bazo preveriti zagon in opcijske procese.
+
+## Faza 10 — Load & Regression Testing
+
+### Topologija, breme in merila
+
+Izhodišče je `8889a6cf`. Lokalni macOS ARM64 ima 15 logičnih jeder in 24 GiB RAM-a. Na istem gostitelju tečejo generator, PostgreSQL 16.9, eden od vsakega procesa Fastify, Next.js standalone, webhook worker in Brief worker. Procesi aplikacije uporabljajo Node 24.10.0. Vsak vzdrževani tek se začne iz ločene kopije iste sintetične baze z 51.170 obstoječimi dogodki v štirih projektih, od katerih ima glavni največ zgodovine. Stopnje v prvem obhodu si delijo kopijo in se podatki med njimi seštevajo. Prisma uporablja lokalni privzeti pool. Globalna HTTP limiterja sta zvišana samo v lokalnih procesih zaradi enega izvornega IP-ja. Projektne omejitve in mesečna kvota ostajajo vključene.
+
+Zunanje breme ima vnaprej določen ritem. Sestavljajo ga 55 % paketov ingest po deset dogodkov, 30 % neposrednih branj API-ja (Overview, Events, Notifications) in 15 % strežniških HTTP nalaganj istih strani prek dashboarda. Polovica bremena cilja glavni projekt. Vsak dvanajsti paket sproži eno pravilo in eno webhook dostavo. Prejemnik odgovori s sintetičnim HTTP 204 po 75 ms. Brief dobi eno namerno pretečeno opravilo na deset sekund in konča pred zunanjim klicem. Javni ponudniki, produkcija, brskalniška hidracija in mobilni SDK-ji niso del tega bremena. Prepustnost šteje zunanje zahteve generatorja. Dashboardovi notranji klici dodatno obremenijo API in bazo.
+
+Pragovi so bili zapisani pred prvim tekom. Brez HTTP, omrežnih, timeout ali odvrženih zahtev. Vsaj 99 % ponujenih zahtev mora uspešno končati znotraj merilnega okna. p95 za ingest, branje API in dashboard mora ostati pri največ 250, 400 oziroma 800 ms, p99 vseh zahtev pri največ 2.000 ms. Povprečje odprtih opravil v zadnji tretjini sme biti največ tri nad prvo, najstarejše odprto opravilo največ 5 s, po ustavitvi bremena pa se obe vrsti izpraznita v največ 15 s. Najvišja potrjena stabilna stopnja mora merila držati najmanj 120 s. Generator omeji vzporednost na 192 in zahtevo na 4 s. Neodposlano zahtevo ob tej meji ali z več kot 500 ms zamude zabeleži kot odvrženo.
+
+Čas se meri od načrtovanega prihoda do prejetega telesa odgovora. Kvantili so nearest-rank za uspešne odgovore, napake in neodposlane zahteve so štete ob njih. Viri in čakalne vrste so vzorčeni enkrat na sekundo. CPU v ms/s je procesni čas na sekundo, pri čemer 1.000 pomeni eno polno jedro. RSS in heap sta vrhova vzorca. Za PostgreSQL je CPU seštevek procesov te lokalne instance, dve vrednosti RSS pa sta vodilni in največji opazovani podrejeni proces. Skupni DB RSS iz tega ni izračunljiv, ker se deli pomnilnika preslikajo v več procesov.
+
+### Stopnjevanje in vzdrževano breme
+
+| Ponujeno zahtev/s | Okno | Uspešno do konca okna/s | p50/p95/p99 (ms) | Napake | Vrh webhook vrste |
+|---:|---:|---:|---:|---:|---:|
+| 15 | 12 s | 15,00 | 8,8 / 50,1 / 57,4 | 0 | 1 |
+| 30 | 14 s | 30,00 | 5,5 / 43,8 / 51,7 | 0 | 1 |
+| 60 | 15 s | 59,93 | 5,4 / 46,2 / 53,4 | 0 | 3 |
+| 100 | 18 s | 99,94 | 5,7 / 56,9 / 66,2 | 0 | 5 |
+| 140 | 18 s | 139,94 | 5,9 / 64,4 / 74,9 | 0 | 7 |
+| 180 | 18 s | 179,78 | 6,4 / 80,4 / 101,3 | 0 | 9 |
+| 240 | 18 s | 239,61 | 11,7 / 122,0 / 206,9 | 0 | 12 |
+| 180 | 120 s | 179,82 | 8,0 / 131,5 / 237,6 | 0 | 10 |
+| 190 | 120 s | 189,95 | 9,7 / 149,2 / 266,6 | 0 | 10 |
+| 190 (ponovitev) | 120 s | 189,90 | 11,6 / 169,7 / 376,1 | 0 | 10 |
+| 195 | 120 s | 193,56 | 12,3 / 270,1 / 1.114,6 | 82 | 10 |
+| 210 | 120 s | 208,21 | 19,0 / 465,6 / 1.202,0 | 156 | 11 |
+| 240 | 120 s | 231,80 | 30,9 / 988,0 / 2.875,5 | 792 | 13 |
+
+V kratkem obhodu je bilo 73.590 sprejetih dogodkov, prav toliko shranjenih vrstic in obračunskih enot ter 613 pričakovanih in uspešnih dostav. Nobena kratka stopnja ni presegla meril. V daljšem teku pri 240 zahtevah/s je bilo 223 omrežnih časovnih iztekov in 569 odmetov generatorja. Drugih napak HTTP ni bilo. p95 za ingest, direktno branje in dashboard je dosegel 426,2, 784,8 oziroma 3.135,0 ms. V istem teku je bilo 155.290 potrjenih dogodkov, enako število zapisanih in obračunanih, ter 1.294 uspešnih od 1.294 pričakovanih webhook dostav. Vrsta se je izpraznila v približno eni sekundi po obremenitvi.
+
+**Najvišja potrjena stabilna stopnja je 190 zahtev/s.** Oba 120-sekundna teka sta uspešno zaključila vseh 22.800 zunanjih zahtev, od tega 189,90–189,95/s znotraj okna. V vsakem je bilo sprejetih, zapisanih in obračunanih 125.400 dogodkov (1.045/s) ter uspešno dostavljenih vseh 1.045 pričakovanih obvestil. Desetsekundna okna skozi oba teka so zaključila 188,3–191,3 zahtev/s. Pri 195 zahtevah/s je 82 zahtev v zadnjih desetih sekundah ostalo neodposlanih, pri 210 zahtevah/s pa 156. Pri 210 sta tudi p95 direktnih branj in dashboarda presegla praga (441,0 in 1.105,6 ms). V vseh teh tekih se števec potrjenih dogodkov ujema z zapisi in obračunom. Razmik do prve neuspešne stopnje je 5 zahtev/s za to mešanico in dolžino okna.
+
+| Površina pri 190 zahtevah/s | p95 obeh tekov (ms) |
+|---|---:|
+| Ingest | 34,7–60,1 |
+| Branje API-ja | 195,2–214,2 |
+| Dashboard | 236,6–369,9 |
+
+| Proces | Mediana CPU pri 190 (ms/s) | Vrh RSS pri 190 (MiB) | Vrh RSS pri 240 (MiB) | Največ aktivnih / odprtih DB povezav pri 190 |
+|---|---:|---:|---:|---:|
+| API | 1.244–1.248 | 379–386 | 410 | 28–31 / 31 |
+| Dashboard | 510–515 | 694–732 | 1.070 | 0 / 0 |
+| Webhook worker | 26 | 93–95 | 95 | 0–1 / 2 |
+| Brief worker | 2 | 89–90 | 88 | 1 / 5 |
+| PostgreSQL | 5.582–5.655 | 23 vodilni / 173–177 največji podrejeni | 23 / 188 | 38 odprtih iz aplikacij skupaj |
+
+Pri 190 je webhook vrsta dosegla 10 opravil, najstarejše 1,06 s, povprečje prve in zadnje tretjine pa je ostalo okoli pet. Brief vrsta je dosegla eno opravilo, v vsakem teku jih je bilo 12 pričakovano označenih kot pretečenih. Obe vrsti sta bili prazni približno v eni sekundi po ustavitvi. Pri vzdrževanih 240 je mediana CPU PostgreSQL narasla na 7.610 ms/s, vrh na 9.461 ms/s. API je dosegel vseh 31 aktivnih povezav, generator pa mejo 192 sočasnih zahtev. p99 je od prvih do zadnjih deset sekund narasel s 74 na 3.125 ms. Webhook vrsta je ostala omejena, medtem ko so branja in strežniški dashboard presegli prage. Rezultat je meja izmerjenega lokalnega sistema. Skupni gostitelj, rastoči nabor dogodkov, simulirani provider in dve minuti opazovanja omejujejo prenos na hosted ali večurno breme. V tej fazi nastavitve poola in produkcijska koda ostajajo enake.
+
+### Regresije in odprta validacija
+
+Polni dashboard `tsc` in svež standalone build brez izključevanja testov sta uspešna. Uspešni so tudi 37 ciljnih dashboard testov, 10 integracijskih API testov in lint repozitorija. Popravki so omejeni na testne tipe, mocke in regexe za obstoječi TypeScript cilj. Lokalni Compose parser je uspešen tudi s profilom `jobs`. Dockerjev pogon se še vedno ne odziva, zato končne Linux slike in njihov zagon ostajajo odprta naloga. Produkcijske objave in objave SDK paketov ni bilo. Faza 11 se ni začela.
