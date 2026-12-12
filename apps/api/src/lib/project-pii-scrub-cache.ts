@@ -1,14 +1,22 @@
 /**
  * Cached load of project PII scrub settings for the ingest hot path.
- * On refresh failure, prefer the previous policy while this lookup still holds it.
+ * Expired, missing or invalid policies must never authorize ingest.
  */
 
 import type { PrismaClient } from "@prisma/client";
 import {
-  DEFAULT_PROJECT_PII_SCRUB_SETTINGS,
-  parseProjectPiiScrubSettings,
+  parseStoredProjectPiiScrubSettings,
   type ProjectPiiScrubSettings,
 } from "./project-pii-scrub-settings.js";
+
+class ProjectPiiPolicyUnavailable extends Error {
+  readonly statusCode = 503;
+  readonly headers = { "retry-after": "5" };
+
+  constructor() {
+    super("Project privacy policy temporarily unavailable");
+  }
+}
 
 const CACHE_TTL_MS = 60_000;
 
@@ -60,16 +68,16 @@ export async function loadProjectPiiScrubSettings(
       });
       // An update can invalidate this read while its SQL is still in flight.
       if (inFlight.get(projectId) !== load) return loadProjectPiiScrubSettings(prisma, projectId, now);
-      const settings = parseProjectPiiScrubSettings(row?.pii_scrub_settings ?? null);
+      const settings = row && parseStoredProjectPiiScrubSettings(row.pii_scrub_settings);
+      if (!settings) throw new ProjectPiiPolicyUnavailable();
       cache.set(projectId, { at: now, settings });
       return settings;
     } catch (err) {
       if (inFlight.get(projectId) !== load) return loadProjectPiiScrubSettings(prisma, projectId, now);
-      console.warn(
-        "[ingest] failed to refresh project PII scrub settings",
-        { projectId, usedCachedPolicy: hit !== undefined, err }
-      );
-      return hit?.settings ?? DEFAULT_PROJECT_PII_SCRUB_SETTINGS;
+      if (!(err instanceof ProjectPiiPolicyUnavailable)) {
+        console.warn("[ingest] failed to read project PII scrub settings", { projectId });
+      }
+      throw new ProjectPiiPolicyUnavailable();
     }
   }).finally(() => {
     if (inFlight.get(projectId) === load) inFlight.delete(projectId);

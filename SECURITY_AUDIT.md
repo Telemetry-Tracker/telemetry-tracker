@@ -155,3 +155,5 @@ V pregledanem obsegu ni bila potrjena ugotovitev Critical. Audit ne daje celovit
 - [ ] Ponovi vzdrževan mešani ingest/read/worker test, če je zahtevana celovita ponovna potrditev zmogljivosti.
 
 Spremembe so lokalne na `audit/security`. Produkcijska pripravljenost ostaja nepotrjena zaradi odprtih nalog.
+
+### Hardening 1 — A-09. Ingest zavrne manjkajoč, neveljaven ali nedosegljiv veljaven projektni pravilnik s 503 in Retry-After 5. Izrecno shranjen null še pomeni privzeti pravilnik. Po izteku TTL in lokalni invalidaciji ni rezervnega pravilnika. 10 ciljnih testov vključuje sočasni odgovor, okrevanje, izolacijo in invalidacijo. Obstoječi Core SDK odziv zabeleži brez avtomatskega ponavljanja. Med replikami ostaja veljavno dosedanje največ 60-sekundno okno svežine predpomnilnika.

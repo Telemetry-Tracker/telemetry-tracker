@@ -1,3 +1,4 @@
+import Fastify from "fastify";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import {
   clearProjectPiiScrubSettingsCache,
@@ -79,7 +80,7 @@ describe("loadProjectPiiDenyKeys", () => {
     expect(findFirst).toHaveBeenCalledTimes(2);
   });
 
-  it("uses the previously loaded policy for a failed refresh during the sweep", async () => {
+  it("rejects expired policy during a failed refresh without sharing it", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const findFirst = vi.fn()
       .mockResolvedValueOnce({ pii_scrub_settings: { denyKeys: ["private"] } })
@@ -87,13 +88,13 @@ describe("loadProjectPiiDenyKeys", () => {
     const prisma = { project: { findFirst } } as unknown as PrismaClient;
 
     await expect(loadProjectPiiDenyKeys(prisma, "project", 1_000)).resolves.toEqual(["private"]);
-    await expect(loadProjectPiiDenyKeys(prisma, "project", 61_000)).resolves.toEqual(["private"]);
+    await expect(loadProjectPiiDenyKeys(prisma, "project", 61_000)).rejects.toMatchObject({ statusCode: 503 });
     expect(projectPiiScrubCacheHas("project")).toBe(false);
-    await expect(loadProjectPiiDenyKeys(prisma, "other", 61_001)).resolves.toEqual([]);
+    await expect(loadProjectPiiDenyKeys(prisma, "other", 61_001)).rejects.toMatchObject({ statusCode: 503 });
     expect(findFirst).toHaveBeenCalledTimes(3);
   });
 
-  it("returns empty denyKeys and keeps ingest available when Prisma fails", async () => {
+  it("rejects ingest when no policy has been loaded", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const prisma = {
       project: {
@@ -101,12 +102,41 @@ describe("loadProjectPiiDenyKeys", () => {
       },
     } as unknown as PrismaClient;
 
-    await expect(loadProjectPiiDenyKeys(prisma, "proj-x")).resolves.toEqual([]);
+    await expect(loadProjectPiiDenyKeys(prisma, "proj-x")).rejects.toMatchObject({ statusCode: 503 });
     expect(warn).toHaveBeenCalled();
     expect(projectPiiScrubCacheHas("proj-x")).toBe(false);
   });
 
-  it("falls back safely for malformed stored JSON", async () => {
+  it("reports a retryable failure to concurrent callers and can recover", async () => {
+    const findFirst = vi.fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ pii_scrub_settings: null });
+    const prisma = { project: { findFirst } } as unknown as PrismaClient;
+    const api = Fastify();
+    const write = vi.fn();
+    api.post("/", async (_request, reply) => {
+      await loadProjectPiiDenyKeys(prisma, "project");
+      write();
+      return reply.code(204).send();
+    });
+    try {
+      await api.ready();
+      const responses = await Promise.all([api.inject({ method: "POST", url: "/" }),
+        api.inject({ method: "POST", url: "/" })]);
+      for (const response of responses) {
+        expect(response.statusCode).toBe(503);
+        expect(response.headers["retry-after"]).toBe("5");
+      }
+      expect(write).not.toHaveBeenCalled();
+      expect(findFirst).toHaveBeenCalledTimes(1);
+      expect((await api.inject({ method: "POST", url: "/" })).statusCode).toBe(204);
+      expect(write).toHaveBeenCalledOnce();
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("rejects malformed stored JSON", async () => {
     const prisma = {
       project: {
         findFirst: vi.fn().mockResolvedValue({
@@ -114,7 +144,7 @@ describe("loadProjectPiiDenyKeys", () => {
         }),
       },
     } as unknown as PrismaClient;
-    await expect(loadProjectPiiDenyKeys(prisma, "proj-bad")).resolves.toEqual([]);
+    await expect(loadProjectPiiDenyKeys(prisma, "proj-bad")).rejects.toMatchObject({ statusCode: 503 });
   });
 
   it("returns scrubSessionUserEmail from cached settings", async () => {
