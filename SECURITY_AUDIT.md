@@ -55,3 +55,9 @@ Popis Fastify vključuje ločene družine za auth, dashboard/exports, project ma
 ## 5. API input validation
 
 **A-06 · Informational · preverjeno na pregledanih poteh.** V runtime kodi API ni neposrednih klicev `$queryRawUnsafe` ali `$executeRawUnsafe`. Pregled sestavljalcev za Overview, errors, events, sessions in performance je ločil interne SQL vzdevke v `Prisma.raw` od vrednosti filtrov v parametriziranih predlogah. Fastify ima privzeti body limit in lokalne izjeme za avatar, source maps in MCP. Ciljni testi za razčlenjevanje errors/events/global search so uspeli v skupini 51 testov skupaj s source-map avtorizacijo. Celovita matrika nestandardnih JSON teles za vse poti ostaja izven izvedenih dinamičnih preverjanj.
+
+## 6. Rate limits and resource exhaustion
+
+**A-07 · Medium · potrjena omejitev zasnove, odprto.** Fastify limiter in projektni RPS bucket (`app.ts`, `ingest-project-rps.ts`) sta vezana na proces. Pri več replikah in brez skupne omejitve na edgeu lahko skupni promet preseže nastavljen limit na eni instanci. DB obračunske kvote so ločena kontrola. Pred večrepliknim rolloutom potrditi skupno omejitev in zaupanje v posredniške IP headerje.
+
+**A-08 · Medium · potencialno, odprto.** Ugotovitev faze 6 performance audita o kopičenju čakajočih obljub SDK ostaja pomembna pri dolgotrajnem izpadu transporta. Faza 7 že omejuje obravnavano sočasnost. Izpad z različnimi uporabniškimi transporti in runtime okolji ostaja odprto preverjanje. Preverjanje limiterja in IP ključa je uspešno prestalo 16 testov v štirih datotekah.
