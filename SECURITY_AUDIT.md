@@ -39,3 +39,9 @@ Pregled temelji na [performance auditu](PERFORMANCE_AUDIT.md), [arhitekturi](doc
 **A-02 · High · odpravljeno.** V `routes/auth.ts` je javni endpoint za obnovitev gesla pri konfiguriranem dashboard originu in `NODE_ENV` zunaj production vrnil veljavno reset poverilnico v telesu odgovora. Pri dosegljivi napačno konfigurirani namestitvi je bil možen prevzem znanega računa brez njegovega poštnega predala. Odgovor po popravku vedno ohrani generično potrditev. Enkratna poverilnica ostane v e-pošti, baza prejme zgoščeno vrednost. Lokalna regresija uporablja lažni mailer in sintetični račun. Dve testni datoteki, trije uspešni testi.
 
 **A-03 · Low · potencialno.** Veja za obstoječ račun v obnovitvi opravi dodatne DB zapise in pošiljanje e-pošte. Razlika časov odgovorov bi lahko razkrila obstoj računov. Časovnega kanala v tej fazi nismo merili. Pred spremembo preveriti porazdelitve v izoliranem okolju. Pregled sej je potrdil opaque identifikatorje, strežniški potek in preklic sej pri ponastavitvi gesla.
+
+## 3. Authorization and tenant isolation
+
+**A-04 · Informational · preverjeno.** `read-project-request.ts` z omejeno parametrizirano poizvedbo preveri članstvo in obseg projekta. Arhiviranje ima ločeno vejo. Lokalna DB regresija faze 11 potrdi dovoljeno skupino, zavrnjen tuj projekt, neusklajena headerja, arhivirano organizacijo in ohranjen fallback. Dashboard deduplikacija obsega sejo, organizacijo in projekt. Osem testov v treh datotekah je uspelo.
+
+Popis Fastify vključuje ločene družine za auth, dashboard/exports, project management, ingest, check-ins, affiliate/admin, billing in MCP. Pokritost rezultatov se nanaša na preizkušene poti. Matrika vseh poti × vlog × stanj članstva, predvsem izvozov in administrativnih kombinacij, ostaja odprta validacija.
