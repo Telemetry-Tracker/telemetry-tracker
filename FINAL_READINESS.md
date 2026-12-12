@@ -1,6 +1,6 @@
 # Telemetry Tracker — Final Integration & Production Readiness
 
-**Status izdaje: GO za preverjeni kandidat.** Za merge in produkcijsko objavo je potrebna ločena odobritev. Lokalni kandidat je na `audit/security`, izhodišče te faze je `e4fbc276`. Aktualni `origin/main@ac74dbb4` je integriran samo v audit vejo. Primerjava z `origin/develop@8a3e3180` se združi brez konflikta. Dokazi prejšnjih faz so v [performance auditu](PERFORMANCE_AUDIT.md), [security auditu](SECURITY_AUDIT.md), [hardening poročilu](SECURITY_HARDENING.md) in [SBOM](SECURITY_SBOM.cdx.json).
+**Status izdaje: GO za preverjeni kandidat.** Lastnik je odobril merge PR #1002 in kontrolirano produkcijsko izdajo. Pred mergeom se ponovno potrdita stanje zaščitenih kontrol in obnovljiv backup baze. Lokalni kandidat je na `audit/security`, izhodišče te faze je `e4fbc276`. Aktualni `origin/main@ac74dbb4` je integriran samo v audit vejo. Primerjava z `origin/develop@8a3e3180` se združi brez konflikta. Dokazi prejšnjih faz so v [performance auditu](PERFORMANCE_AUDIT.md), [security auditu](SECURITY_AUDIT.md), [hardening poročilu](SECURITY_HARDENING.md) in [SBOM](SECURITY_SBOM.cdx.json).
 
 ## Odpravljeno in preverjeno
 
@@ -18,7 +18,7 @@
 
 Za odjemalca, ki potrebuje retry, je primeren največ en poskus za eksplicitno kodo `INGEST_PII_POLICY_UNAVAILABLE` po `Retry-After` in znotraj lastnega časovnega proračuna. Prvotni poskus pri tem odgovoru telemetrije še ni zapisal. Splošni 503, timeout ali prekinjena povezava lahko nastopijo tudi po commitu, zato niso dovolj varen signal za avtomatsko ponovitev. Samodejni retry v SDK ni uveden. Zanesljivo ponavljanje po dvoumnih izidih potrebuje strežniško idempotenco surovih dogodkov.
 
-## Release blockerji
+## Zgodovinski release blockerji in pogoji za prihodnjo širitev
 
 - **Linux release artefakti.** Docker Desktop nima dostopnega socketa. Končni Linux build, runtime UID, zagoni, pregled plasti ter image scan še niso verificirani.
 - **Večreplikni javni ingress.** Projektna postgres omejitev je preverjena, splošni Fastify in predavtentikacijski limiterji ostajajo procesni. Pred povečanjem števila replik preveri skupno omejitev na obstoječem zaupnem ingressu, proxy trust in egress. Dokler je ni, velja omejitev ene replike za namestitve, ki računajo na globalni proračun teh limiterjev.
@@ -70,7 +70,7 @@ Uspelo je 64 ciljnih API in sedem ciljnih dashboard testov. Med njimi so dejansk
 
 ## Začetna odločitev po Linux validaciji
 
-**NO-GO.** [Osnutek PR #1002](https://github.com/Telemetry-Tracker/telemetry-tracker/pull/1002) cilja na `main`.
+**Zgodovinski NO-GO za prve slike.** [PR #1002](https://github.com/Telemetry-Tracker/telemetry-tracker/pull/1002) cilja na `main`.
 
 - Izolirani [Linux workflow](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49021091485) je uspešno zgradil vse tri slike linux/amd64, preveril UID 1000, zagnal API, obe različici dashboarda in štiri workerje ter potrdil odsotnost sintetičnega dotenv označevalca v končnih plasteh. Containerji so uporabili ločeno interno mrežo in sintetični PostgreSQL. Objave slik in deploymenta ni bilo.
 - Trivy je pri vseh treh slikah zavrnil kriterij High/Critical. API ima po kategorijah Debian in Node 25 + 83 najdb, od tega 1 + 3 Critical. Vsaka dashboard slika ima 44 + 37 najdb, od tega 6 + 2 Critical. To so najdbe po ciljih skena in se med slikami lahko ponavljajo. Pred izdajo preveri in odpravi prizadete komponente baznih slik ter npm runtime in znova izvedi image gate. Najdb ni dovoljeno izločiti brez utemeljene presoje.
@@ -102,4 +102,4 @@ Začetni stolpec prikazuje celoten Trivy seštevek po sliki pred deduplikacijo. 
 
 Polni CI s testi, gradnjo in preverjanjem artefaktov ter CodeQL sta uspela na preverjenem kandidatu `b83fdec2`. Docker runtime na sintetičnem PostgreSQL je potrdil migracijo in status sheme, API, obe obliki dashboarda ter štiri workerje. Railway uporablja Dockerfile privzete zagone oziroma neposredne ukaze `node`, ki jih končne slike podpirajo. Iz slike je odstranjen tudi interaktivni shell. [Polni CI](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49040881382) · [CodeQL](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49040881365).
 
-**GO za trenutni enoreplikni kandidat.** Dve ločeni opozorili iz registra npm ostajata dokumentirani zgoraj. Pri Zod še velja omejitev vhodov in avtentikacija; glob 7 ostaja v tooling poti React Native. Obstoječi vrstni red migracije in rollbacka ostaja veljaven. PR #1002 ostaja osnutek. Railway sledi `main`, zato merge in produkcijska objava zahtevata izrecno sprostitev.
+**GO za trenutni enoreplikni kandidat.** Dve ločeni opozorili iz registra npm ostajata dokumentirani zgoraj. Pri Zod še velja omejitev vhodov in avtentikacija; glob 7 ostaja v tooling poti React Native. Obstoječi vrstni red migracije in rollbacka ostaja veljaven. Railway sledi `main`. Posamične zgodovinske kontrole niso več ovira za trenutno izdajo; pogoji za večreplikno širitev ostanejo ločeni.
