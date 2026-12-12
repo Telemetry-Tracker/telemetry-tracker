@@ -1,0 +1,35 @@
+# Telemetry Tracker — security audit
+
+Izhodišče je `audit/performance@3dcb6794`. Pregled se izvaja v ločenem delovnem drevesu `audit/security`, na lokalnih sintetičnih podatkih. Referenčni okviri so [OWASP ASVS 5.0](https://owasp.org/projects/asvs), [OWASP Top 10 2025](https://top10.owasp.org/2025/0x00_2025-Introduction/) in [OWASP API Security Top 10 2023](https://owasp.org/projects/api-security-project). Poročilo beleži preverjene kontrole in omejitve pokritosti.
+
+## Načrt
+
+1. Security Architecture & Threat Modeling
+2. Authentication & Session Security
+3. Authorization & Multi-tenant Isolation
+4. API Keys & Secrets Management
+5. API Security & Input Validation
+6. Rate Limiting & Resource Exhaustion
+7. PII & Data Protection
+8. Webhooks & External Integrations
+9. Billing & Business Logic Security
+10. Frontend Security
+11. Dependencies, SDK, MCP & Infrastructure
+12. Security Regression & Final Validation
+
+Resnost je ocenjena po vplivu in predpogojih kot Critical, High, Medium, Low ali Informational. Statusi ločijo potrjeno vedenje, potencialna tveganja, odpravljene napake in nepreverjene kontrole.
+
+## 1. Arhitektura in model groženj
+
+Pregled temelji na [performance auditu](PERFORMANCE_AUDIT.md), [arhitekturi](docs/ARCHITECTURE.md), [RBAC](docs/RBAC.md), [Railway](docs/RAILWAY.md) in registraciji Fastify v `apps/api/src/app.ts`.
+
+| Meja | Identiteta in podatki | Kontrola in preostala površina |
+|---|---|---|
+| Brskalnik → Next → Fastify | Opaque seja, aktivna organizacija/projekt, RSC in server actions | HttpOnly piškotek in API preverjanje članstva. Headerji, query in izbor projekta so nezaupljivi. Deduplikacija mora vključiti identiteto. |
+| SDK → ingest | Projektni API ključ, dogodki, napake, seje, source maps | Zgoščeni ključ, omejitev aplikacije, ločena pravica source-map, planske kvote in PII scrubbing. |
+| Integracije → API | Stripe podpis, check-in token, MCP Bearer | Ločene poti, preverjanje poverilnice in scope. Javne poti imajo ločene omejitve. |
+| API/worker → PostgreSQL | Projektna telemetrija, članstvo, obračun in outbox | Aplikacijsko filtriranje, transakcije in lease. DB poverilnice so privilegirane. |
+| Worker → ponudnik | Uporabniško določene destinacije, e-pošta, Telegram, AI | Omejitve egressa in lease. Dostava prek omrežja ima dvoumne izide. |
+| Build/CI → runner | Lockfile, SDK, migracije in runtime env | Ločeni build in runner. Hosted nastavitve in dejanske Linux slike zahtevajo ločeno potrditev. |
+
+**A-01 · Informational · evidentirano.** Način namestitve in model zaupanja v edge vplivata na interpretacijo odjemalčevega IP-ja in omejitve prometa. Self-host konfiguracija izrecno nastavlja `TRUST_RAILWAY_EDGE=false`. Stanje dejanske hosted konfiguracije ostaja odprto. Primerjalno izhodišče performance audita je 190 zahtev/s pod lokalnim mešanim bremenom.
