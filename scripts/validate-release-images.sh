@@ -20,9 +20,9 @@ trap cleanup EXIT
 marker=RELEASE_SYNTHETIC_DOTENV_MARKER_8EC6B0E1
 for path in "${canary_paths[@]}"; do printf '%s\n' "$marker" > "$path"; done
 
-docker build --platform linux/amd64 -t "${images[0]}" -f apps/api/Dockerfile .
-docker build --platform linux/amd64 -t "${images[1]}" -f Dockerfile .
-docker build --platform linux/amd64 -t "${images[2]}" -f selfhost/dashboard.Dockerfile .
+docker build --pull --platform linux/amd64 -t "${images[0]}" -f apps/api/Dockerfile .
+docker build --pull --platform linux/amd64 -t "${images[1]}" -f Dockerfile .
+docker build --pull --platform linux/amd64 -t "${images[2]}" -f selfhost/dashboard.Dockerfile .
 
 for image in "${images[@]}"; do
   test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64

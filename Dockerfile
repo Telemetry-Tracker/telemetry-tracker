@@ -3,7 +3,7 @@
 # syntax = docker/dockerfile:1
 
 ARG NODE_VERSION=20
-FROM node:${NODE_VERSION}-slim AS base
+FROM node:${NODE_VERSION}-trixie-slim AS base
 
 WORKDIR /app
 
@@ -71,7 +71,14 @@ RUN pnpm --filter @telemetry-tracker/core build && \
     pnpm --filter dashboard build && \
     rm -rf apps/dashboard/.next/cache
 
-FROM node:${NODE_VERSION}-slim AS runner
+FROM debian:trixie-slim AS runner
+# Copy Node alone. Build-time package managers and their dependencies stay in the builder.
+COPY --from=base /usr/local/bin/node /usr/local/bin/node
+RUN apt-get update -qq && apt-get upgrade -y && \
+    apt-get install --no-install-recommends -y ca-certificates libstdc++6 && \
+    groupadd --gid 1000 node && useradd --uid 1000 --gid node --create-home node && \
+    rm -rf /var/lib/apt/lists/*
+
 
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \

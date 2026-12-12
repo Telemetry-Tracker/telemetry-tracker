@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-validation-${{ github.ref }}
+  group: release-validation-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -28,6 +28,8 @@ jobs:
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
         with:
           image-ref: telemetry-release-api:ci
+          format: json
+          output: trivy-api.json
           scanners: vuln,secret
           severity: HIGH,CRITICAL
           exit-code: '1'
@@ -36,6 +38,8 @@ jobs:
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
         with:
           image-ref: telemetry-release-hosted:ci
+          format: json
+          output: trivy-hosted.json
           scanners: vuln,secret
           severity: HIGH,CRITICAL
           exit-code: '1'
@@ -44,6 +48,11 @@ jobs:
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
         with:
           image-ref: telemetry-release-selfhost:ci
+          format: json
+          output: trivy-selfhost.json
           scanners: vuln,secret
           severity: HIGH,CRITICAL
           exit-code: '1'
+      - name: Summarize findings without secret contents
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 scripts/summarize-release-scan.py trivy-*.json

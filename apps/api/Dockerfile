@@ -12,7 +12,7 @@
 # Matches production (railway ssh api: node -v = v22.23.3, 2026-10-09).
 # Matches production Railpack runtime (railway ssh api: node -v = v22.23.3, 2026-10-09).
 ARG NODE_VERSION=22
-FROM node:${NODE_VERSION}-slim AS base
+FROM node:${NODE_VERSION}-trixie-slim AS base
 # Prisma needs OpenSSL at generate time and at runtime.
 RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y openssl ca-certificates && \
@@ -33,7 +33,14 @@ RUN pnpm --filter api build
 RUN pnpm --filter api deploy --prod /out && \
     cd /out && node node_modules/prisma/build/index.js generate
 
-FROM base AS runner
+FROM debian:trixie-slim AS runner
+# Copy Node alone. Build-time package managers and their dependencies stay in the builder.
+COPY --from=base /usr/local/bin/node /usr/local/bin/node
+RUN apt-get update -qq && apt-get upgrade -y && \
+    apt-get install --no-install-recommends -y ca-certificates openssl libstdc++6 && \
+    groupadd --gid 1000 node && useradd --uid 1000 --gid node --create-home node && \
+    rm -rf /var/lib/apt/lists/*
+
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /out /app

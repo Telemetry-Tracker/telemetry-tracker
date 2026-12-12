@@ -5,7 +5,7 @@
 # standalone server (traced node_modules only) and runs it as the unprivileged `node` user.
 
 ARG NODE_VERSION=20
-FROM node:${NODE_VERSION}-slim AS build
+FROM node:${NODE_VERSION}-trixie-slim AS build
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 RUN apt-get update -qq && \
@@ -36,7 +36,14 @@ RUN pnpm --filter @telemetry-tracker/core build && \
     pnpm --filter dashboard build && \
     rm -rf apps/dashboard/.next/cache
 
-FROM node:${NODE_VERSION}-slim AS runner
+FROM debian:trixie-slim AS runner
+# Copy Node alone. Build-time package managers and their dependencies stay in the builder.
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
+RUN apt-get update -qq && apt-get upgrade -y && \
+    apt-get install --no-install-recommends -y ca-certificates libstdc++6 && \
+    groupadd --gid 1000 node && useradd --uid 1000 --gid node --create-home node && \
+    rm -rf /var/lib/apt/lists/*
+
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     HOSTNAME=0.0.0.0 \
