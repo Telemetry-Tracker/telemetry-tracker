@@ -59,3 +59,14 @@ The business outbox uses a stable, opaque dedupe key and commits together with t
 - Unjica: use a dedicated LOGIN without inherited application roles, database CONNECT only and no raw table access. Set a password through the DB admin UI or psql `\password` (not a command argument or source file). Run `psql -X -v ON_ERROR_STOP=1 -v reader_role=... -v internal_emails=... -f docs/business-telegram/unjica.sql` as owner on the existing Unjica database. Set `internal_emails` to an approved comma-separated, lowercase list without spaces (empty string if none). Verify as that LOGIN that `SELECT business_digest.metrics(CURRENT_DATE)` succeeds and selecting from `subscribers` or `newsletter_sends` fails. Do not copy DB owner credentials. Store the dedicated TLS-verified URL with `sslmode=require` as `BUSINESS_UNJICA_READ_URL` on the existing worker. The count of sent editions is based on the newsletter ledger, not proof of delivery/open per recipient.
 - Besedolov: keep PostgreSQL private. Deploy the companion backend PR with its existing-API aggregate route initially disabled. Set a separate random 32-byte lowercase hex secret as `BUSINESS_DIGEST_READ_TOKEN` on the existing Besedolov API and the same value as `BUSINESS_BESEDOLOV_READ_TOKEN` on the existing TT worker. The token can only read the current board's aggregate; it is not an administrator token. Optional `BUSINESS_DIGEST_INTERNAL_EMAILS` on Besedolov is a CSV of known test addresses. The report excludes system accounts and admins; guests with a valid word may count as active, but are never counted as account registrations.
 - Missing/unreachable sources print “ni preverjenih podatkov” and never block the other project's section. To disable one source remove its variable and revoke only its dedicated credential. No customer data or real checkout is needed to test Telegram.
+
+### Hosted Telemetry Tracker billing alerts
+
+For immediate alerts from Telemetry Tracker's own billing, set
+`NATIVE_BILLING_ALERT_PROJECT_ID` on the API to an operator-owned project.
+Create separate existing **Event received** rules under that project for app
+`Telemetry Tracker`, environment `production`, and events `checkout_started`
+and `payment_succeeded`, with the producer-receipt requirement on and only the
+chosen Telegram destination. These signals come from the hosted server's live
+Stripe checkout and paid invoice handlers, not from web analytics. No daily
+digest, new destination, new worker, or ingest key is required.
