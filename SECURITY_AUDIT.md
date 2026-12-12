@@ -77,3 +77,9 @@ Hladen zagon, eksplicitna invalidacija ali predhodno izpraznjen predpomnilnik š
 ## 9. Billing and business logic
 
 **A-12 · Medium · potrjena pogojna kontrola, odprto.** Stripe endpoint v `stripe-webhook.ts` preveri podpis na surovem telesu pred obdelavo. Skupni DB claim in deduplikacija se izvajata le z vključenim `AFFILIATES_ENABLED`. Pri izklopljeni zastavici se ponovljena veljavna dostava posreduje handlerju. Poslovna škoda je odvisna od idempotentnosti posameznega handlerja in ni bila potrjena. Pred odklopom kontrole od affiliate zastavice potrditi obstoječe učinke in recovery handlerjev. Podpisane sintetične dostave, sočasni claim, ponovni prevzem, plan enforcement in route limiter so skupaj prestali 18 testov v štirih datotekah na izoliranem PostgreSQL.
+
+## 10. Frontend security
+
+**A-13 · Low · utrjeno.** Stran `/reset-password` sprejema občutljiv token v URL-ju. Brez eksplicitne politike je od uporabniškega agenta in cilja odvisno, ali bo URL posredovan prek Refererja, zlasti pri zahtevah z istim originom. Dodan je ciljni `Referrer-Policy: no-referrer`. En test Next konfiguracije in osem obstoječih API testov za CORS in security headers je uspelo. Kontrola ne dodaja omrežnih zahtev.
+
+Sejni piškotek uporablja SameSite, mutacije dashboarda uporabljajo server actions, API pa Bearer avtentikacijo. Odprta ostajata pregled efektivne CSP v brskalniku na hosted in sistematična validacija vseh preusmeritev oziroma prikazov nezaupanja vrednih podatkov.
