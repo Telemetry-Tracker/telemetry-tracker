@@ -89,6 +89,7 @@ export default async function OrganizationSettingsPage({
       ? (organizations.find((o) => o.id === effectiveOrgId)?.name ?? "Selected organization")
       : null;
 
+  const onboarding = !paidPlan && !effectiveProjectId && organizations.length <= 1;
   const createOrganizationFields = <CreateOrganizationForm planIntent={paidPlan} />;
 
   return (
@@ -98,8 +99,10 @@ export default async function OrganizationSettingsPage({
       </Suspense>
       <ScrollToHash />
       <SettingsPageHeader
-        title="Organization"
-        description="An organization is the top-level workspace: members, billing, and projects. Switch organizations from the header. Add projects here or create another organization when you need a separate workspace."
+        title={onboarding ? "Get started" : "Organization"}
+        description={onboarding
+          ? "Create your project, connect an application, and send your first event."
+          : "An organization is the top-level workspace: members, billing, and projects. Switch organizations from the header. Add projects here or create another organization when you need a separate workspace."}
       />
 
       {permissionsUnknown ? (
@@ -136,7 +139,7 @@ export default async function OrganizationSettingsPage({
         />
       ) : null}
 
-      {effectiveOrgId && activeOrgName ? (
+      {!onboarding && effectiveOrgId && activeOrgName ? (
         <div className="mb-6">
           <OrganizationRenameSection
             organizationId={effectiveOrgId}
@@ -146,7 +149,7 @@ export default async function OrganizationSettingsPage({
         </div>
       ) : null}
 
-      {effectiveOrgId ? (
+      {!onboarding && effectiveOrgId ? (
         <div className="mb-6 flex max-w-2xl flex-col gap-3 rounded-xl border border-border bg-surface/40 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <p className="m-0 text-sm text-muted-foreground">
             Use this page to{" "}
@@ -194,6 +197,7 @@ export default async function OrganizationSettingsPage({
             {canCreateProject ? (
               <form action={createProjectAction} className="flex flex-col gap-3">
                 <input type="hidden" name="organizationId" value={effectiveOrgId} />
+                {onboarding ? <input type="hidden" name="onboarding" value="1" /> : null}
                 <label className="text-[13px] text-muted-foreground" htmlFor="proj-name">
                   Project name
                 </label>
@@ -235,13 +239,13 @@ export default async function OrganizationSettingsPage({
             )}
           </Section>
           </div>
-        ) : (
+        ) : !onboarding ? (
           <p className="text-sm text-muted-foreground" role="status">
             Create an organization first—then you can add projects to it.
           </p>
-        )}
+        ) : null}
 
-        {organizations.length > 0 ? (
+        {onboarding && effectiveOrgId ? null : organizations.length > 0 ? (
           <details className="group overflow-hidden rounded-xl border border-border bg-surface/40 open:border-brand/30">
             <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-foreground marker:content-none [&::-webkit-details-marker]:hidden">
               <span className="underline decoration-muted-foreground/50 underline-offset-2 group-open:no-underline">
@@ -267,7 +271,7 @@ export default async function OrganizationSettingsPage({
         />
       ) : null}
 
-      {effectiveOrgId && activeOrgName ? (
+      {!onboarding && effectiveOrgId && activeOrgName ? (
         <OrganizationArchiveSection
           organizationId={effectiveOrgId}
           organizationName={activeOrgName}

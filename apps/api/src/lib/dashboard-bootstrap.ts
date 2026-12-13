@@ -31,6 +31,7 @@ export type DashboardBootstrapPayload = {
     organizationId: string;
   }[];
   navScope: { apps: string[]; environments: string[] };
+  onboardingProjectId?: string;
   user: DashboardBootstrapUser;
 };
 
@@ -111,6 +112,7 @@ export async function buildDashboardBootstrap(
     payload: {
       organizations: workspace.organizations,
       projects: workspace.projects,
+      ...(workspace.onboardingProjectId ? { onboardingProjectId: workspace.onboardingProjectId } : {}),
       navScope,
       user,
     },

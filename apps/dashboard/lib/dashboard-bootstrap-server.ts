@@ -21,6 +21,7 @@ export type DashboardBootstrapData = {
   }[];
   navScope: { apps: string[]; environments: string[] };
   user: DashboardUser;
+  onboardingProjectId?: string;
 };
 
 async function loadDashboardBootstrapFromApi(): Promise<DashboardBootstrapData | null> {
@@ -46,6 +47,7 @@ async function loadDashboardBootstrapFromApi(): Promise<DashboardBootstrapData |
       slug: string;
       organizationId?: string;
     }[];
+    onboardingProjectId?: string;
     navScope?: { apps?: string[]; environments?: string[] };
     user?: { id: string; email: string; displayName: string | null; avatarUrl?: string | null };
   };
@@ -98,7 +100,7 @@ async function loadDashboardBootstrapFromApi(): Promise<DashboardBootstrapData |
     envCount: navScope.environments.length,
   });
 
-  return { organizations, projects, navScope, user };
+  return { organizations, projects, navScope, user, onboardingProjectId: data.onboardingProjectId };
 }
 
 async function bootstrapInflightParts(): Promise<{
