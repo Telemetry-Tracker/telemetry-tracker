@@ -70,3 +70,17 @@ Tačkov prvi preizkus je na obeh širinah potrdil 14 od 16 ugotovitev in podal p
 | Navigacija | Dolgo ime in naslov ostaneta znotraj menija. Na mobilni širini skrit stranski meni po zaprtju ne sega na stran in njegov uporabniški gumb ni viden. |
 
 Ciljni Vitest je opravil 22 testov v treh datotekah. Rezultati veljajo za navedeni interni ponovni preizkus. Tačkova neodvisna ponovitev na tej reviziji in zunanji scenariji iz matrike ostajajo odprti.
+
+## Zaključek audita in produkcijska izdaja
+
+Tačko je na commitu `7a7fbf6e` neodvisno ponovil vseh pet popravkov na namizni in mobilni širini. Vsi so uspeli, končno priporočilo je bilo **GO**. [PR #1010](https://github.com/Telemetry-Tracker/telemetry-tracker/pull/1010)
+
+GitHub CI, CodeQL, pregled in Linux validacija slik so bili uspešni pred združitvijo. PR je bil 13. decembra 2026 ob 23.28 po času Europe/Ljubljana združen v `main` kot `59c33000`. [GitHub CI](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49171162991) · [Linux validacija](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49171162964)
+
+Neodvisno preverjanje je pustilo eno neblokirajočo težavo. Escape zapre uporabniški meni, fokus pa se ne vrne na njegov gumb. [Backlog #1011](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/1011)
+
+Railway je na `59c33000` uspešno objavil API, dashboard, alert-webhook-worker in oba cron servisa. Produkcijski API poroča različico `1.22.42`, zdravo bazo in zdrav evaluator. Pri zagonu je Prisma našla 62 migracij, brez čakajočih migracij.
+
+Produkcijski smoke s sintetičnim računom je potrdil registracijo, ponovno prijavo in nadaljevanje onboardinga do organizacije, projekta in ključa. Že objavljeni Core SDK je zapisal prvi dogodek, čarovnik ga je zaznal in Overview se je odprl. Mobilni Chromium je potrdil View setup brez osvežitve, napako in fokus ob decimalnem intervalu v Check-ins ter napako in fokus ob napačnem trenutnem geslu. Po preizkusu je bil testni ključ preklican, projekt in organizacija arhivirana, seja pa odjavljena.
+
+**UX audit zaključen.** Omejitve pokritosti iz matrike veljajo tudi po produkcijskem smoke testu.
