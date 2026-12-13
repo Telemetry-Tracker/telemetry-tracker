@@ -7,10 +7,10 @@ Izhodišče je inventar 43 poti iz [UX_AUDIT.md](UX_AUDIT.md). Oznake TT-QA so i
 | UX-01 | Popravljeno. Telegram in drugi delivery obrazci dovolijo poskus oddaje ob manjkajočih vrednostih. Telegram pokaže trajni primer URL-ja in Chat ID-ja, napako ob polju ter fokus. Vnos ostane po zavrnitvi. | Chromium, namizno in iPhone 13. Prazen in neveljaven Chat ID, fokus, ohranjen vnos, uspešna konfiguracija. |
 | UX-02 | Popravljeno. Ustvarjanje projekta pokaže omejitev paketa ali manjkajočo pravico, ohrani osnutek in potrdi uspeh. | OWNER v Chromiumu. Omejitev FREE, simuliran HTTP 503, prikaz obeh napak, ohranjen vnos in prvi projekt v onboardingu. |
 | UX-03 | Popravljeno skupaj s TT-QA-06. Čarovnik uporablja javni ingest URL namestitve. Pri manjkajoči konfiguraciji poda nadomestni naslov z navodilom. | Mobilni Connect wizard do prvega dogodka tudi na končni self-hosted Docker sliki. Regresijski testi za predoglede vseh osmih frameworkov. |
-| UX-04 | Popravljeno. Čarovnik uporabi obstoječo pravico za registracijo aplikacij in ključev. VIEWER dobi razlago in še vedno vidi navodila. | OWNER v onboardingu. Mobilni EDITOR vidi Continue, VIEWER dobi napotilo. |
-| UX-05 | Popravljeno. Check-ins prikazuje meje in primere ob polju, označi neveljaven interval, cron ali časovno cono, razloči neuspeh in uspeh. API dodaja identifikator polja za neveljavne urnike ali destinacije. | Brskalnik in regresijski test. Neveljaven IANA vnos ostane fokusiran, popravljena vrednost Europe/Ljubljana uspešno shrani monitor. |
+| UX-04 | Popravljeno. Čarovnik uporabi obstoječo pravico za registracijo aplikacij in ključev. VIEWER dobi razlago in še vedno vidi navodila. | OWNER v onboardingu. Mobilni EDITOR vidi Continue. VIEWER dobi napotilo, View setup pa odpre navodila brez osvežitve na obeh širinah. |
+| UX-05 | Popravljeno. Check-ins prikazuje meje in primere ob polju, označi neveljaven interval, cron ali časovno cono, razloči neuspeh in uspeh. API dodaja identifikator polja za neveljavne urnike ali destinacije. | Brskalnik in regresijski test. Neveljaven IANA vnos in decimalni interval označita ustrezno polje. Preklop v obe smeri prezre skriti neveljavni osnutek; oddaja uporablja samo aktivni urnik. Potrjeno na obeh širinah in z regresijskima testoma. |
 | UX-06 | Popravljeno. Preklic MCP tokena imenuje token in zahteva potrditev. Ob uspehu je prikazano obvestilo. | Lokalni Chromium. Ustvarjanje tokena, zavrnitev potrditve in potrjen preklic. Regresija preveri, da zavrnitev ne pokliče strežniške akcije. |
-| UX-07 | Popravljeno. Neskladni gesli se označita ob potrditvi, krajše geslo ob novem geslu. Odgovor o rezultatu ostane v razdelku. | Lokalni Chromium. Neskladni gesli in fokus potrditve. |
+| UX-07 | Popravljeno. Neskladni gesli se označita ob potrditvi, krajše geslo ob novem geslu. Odgovor o rezultatu ostane v razdelku. | Lokalni Chromium. Neskladni gesli fokusirata potrditev. Napačno trenutno geslo dobi napako in fokus ob trenutnem geslu, popravek pa uspe na obeh širinah. |
 | UX-08 | Popravljeno. Obnova gesla poveže napako z e-poštnim poljem in fokusom. Odziv za veljaven naslov ostane generičen. | Lokalni Chromium. Neveljavna vrednost in generičen uspeh za sintetični naslov. |
 | UX-09 | Popravljeno. Agent access prikaže različne naslednje korake za manjkajočo pravico, izklopljen MCP, sejo in začasno napako. | Mobilni VIEWER z omogočenim MCP potrdi sporočilo 403. Ostale različice odgovora so pregledane po kodi. |
 | TT-QA-01 | Popravljeno. Novice ostanejo neoznačene. API sprejme privolitev samo ob izrecnem `true`. | Tipkovnica in neuspešna oddaja na obeh širinah. Lokalni API zahtevek brez parametra in preverjen zapis v PostgreSQL. |
@@ -55,3 +55,18 @@ Dashboard Vitest za nadaljevanje je izvedel 46 testov v osmih datotekah. Affilia
 ### Končna self-hosted slika
 
 Zgrajena sta bila dejanska Linux/ARM64 API in dashboard runner iz repozitorijskih Dockerfile-ov. Izolirani Compose projekt je zagnal PostgreSQL, API, dashboard in evaluator. API je uspešno uporabil vseh 62 migracij. API, dashboard in evaluator so tekli z UID 1000. Healthchecka API-ja in dashboarda sta uspela. Mobilni Chromium je v kontejnerjih izvedel registracijo, prvo organizacijo, projekt, Connect, ustvarjanje ključa in prvi dogodek prek javnega URL-ja lastne namestitve. Evaluator je opravil prvi cikel brez zunanjega pošiljanja.
+
+
+## Ponovitev po neodvisnem Tačkovem pregledu
+
+Tačkov prvi preizkus je na obeh širinah potrdil 14 od 16 ugotovitev in podal priporočilo NO-GO. Spodaj je ciljni interni ponovni preizkus petih konkretnih težav iz pregleda. Izveden je bil v Chromiumu pri 1440 × 900 in z emulacijo iPhone 13, z lokalnim dashboardom, API-jem in sintetičnimi podatki.
+
+| Površina | Rezultat na obeh širinah |
+|---|---|
+| Connect kot VIEWER (UX-04) | Klik View setup takoj pokaže navodila za obstoječo aplikacijo. |
+| Check-ins (UX-05, TT-QA-03) | Vrednost 300.5 ostane v polju. Ob polju je sporočilo, da so dovoljene cele sekunde, in polje dobi fokus. |
+| Check-ins (UX-05, TT-QA-03) | Interval → Cron uspe s skritim decimalnim intervalom. Cron → Interval uspe s skritima napačnima cron izrazom in časovno cono. Regresijska testa preverita tudi odsotnost neaktivnih polj v zahtevku. |
+| Menjava gesla (UX-07, TT-QA-03) | Napačno trenutno geslo ostane v polju, ki dobi vezano napako in fokus. Ponovna oddaja s pravilnim trenutnim geslom uspe. |
+| Navigacija | Dolgo ime in naslov ostaneta znotraj menija. Na mobilni širini skrit stranski meni po zaprtju ne sega na stran in njegov uporabniški gumb ni viden. |
+
+Ciljni Vitest je opravil 22 testov v treh datotekah. Rezultati veljajo za navedeni interni ponovni preizkus. Tačkova neodvisna ponovitev na tej reviziji in zunanji scenariji iz matrike ostajajo odprti.

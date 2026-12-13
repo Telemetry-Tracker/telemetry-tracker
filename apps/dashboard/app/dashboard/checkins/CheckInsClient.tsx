@@ -39,6 +39,8 @@ export function CheckInsClient({ initial }: { initial: Data }) {
       catch { errors.timezone = "Enter an IANA time zone, for example Europe/Ljubljana."; }
     } else if (!config.interval_seconds || config.interval_seconds < 300 || config.interval_seconds > 366 * 86400) {
       errors.interval_seconds = "Enter an interval between 300 and 31,622,400 seconds.";
+    } else if (!Number.isInteger(config.interval_seconds)) {
+      errors.interval_seconds = "Enter a whole number of seconds.";
     }
     const firstInvalid = formElement.querySelector<HTMLInputElement>(":invalid");
     if (firstInvalid?.name === "grace_seconds") errors.grace_seconds = "Enter between 60 and 86,400 seconds.";
@@ -49,8 +51,12 @@ export function CheckInsClient({ initial }: { initial: Data }) {
       (firstField ? formElement.querySelector<HTMLInputElement>(`[name="${firstField}"]`) : firstInvalid)?.focus();
       return;
     }
+    const { interval_seconds, cron_expr, timezone, ...common } = config;
+    const payload = config.schedule_type === "CRON"
+      ? { ...common, cron_expr, timezone }
+      : { ...common, interval_seconds };
     void submission.submit(async () => {
-      const result = await saveCheckInAction(editing, config);
+      const result = await saveCheckInAction(editing, payload);
       if (!result.ok) {
         const field = result.field;
         if (field === "cron_expr" || field === "destination_ids" || field === "timezone") {
@@ -111,7 +117,7 @@ export function CheckInsClient({ initial }: { initial: Data }) {
         <select className={inputClass} value={config.schedule_type} onChange={e => setConfig({ ...config, schedule_type: e.target.value as Config["schedule_type"] })}><option value="INTERVAL">Interval</option><option value="CRON">Cron</option></select>
       </Field>
       {config.schedule_type === "INTERVAL" ? (
-        <Field label="Interval (seconds, minimum 300)" required hint="Runs must be at least five minutes apart." error={fieldErrors.interval_seconds}>
+        <Field label="Interval (seconds, minimum 300)" required hint="Use whole seconds. Runs must be at least five minutes apart." error={fieldErrors.interval_seconds}>
           <input name="interval_seconds" className={inputClass} type="number" min={300} max={366 * 86400} value={config.interval_seconds ?? 300} onChange={e => setConfig({ ...config, interval_seconds: Number(e.target.value) })} />
         </Field>
       ) : <>

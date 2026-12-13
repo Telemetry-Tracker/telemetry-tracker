@@ -1207,7 +1207,7 @@ export async function fetchAuthSessionsAction(): Promise<FetchAuthSessionsResult
 export async function changePasswordAction(
   currentPassword: string,
   newPassword: string
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true } | { ok: false; error: string; field?: "currentPassword" }> {
   const res = await dashboardApiFetch(
     "/api/auth/change-password",
     {
@@ -1218,7 +1218,10 @@ export async function changePasswordAction(
     { omitOrganizationHeader: true, omitProjectHeader: true }
   );
   if (!res.ok) {
-    return { ok: false, error: await readApiError(res) };
+    const error = await readApiError(res);
+    return res.status === 401 && error === "Current password is incorrect"
+      ? { ok: false, error, field: "currentPassword" }
+      : { ok: false, error };
   }
   revalidatePath("/dashboard/settings/security");
   return { ok: true };

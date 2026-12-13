@@ -46,4 +46,40 @@ describe("Check-ins dashboard", () => {
     expect(save).toHaveBeenCalledWith(null, expect.objectContaining({ name: "Nightly backup", timezone: "Europe/Ljubljana" }));
   });
 
+  it.each(["CRON", "INTERVAL"] as const)("sends only %s schedule fields when the hidden draft is invalid", async (type) => {
+    save.mockResolvedValue({ ok: true });
+    action.mockResolvedValue({ monitors: [], canEdit: true, evaluator: "ok" });
+    render(<CheckInsClient initial={{ monitors: [], canEdit: true, evaluator: "ok", apiBaseUrl: "https://api.example" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create monitor" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Nightly backup" } });
+    const schedule = screen.getByRole("combobox", { name: "Schedule type" });
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+    await waitFor(() => expect(button.disabled).toBe(false));
+
+    if (type === "CRON") {
+      const interval = screen.getByRole("spinbutton", { name: /Interval/ });
+      fireEvent.change(interval, { target: { value: "300.5" } });
+      fireEvent.click(button);
+      expect(screen.getByText("Enter a whole number of seconds.")).toBeTruthy();
+      expect(document.activeElement).toBe(interval);
+      expect(save).not.toHaveBeenCalled();
+    } else {
+      fireEvent.change(schedule, { target: { value: "CRON" } });
+      fireEvent.change(screen.getByRole("textbox", { name: "IANA time zone" }), { target: { value: "Not/AZone" } });
+    }
+
+    fireEvent.change(schedule, { target: { value: type } });
+    fireEvent.click(button);
+    await screen.findByText("Monitor created.");
+    const payload = save.mock.calls[0]?.[1];
+    if (type === "CRON") {
+      expect(payload).toMatchObject({ schedule_type: type, cron_expr: "*/5 * * * *", timezone: "UTC" });
+      expect(payload).not.toHaveProperty("interval_seconds");
+    } else {
+      expect(payload).toMatchObject({ schedule_type: type, interval_seconds: 300 });
+      expect(payload).not.toHaveProperty("cron_expr");
+      expect(payload).not.toHaveProperty("timezone");
+    }
+  });
+
 });

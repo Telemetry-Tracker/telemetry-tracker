@@ -117,6 +117,7 @@ export default async function ConnectApplicationPage({
         </Link>
       </p>
       <ConnectApplicationClient
+        key={JSON.stringify([resumeApp, viewOnly])}
         initialApps={loaded.apps}
         initialKeys={loaded.keys}
         resumeApp={resumeApp}

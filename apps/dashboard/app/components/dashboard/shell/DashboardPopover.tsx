@@ -22,12 +22,14 @@ import { cn } from "@/lib/utils";
 export function DashboardPopover({
   trigger,
   align = "left",
+  triggerClassName,
   width = "w-72",
   children,
   onOpenChange,
 }: {
   trigger: (toggle: () => void, open: boolean) => ReactNode;
   align?: "left" | "right";
+  triggerClassName?: string;
   width?: string;
   children: (close: () => void) => ReactNode;
   onOpenChange?: (open: boolean) => void;
@@ -113,7 +115,7 @@ export function DashboardPopover({
 
   return (
     <>
-      <div ref={refs.setReference} className="relative inline-flex shrink-0">
+      <div ref={refs.setReference} className={cn("relative inline-flex shrink-0", triggerClassName)}>
         {trigger(toggle, open)}
       </div>
       {panel}

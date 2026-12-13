@@ -39,6 +39,7 @@ export function SecuritySettingsClient({
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [currentPasswordError, setCurrentPasswordError] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [newPasswordError, setNewPasswordError] = useState("");
   const passwordSubmission = useFormSubmission();
@@ -51,6 +52,7 @@ export function SecuritySettingsClient({
 
   function resetPasswordForm() {
     setCurrentPassword("");
+    setCurrentPasswordError("");
     setNewPassword("");
     setConfirmPassword("");
     setPasswordError("");
@@ -80,7 +82,13 @@ export function SecuritySettingsClient({
     }
     void passwordSubmission.submit(async () => {
       const result = await changePasswordAction(currentPassword, newPassword);
-      if (!result.ok) return { kind: "error", message: result.error };
+      if (!result.ok) {
+        if (result.field === "currentPassword") {
+          setCurrentPasswordError(result.error);
+          document.getElementById("current-password")?.focus();
+        }
+        return { kind: "error", message: result.error };
+      }
       resetPasswordForm();
       await refreshSessions();
       router.refresh();
@@ -133,9 +141,9 @@ export function SecuritySettingsClient({
             >
               {showPasswordForm ? (
                 <div className="space-y-3">
-                  <Field label="Current password" required>
-                    <SettingsInput type="password" autoComplete="current-password" value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)} disabled={changingPassword} />
+                  <Field label="Current password" required error={currentPasswordError}>
+                    <SettingsInput id="current-password" type="password" autoComplete="current-password" value={currentPassword}
+                      onChange={(e) => { setCurrentPassword(e.target.value); setCurrentPasswordError(""); }} readOnly={changingPassword} />
                   </Field>
                   <Field label="New password" required hint="Use at least eight characters." error={newPasswordError}>
                     <SettingsInput id="new-password" type="password" autoComplete="new-password" value={newPassword}

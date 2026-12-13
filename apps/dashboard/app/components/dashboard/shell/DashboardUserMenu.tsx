@@ -100,6 +100,7 @@ export function DashboardUserMenu({
     <DashboardPopover
       align={isSidebar ? "left" : "right"}
       width="w-72"
+      triggerClassName={isSidebar ? "flex w-full min-w-0" : undefined}
       trigger={(toggle, open) => (
         <button
           type="button"
@@ -109,7 +110,7 @@ export function DashboardUserMenu({
           aria-label={`Account menu, ${name}`}
           className={
             isSidebar
-              ? "flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left text-xs text-foreground hover:bg-muted/70"
+              ? "flex w-full min-w-0 items-center gap-2 rounded-lg px-1 py-1 text-left text-xs text-foreground hover:bg-muted/70"
               : "flex items-center gap-1.5 rounded-full border border-border bg-surface/60 p-1 pr-2 text-xs text-foreground hover:bg-surface"
           }
         >
