@@ -276,7 +276,7 @@ const conditionsSchema = z
 
 const destinationIdSchema = z.union([
   z.literal(PROJECT_EMAIL_DESTINATION_ID),
-  z.string().uuid(),
+  z.guid(),
 ]);
 
 const destinationIdsSchema = z

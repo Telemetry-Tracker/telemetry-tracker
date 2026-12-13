@@ -16,7 +16,7 @@ const uploadBodySchema = z.object({
   release: z.string().min(1).max(256).refine((value) => value.trim().length > 0),
   bundle_url: z.string().min(1).max(2048).refine((value) => value.trim().length > 0),
   /** Source map JSON as a string or parsed object. */
-  content: z.union([z.string().min(1), z.record(z.unknown())]),
+  content: z.union([z.string().min(1), z.record(z.string(), z.unknown())]),
 });
 
 export type SourceMapUploadInput = z.infer<typeof uploadBodySchema>;
