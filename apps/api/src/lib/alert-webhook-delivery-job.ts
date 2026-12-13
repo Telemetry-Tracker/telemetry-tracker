@@ -1,5 +1,5 @@
 /**
- * Postgres-backed alert webhook delivery queue (claim / lease), mirroring brief-generation-job.
+ * Postgres-backed alert webhook delivery queue (claim / lease).
  */
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { AlertWebhookDeliveryStatus } from "@prisma/client";

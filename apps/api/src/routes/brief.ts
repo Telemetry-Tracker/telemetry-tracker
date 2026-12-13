@@ -46,6 +46,17 @@ export async function briefRoutes(
       return reply.status(403).send({ error: "Not a member of this organization" });
     }
 
+    if (result.status === "ok") {
+      getBriefServedMetaStore().store(session.userId, {
+        requestId: result.requestId,
+        snapshotHash: result.snapshotHash,
+        organizationId,
+        projects: result.brief.projects.map(({ projectId, generatedThrough }) => ({
+          projectId,
+          generatedThrough,
+        })),
+      });
+    }
     return reply.status(result.httpStatus).send(result);
   });
 

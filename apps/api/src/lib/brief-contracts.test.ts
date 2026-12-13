@@ -1,19 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   BRIEF_MAX_CANDIDATES_PER_LIST,
-  BRIEF_RESPONSE_SCHEMA_VERSION,
   BRIEF_SCHEMA_VERSION,
 } from "./brief-constants.js";
 import {
   acknowledgeBriefRequestSchema,
-  briefActionSchema,
   briefSnapshotRequestSchema,
   parseAcknowledgeBriefRequest,
   parseBriefSnapshotRequest,
-  parseWorkspaceBriefResponse,
   projectSnapshotSchema,
-  workspaceBriefOkResponseSchema,
-  workspaceBriefResponseSchema,
 } from "./brief-contracts.js";
 
 const PROJECT_ID = "a0000000-0000-4000-8000-000000000001";
@@ -167,103 +162,6 @@ describe("briefSnapshotRequestSchema", () => {
   });
 });
 
-describe("briefActionSchema", () => {
-  it("parses open_error_group actions", () => {
-    const parsed = briefActionSchema.safeParse({
-      type: "open_error_group",
-      projectId: PROJECT_ID,
-      errorGroupId: ERROR_GROUP_ID,
-    });
-    expect(parsed.success).toBe(true);
-  });
-
-  it("rejects actions with href", () => {
-    const parsed = briefActionSchema.safeParse({
-      type: "open_overview",
-      projectId: PROJECT_ID,
-      href: "/dashboard/overview",
-    });
-    expect(parsed.success).toBe(false);
-  });
-});
-
-describe("workspaceBriefResponseSchema", () => {
-  it("requires generatedThrough on every project", () => {
-    const parsed = workspaceBriefResponseSchema.safeParse({
-      schemaVersion: BRIEF_RESPONSE_SCHEMA_VERSION,
-      requestId: REQUEST_ID,
-      generatedAt: "2026-07-14T12:00:00.000Z",
-      workspace: { title: "Workspace brief" },
-      projects: [
-        {
-          projectId: PROJECT_ID,
-          generatedThrough: "2026-07-14T12:00:00.000Z",
-          significance: "none",
-          collapsedLabel: "Nothing important happened.",
-        },
-      ],
-    });
-    expect(parsed.success).toBe(true);
-  });
-
-  it("rejects projects missing generatedThrough", () => {
-    const parsed = workspaceBriefResponseSchema.safeParse({
-      schemaVersion: BRIEF_RESPONSE_SCHEMA_VERSION,
-      requestId: REQUEST_ID,
-      generatedAt: "2026-07-14T12:00:00.000Z",
-      workspace: { title: "Workspace brief" },
-      projects: [
-        {
-          projectId: PROJECT_ID,
-          significance: "none",
-          collapsedLabel: "Nothing important happened.",
-        },
-      ],
-    });
-    expect(parsed.success).toBe(false);
-  });
-
-  it("parseWorkspaceBriefResponse returns ok for valid input", () => {
-    const result = parseWorkspaceBriefResponse({
-      schemaVersion: BRIEF_RESPONSE_SCHEMA_VERSION,
-      requestId: REQUEST_ID,
-      generatedAt: "2026-07-14T12:00:00.000Z",
-      workspace: { title: "Workspace brief" },
-      projects: [
-        {
-          projectId: PROJECT_ID,
-          generatedThrough: "2026-07-14T12:00:00.000Z",
-          significance: "high",
-          collapsedLabel: "3 issues need attention",
-          suggestedNextStep: {
-            type: "open_errors",
-            projectId: PROJECT_ID,
-          },
-        },
-      ],
-    });
-    expect(result.ok).toBe(true);
-  });
-
-  it("rejects unknown keys on workspace brief responses", () => {
-    const parsed = workspaceBriefResponseSchema.safeParse({
-      schemaVersion: BRIEF_RESPONSE_SCHEMA_VERSION,
-      requestId: REQUEST_ID,
-      generatedAt: "2026-07-14T12:00:00.000Z",
-      workspace: { title: "Workspace brief", extra: true },
-      projects: [
-        {
-          projectId: PROJECT_ID,
-          generatedThrough: "2026-07-14T12:00:00.000Z",
-          significance: "none",
-          collapsedLabel: "Nothing important happened.",
-        },
-      ],
-    });
-    expect(parsed.success).toBe(false);
-  });
-});
-
 describe("acknowledgeBriefRequestSchema", () => {
   it("requires requestId and snapshotHash", () => {
     const parsed = acknowledgeBriefRequestSchema.safeParse({
@@ -319,38 +217,5 @@ describe("acknowledgeBriefRequestSchema", () => {
       ],
     });
     expect(parsed.success).toBe(false);
-  });
-});
-
-describe("workspaceBriefOkResponseSchema", () => {
-  it("accepts meta.source stale", () => {
-    const parsed = workspaceBriefOkResponseSchema.safeParse({
-      status: "ok",
-      requestId: REQUEST_ID,
-      snapshotHash: SNAPSHOT_HASH,
-      contentHash: SNAPSHOT_HASH,
-      brief: {
-        schemaVersion: BRIEF_RESPONSE_SCHEMA_VERSION,
-        requestId: REQUEST_ID,
-        generatedAt: "2026-07-14T12:00:00.000Z",
-        workspace: { title: "Brief" },
-        projects: [
-          {
-            projectId: PROJECT_ID,
-            generatedThrough: "2026-07-14T12:00:00.000Z",
-            significance: "none",
-            collapsedLabel: "No changes",
-          },
-        ],
-      },
-      meta: {
-        truncated: false,
-        truncationSteps: [],
-        droppedProjectIds: [],
-        byteLength: 10,
-        source: "stale",
-      },
-    });
-    expect(parsed.success).toBe(true);
   });
 });

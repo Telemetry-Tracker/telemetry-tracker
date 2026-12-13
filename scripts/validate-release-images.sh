@@ -91,5 +91,4 @@ probe release-hosted http://127.0.0.1:3000/login
 probe release-selfhost http://127.0.0.1:3000/login
 "${api_run[@]}" node dist/jobs/run-alert-rules-evaluator.js
 "${api_run[@]}" node dist/jobs/run-alert-webhook-worker.js --once
-"${api_run[@]}" node dist/jobs/run-brief-worker.js --once
 "${api_run[@]}" node dist/jobs/run-retention.js --dry-run

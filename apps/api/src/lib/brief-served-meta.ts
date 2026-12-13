@@ -13,13 +13,10 @@ import {
 } from "./brief-constants.js";
 import { resolveBriefServedMetaOptions } from "./brief-runtime-config.js";
 
-export type ServedBriefSource = "ai" | "cache" | "fallback";
-
 export type ServedBriefMeta = {
   requestId: string;
   snapshotHash: string;
   organizationId: string;
-  source: ServedBriefSource;
   projects: Array<{
     projectId: string;
     generatedThrough: string;
@@ -74,7 +71,7 @@ export class BriefServedMetaStore {
     this.pruneExpired(now);
   }
 
-  /** Persist metadata for a served brief (AI, cache, or fallback). */
+  /** Persist metadata for a served brief. */
   store(userId: string, input: StoreServedBriefMetaInput, now = Date.now()): ServedBriefMeta {
     this.pruneExpired(now);
     const entry: ServedBriefMeta = { ...input, servedAt: now };
