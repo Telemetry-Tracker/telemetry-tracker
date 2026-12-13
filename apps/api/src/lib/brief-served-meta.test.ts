@@ -13,7 +13,6 @@ function meta(requestId: string) {
     requestId,
     snapshotHash: SNAPSHOT_HASH,
     organizationId: ORG,
-    source: "ai" as const,
     projects: [
       {
         projectId: "f0000000-0000-4000-8000-000000000006",

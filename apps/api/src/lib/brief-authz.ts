@@ -78,10 +78,6 @@ export function authorizeBriefAck(
     return { ok: false, code: "stale_brief" };
   }
 
-  if (meta.source === "fallback") {
-    return { ok: false, code: "stale_brief" };
-  }
-
   const metaByProject = new Map(meta.projects.map((p) => [p.projectId, p.generatedThrough]));
 
   for (const project of projects) {

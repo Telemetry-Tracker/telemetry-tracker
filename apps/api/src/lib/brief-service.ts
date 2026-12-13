@@ -1,29 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import { BRIEF_RESPONSE_SCHEMA_VERSION } from "./brief-constants.js";
-import type { BriefSnapshotRequest, WorkspaceBriefResponse } from "./brief-contracts.js";
 import { authorizeWorkspaceBrief } from "./brief-authz.js";
-import { findCurrentBriefCompleted, findStaleBriefCompleted } from "./brief-completed.js";
-import { enqueueBriefGenerationJob } from "./brief-generation-job.js";
 import { buildOrganizationBriefSnapshot } from "./brief-org-snapshot.js";
 import { buildWorkspaceBriefFallback } from "./brief-fallback.js";
-import { computePresentationHash } from "./brief-presentation-hash.js";
 import { floorToCompletedMinute } from "./brief-request-until.js";
 import { resolveRequestUntilBucketMs } from "./brief-runtime-config.js";
-
-/** Used when no completed brief exists yet and a generation job was enqueued. */
-export const BRIEF_ASYNC_PENDING_UNAVAILABLE_REASON = "ai_unreachable" as const;
-
-export type UnavailableReason =
-  | typeof BRIEF_ASYNC_PENDING_UNAVAILABLE_REASON
-  | "ai_timeout"
-  | "ai_unreachable"
-  | "ai_http_5xx"
-  | "ai_misconfigured"
-  | "ai_idempotency_conflict"
-  | "ai_invalid_request"
-  | "ai_invalid_response"
-  | "circuit_open";
 
 export type BriefBuildMeta = {
   truncated: boolean;
@@ -39,25 +20,15 @@ export type WorkspaceBriefServiceResult =
       requestId: string;
       snapshotHash: string;
       contentHash: string;
-      brief: WorkspaceBriefResponse;
-      meta: BriefBuildMeta & { source: "ai" | "stale" };
-    }
-  | {
-      status: "unavailable";
-      httpStatus: 200;
-      requestId: string;
-      snapshotHash: string;
-      contentHash: string;
-      reason: UnavailableReason;
-      fallback: ReturnType<typeof buildWorkspaceBriefFallback>;
-      meta: BriefBuildMeta;
+      brief: ReturnType<typeof buildWorkspaceBriefFallback>;
+      meta: BriefBuildMeta & { source: "local" };
     }
   | { status: "empty"; httpStatus: 200; reason: "no_projects" }
   | { status: "forbidden"; httpStatus: 403 }
   | {
       status: "error";
       httpStatus: 422 | 500;
-      code: "snapshot_too_large" | "invalid_snapshot" | "internal_error";
+      code: "snapshot_too_large" | "invalid_snapshot";
       message: string;
       meta?: Partial<BriefBuildMeta>;
     };
@@ -67,49 +38,6 @@ export type WorkspaceBriefServiceDeps = {
   env?: NodeJS.ProcessEnv;
   now?: () => Date;
 };
-
-function unavailableFallbackResult(input: {
-  requestId: string;
-  snapshotHash: string;
-  contentHash: string;
-  snapshot: BriefSnapshotRequest;
-  buildMeta: BriefBuildMeta;
-  now: Date;
-  reason?: UnavailableReason;
-}): Extract<WorkspaceBriefServiceResult, { status: "unavailable" }> {
-  return {
-    status: "unavailable",
-    httpStatus: 200,
-    requestId: input.requestId,
-    snapshotHash: input.snapshotHash,
-    contentHash: input.contentHash,
-    reason: input.reason ?? BRIEF_ASYNC_PENDING_UNAVAILABLE_REASON,
-    fallback: buildWorkspaceBriefFallback(input.snapshot, input.requestId, input.now),
-    meta: input.buildMeta,
-  };
-}
-
-function briefIdentity(
-  organizationId: string,
-  contentHash: string,
-  presentationHash: string
-) {
-  return {
-    organizationId,
-    contentHash,
-    presentationHash,
-    responseSchemaVersion: BRIEF_RESPONSE_SCHEMA_VERSION,
-  };
-}
-
-function metaFromServedBrief(brief: WorkspaceBriefResponse): BriefBuildMeta {
-  return {
-    truncated: false,
-    truncationSteps: [],
-    droppedProjectIds: [],
-    byteLength: Buffer.byteLength(JSON.stringify(brief), "utf8"),
-  };
-}
 
 export async function getWorkspaceBrief(
   deps: WorkspaceBriefServiceDeps,
@@ -163,101 +91,13 @@ export async function getWorkspaceBrief(
     };
   }
 
-  const { snapshot, contentHash, snapshotHash, meta: buildMeta } = built;
-  const presentationHash = computePresentationHash({
-    organizationId: authz.organizationId,
-    organizationName: authz.organizationName,
-    projects: snapshot.projects.map((p) => ({
-      projectId: p.projectId,
-      projectName: p.projectName,
-      projectSlug: p.projectSlug,
-    })),
-  });
-
-  const identity = briefIdentity(authz.organizationId, contentHash, presentationHash);
-
-  const current = await findCurrentBriefCompleted(deps.prisma, identity, now);
-  if (current) {
-    return {
-      status: "ok",
-      httpStatus: 200,
-      requestId: current.requestId,
-      snapshotHash: current.snapshotHash,
-      contentHash,
-      brief: current.brief,
-      meta: { ...buildMeta, source: "ai" },
-    };
-  }
-
-  const stale = await findStaleBriefCompleted(deps.prisma, {
-    organizationId: authz.organizationId,
-    excludeIdentity: identity,
-    now,
-    env,
-  });
-  if (stale) {
-    try {
-      await enqueueBriefGenerationJob(deps.prisma, { ...identity, requestUntil });
-    } catch {
-      // Non-blocking: stale display must not fail when enqueue races or errors.
-    }
-
-    const currentAfterEnqueue = await findCurrentBriefCompleted(deps.prisma, identity, now);
-    if (currentAfterEnqueue) {
-      return {
-        status: "ok",
-        httpStatus: 200,
-        requestId: currentAfterEnqueue.requestId,
-        snapshotHash: currentAfterEnqueue.snapshotHash,
-        contentHash,
-        brief: currentAfterEnqueue.brief,
-        meta: { ...buildMeta, source: "ai" },
-      };
-    }
-
-    return {
-      status: "ok",
-      httpStatus: 200,
-      requestId: stale.requestId,
-      snapshotHash: stale.snapshotHash,
-      contentHash: stale.contentHash,
-      brief: stale.brief,
-      meta: { ...metaFromServedBrief(stale.brief), source: "stale" },
-    };
-  }
-
-  let job;
-  try {
-    job = await enqueueBriefGenerationJob(deps.prisma, { ...identity, requestUntil });
-  } catch {
-    return {
-      status: "error",
-      httpStatus: 500,
-      code: "internal_error",
-      message: "Failed to enqueue brief generation job",
-      meta: buildMeta,
-    };
-  }
-
-  const completedAfterEnqueue = await findCurrentBriefCompleted(deps.prisma, identity, now);
-  if (completedAfterEnqueue) {
-    return {
-      status: "ok",
-      httpStatus: 200,
-      requestId: completedAfterEnqueue.requestId,
-      snapshotHash: completedAfterEnqueue.snapshotHash,
-      contentHash,
-      brief: completedAfterEnqueue.brief,
-      meta: { ...buildMeta, source: "ai" },
-    };
-  }
-
-  return unavailableFallbackResult({
-    requestId: job.requestId,
-    snapshotHash,
-    contentHash,
-    snapshot,
-    buildMeta,
-    now,
-  });
+  return {
+    status: "ok",
+    httpStatus: 200,
+    requestId: correlationRequestId,
+    snapshotHash: built.snapshotHash,
+    contentHash: built.contentHash,
+    brief: buildWorkspaceBriefFallback(built.snapshot, correlationRequestId, now),
+    meta: { ...built.meta, source: "local" },
+  };
 }

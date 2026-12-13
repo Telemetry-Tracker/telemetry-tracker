@@ -280,7 +280,7 @@ If CUSTOM Alert Rules use schedule-oriented conditions (`HEARTBEAT`, `NO_EVENTS`
 node dist/jobs/run-alert-rules-evaluator.js
 ```
 
-Default schedule `*/5 * * * *` (match `ALERT_RULES_SCHEDULE_INTERVAL_MINUTES`). Same `DATABASE_URL` as the API. Do **not** repurpose or alter any `brief-worker` service. See [RAILWAY.md](./RAILWAY.md#alert-rules-evaluator-cron) and [ALERT-RULES.md](./ALERT-RULES.md).
+Default schedule `*/5 * * * *` (match `ALERT_RULES_SCHEDULE_INTERVAL_MINUTES`). Same `DATABASE_URL` as the API. See [RAILWAY.md](./RAILWAY.md#alert-rules-evaluator-cron) and [ALERT-RULES.md](./ALERT-RULES.md).
 
 ### 7. Alert webhook worker
 

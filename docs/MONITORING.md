@@ -132,7 +132,7 @@ In the Railway project:
 1. **Deploy notifications** — enable for API and dashboard services (failed build/deploy).
 2. **Postgres** — confirm daily backups; review backup failure emails from Railway.
 3. **Retention cron** — after each scheduled run, confirm deployment status **Completed** (exited) and log line `"ok":true`. See [RAILWAY.md](./RAILWAY.md#retention-cron).
-4. **Alert rules evaluator** — after each cron tick, confirm **Completed** and `"ok":true` (manual Railway service; leave `brief-worker` alone). See [RAILWAY.md](./RAILWAY.md#alert-rules-evaluator-cron).
+4. **Alert rules evaluator** — after each cron tick, confirm **Completed** and `"ok":true` (manual Railway service). See [RAILWAY.md](./RAILWAY.md#alert-rules-evaluator-cron).
 5. **Alert webhook worker** — confirm the service stays **Online** and logs `"status":"idle"` (or processing). See [RAILWAY.md](./RAILWAY.md#alert-webhook-worker).
 6. **Metrics** — watch CPU/memory and HTTP error rates in the service Metrics tab; tune plan if ingest volume grows.
 

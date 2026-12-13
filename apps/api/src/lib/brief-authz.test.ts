@@ -6,7 +6,6 @@ const meta: ServedBriefMeta = {
   requestId: "c0000000-0000-4000-8000-000000000003",
   snapshotHash: "a".repeat(64),
   organizationId: "e0000000-0000-4000-8000-000000000005",
-  source: "ai",
   servedAt: Date.now(),
   projects: [
     {
@@ -17,9 +16,9 @@ const meta: ServedBriefMeta = {
 };
 
 describe("authorizeBriefAck", () => {
-  it("rejects fallback-served briefs", () => {
+  it("rejects acknowledgement without served metadata", () => {
     const result = authorizeBriefAck(
-      { ...meta, source: "fallback" },
+      null,
       meta.organizationId,
       [
         {
@@ -43,9 +42,9 @@ describe("authorizeBriefAck", () => {
     if (!result.ok) expect(result.code).toBe("ack_timestamp_mismatch");
   });
 
-  it("accepts matching cache-served metadata", () => {
+  it("accepts matching served metadata", () => {
     const result = authorizeBriefAck(
-      { ...meta, source: "cache" },
+      meta,
       meta.organizationId,
       [
         {
