@@ -12,7 +12,7 @@
 # Matches production (railway ssh api: node -v = v22.23.3, 2026-10-09).
 # Matches production Railpack runtime (railway ssh api: node -v = v22.23.3, 2026-10-09).
 ARG NODE_VERSION=22
-FROM node:${NODE_VERSION}-slim AS base
+FROM node:${NODE_VERSION}-trixie-slim AS base
 # Prisma needs OpenSSL at generate time and at runtime.
 RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y openssl ca-certificates && \
@@ -28,16 +28,19 @@ COPY apps/api apps/api
 # lockfile is out of date instead of silently re-resolving.
 RUN pnpm install --frozen-lockfile --filter api...
 RUN pnpm --filter api build
-# Production-only, self-contained copy of the API (no devDependencies, no symlinks
-# into the workspace). Runs the API postinstall (api-version + prisma generate).
+# Copy only the production package files and dependencies into the runtime tree.
+# Generate Prisma for that tree after deploy.
 RUN pnpm --filter api deploy --prod /out && \
-    cp -R apps/api/dist /out/dist && \
     cd /out && node node_modules/prisma/build/index.js generate
 
-FROM base AS runner
+FROM gcr.io/distroless/cc-debian13:nonroot AS runner
+# Keep the release ABI and exclude build-only tooling and system utilities.
+COPY --from=base /usr/local/bin/node /usr/local/bin/node
+ENV HOME=/tmp
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /out /app
+USER 1000:1000
 # Railway sets PORT (8080); the API defaults to 3001 when unset.
 EXPOSE 8080
 # Same as the Railpack start (`npm run start` -> node dist/index.js). Cron/worker

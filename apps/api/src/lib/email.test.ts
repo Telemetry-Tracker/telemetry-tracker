@@ -258,3 +258,25 @@ describe("sendTransactionalEmail", () => {
     warnSpy.mockRestore();
   });
 });
+
+it("keeps sensitive transactional messages out of fallback logs", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("RESEND_API_KEY", "");
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { sendTransactionalEmail } = await import("./email.js");
+    const result = await sendTransactionalEmail({
+      to: "fixture@example.invalid",
+      subject: "Reset password",
+      html: "<p>Confidential message</p>",
+      suppressDevLog: true,
+    });
+    expect(result.sent).toBe(false);
+    expect(info).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+    info.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});

@@ -28,6 +28,7 @@ export type VerifiedApiKey = {
   allowedApp: string | null;
   /** When false, the key may ingest but must not upload source maps. */
   sourceMapUpload: boolean;
+  piiPolicy: unknown;
 };
 
 /**
@@ -99,6 +100,7 @@ export async function verifyIngestApiKey(
     organizationPlanTier: tier,
     allowedApp: row.allowed_app,
     sourceMapUpload: row.source_map_upload,
+    piiPolicy: row.project.pii_scrub_settings,
   };
 }
 

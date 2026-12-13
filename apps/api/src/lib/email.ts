@@ -104,12 +104,14 @@ export async function sendTransactionalEmail(opts: {
   subject: string;
   html: string;
   replyTo?: string;
+  /** Keep recipients and credentials out of the development fallback log. */
+  suppressDevLog?: boolean;
   /** Extra Resend attachments; brand logo CID is added automatically when HTML needs it. */
   attachments?: TransactionalEmailAttachment[];
 }): Promise<{ sent: boolean; devLogged?: boolean; status?: number; error?: string }> {
   if (!isTransactionalEmailConfigured()) {
     warnIfTransactionalEmailNotConfigured();
-    if (process.env.NODE_ENV !== "production") {
+    if (process.env.NODE_ENV !== "production" && !opts.suppressDevLog) {
       const to = Array.isArray(opts.to)
         ? opts.to.map(sanitizeForLog).join(", ")
         : sanitizeForLog(opts.to);

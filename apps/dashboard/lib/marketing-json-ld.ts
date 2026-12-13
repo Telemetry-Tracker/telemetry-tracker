@@ -6,6 +6,11 @@ export function marketingSiteOrigin(): string {
   return resolveMetadataBase()?.origin ?? FALLBACK_ORIGIN;
 }
 
+/** Keep serialized JSON inside its script data element. */
+export function serializeJsonLd(payload: Record<string, unknown>): string {
+  return JSON.stringify(payload).replace(/</g, "\\u003c");
+}
+
 /** Organization + SoftwareApplication + WebSite graph for public marketing pages. */
 export function marketingJsonLd(origin = marketingSiteOrigin()): Record<string, unknown> {
   const home = `${origin}/`;

@@ -112,7 +112,7 @@ export async function findStaleBriefCompleted(
 }
 
 export async function upsertBriefCompleted(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "briefCompleted">,
   input: {
     identity: BriefIdentity;
     requestId: string;

@@ -2,8 +2,8 @@
 # Railway dashboard service: Root Directory = empty, Build → Dockerfile path = this file. Do not use for API.
 # syntax = docker/dockerfile:1
 
-ARG NODE_VERSION=20
-FROM node:${NODE_VERSION}-slim AS base
+ARG NODE_VERSION=22
+FROM node:${NODE_VERSION}-trixie-slim AS base
 
 WORKDIR /app
 
@@ -23,8 +23,9 @@ COPY packages/telemetry-next/package.json packages/telemetry-next/package.json
 
 RUN pnpm install --frozen-lockfile
 
-COPY apps apps
-COPY packages packages
+COPY apps/dashboard apps/dashboard
+COPY packages/telemetry-core packages/telemetry-core
+COPY packages/telemetry-next packages/telemetry-next
 COPY CHANGELOG.md CHANGELOG.md
 COPY eslint.config.mjs ./eslint.config.mjs
 
@@ -70,8 +71,10 @@ RUN pnpm --filter @telemetry-tracker/core build && \
     pnpm --filter dashboard build && \
     rm -rf apps/dashboard/.next/cache
 
-FROM node:${NODE_VERSION}-slim AS runner
-
+FROM gcr.io/distroless/cc-debian13:nonroot AS runner
+# Keep the release ABI and exclude build-only tooling and system utilities.
+COPY --from=base /usr/local/bin/node /usr/local/bin/node
+ENV HOME=/tmp
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     HOSTNAME=0.0.0.0 \
@@ -82,13 +85,13 @@ WORKDIR /app
 # Only the traced standalone server (includes the node_modules it needs, sharp included),
 # static assets and public files. No reinstall in this stage (see v1.17.7 incident note
 # in git history): everything comes from the build stage.
-COPY --from=build --chown=node:node /app/apps/dashboard/.next/standalone ./
-COPY --from=build --chown=node:node /app/apps/dashboard/.next/static ./apps/dashboard/.next/static
-COPY --from=build --chown=node:node /app/apps/dashboard/public ./apps/dashboard/public
+COPY --from=build --chown=1000:1000 /app/apps/dashboard/.next/standalone ./
+COPY --from=build --chown=1000:1000 /app/apps/dashboard/.next/static ./apps/dashboard/.next/static
+COPY --from=build --chown=1000:1000 /app/apps/dashboard/public ./apps/dashboard/public
 # lib/changelog.ts reads CHANGELOG.md at runtime relative to cwd (apps/dashboard -> ../../).
-COPY --from=build --chown=node:node /app/CHANGELOG.md ./CHANGELOG.md
+COPY --from=build --chown=1000:1000 /app/CHANGELOG.md ./CHANGELOG.md
 
-USER node
+USER 1000:1000
 
 EXPOSE 3000
 

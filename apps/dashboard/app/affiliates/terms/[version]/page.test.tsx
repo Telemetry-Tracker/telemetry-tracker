@@ -29,7 +29,7 @@ it("preserves the prior edition and displays the revised legal terms only on the
   expect(screen.getByText("EUR 500")).toBeTruthy();
   expect(screen.getByText(/indemnification amounts, defence costs, and legal fees or expenses/)).toBeTruthy();
   expect(screen.getByText(/competent courts in Koper/)).toBeTruthy();
-  expect(screen.getByText(/30 days.*notice.*email.*only to activity/s)).toBeTruthy();
+  expect(screen.getByText(/30 days[\s\S]*notice[\s\S]*email[\s\S]*only to activity/)).toBeTruthy();
   expect(screen.getByRole("link", { name: "October 6, 2026 terms" }).getAttribute("href"))
     .toBe("/affiliates/terms/2026-10-06");
 });

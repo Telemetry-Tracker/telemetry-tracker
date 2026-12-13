@@ -270,133 +270,18 @@ describe("enqueueAlertWebhookDeliveries", () => {
 });
 
 describe("claim / retry / DEAD", () => {
-  it("claims with lease and increments attempt", async () => {
-    const update = vi.fn(async () => ({
-      id: "d1",
-      webhook_id: "wh1",
-      project_id: "p1",
-      alert_event_id: "ae1",
-      dedupe_key: "k1",
-      attempt: 1,
-      status: "PROCESSING",
-      http_status: null,
-      error: null,
-      lease_owner: "w1",
-      lease_expires_at: new Date("2026-07-17T12:00:30.000Z"),
-      next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-      created_at: new Date("2026-07-17T12:00:00.000Z"),
-      updated_at: new Date("2026-07-17T12:00:00.000Z"),
-    }));
-    const prisma = {
-      $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          $queryRaw: async () => [
-            {
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 0,
-              status: "PENDING",
-              http_status: null,
-              error: null,
-              lease_owner: null,
-              lease_expires_at: null,
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            },
-          ],
-          alertWebhookDelivery: { update },
-        }),
-    };
-    const row = await claimNextAlertWebhookDelivery(prisma as never, {
+  it("locks eligible rows and excludes webhook:test: deliveries from atomic claim SQL", async () => {
+    const queryRaw = vi.fn(async (_sql: { strings: string[] }) => []);
+    expect(await claimNextAlertWebhookDelivery({ $queryRaw: queryRaw } as never, {
       workerId: "w1",
       now: new Date("2026-07-17T12:00:00.000Z"),
-    });
-    expect(row?.attempt).toBe(1);
-    expect(row?.status).toBe("PROCESSING");
-    expect(row?.attemptChargedOnClaim).toBe(true);
-    expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ attempt: { increment: 1 } }),
-      })
-    );
-  });
+    })).toBeNull();
 
-  it("reclaims expired PROCESSING without incrementing attempt", async () => {
-    const update = vi.fn(async () => ({
-      id: "d1",
-      webhook_id: "wh1",
-      project_id: "p1",
-      alert_event_id: "ae1",
-      dedupe_key: "k1",
-      attempt: 1,
-      status: "PROCESSING",
-      http_status: null,
-      error: null,
-      lease_owner: "w2",
-      lease_expires_at: new Date("2026-07-17T12:00:30.000Z"),
-      next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-      created_at: new Date("2026-07-17T12:00:00.000Z"),
-      updated_at: new Date("2026-07-17T12:00:00.000Z"),
-    }));
-    const prisma = {
-      $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          $queryRaw: async () => [
-            {
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 1,
-              status: "PROCESSING",
-              http_status: null,
-              error: null,
-              lease_owner: "w1",
-              lease_expires_at: new Date("2026-07-17T11:59:00.000Z"),
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            },
-          ],
-          alertWebhookDelivery: { update },
-        }),
-    };
-    const row = await claimNextAlertWebhookDelivery(prisma as never, {
-      workerId: "w2",
-      now: new Date("2026-07-17T12:00:00.000Z"),
-    });
-    expect(row?.attempt).toBe(1);
-    expect(row?.attemptChargedOnClaim).toBe(false);
-    expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.not.objectContaining({ attempt: expect.anything() }),
-      })
-    );
-  });
-
-  it("excludes webhook:test: deliveries from claim SQL", async () => {
-    let capturedSql: { strings: string[] } | null = null;
-    const prisma = {
-      $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          $queryRaw: async (sql: { strings: string[] }) => {
-            capturedSql = sql;
-            return [];
-          },
-          alertWebhookDelivery: { update: vi.fn() },
-        }),
-    };
-    await claimNextAlertWebhookDelivery(prisma as never, {
-      workerId: "w1",
-      now: new Date("2026-07-17T12:00:00.000Z"),
-    });
-    const text = capturedSql?.strings.join("?") ?? "";
-    expect(text).toContain(`"dedupe_key" NOT LIKE 'webhook:test:%'`);
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    const sql = queryRaw.mock.calls[0][0].strings.join("?");
+    expect(sql).toContain(`"dedupe_key" NOT LIKE 'webhook:test:%'`);
+    expect(sql).toContain("FOR UPDATE OF d SKIP LOCKED");
+    expect(sql).toContain('UPDATE "AlertWebhookDelivery"');
   });
 
   it("schedules FAILED then DEAD", async () => {
@@ -469,45 +354,23 @@ describe("processNextAlertWebhookDelivery", () => {
       // complete SUCCESS
       .mockResolvedValueOnce({ count: 1 });
     const prisma = {
-      $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          $queryRaw: async () => [
-            {
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 0,
-              status: "PENDING",
-              http_status: null,
-              error: null,
-              lease_owner: null,
-              lease_expires_at: null,
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            },
-          ],
-          alertWebhookDelivery: {
-            update: async () => ({
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 1,
-              status: "PROCESSING",
-              http_status: null,
-              error: null,
-              lease_owner: "worker-1",
-              lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            }),
-          },
-        }),
+      $queryRaw: async () => [{
+        id: "d1",
+        webhook_id: "wh1",
+        project_id: "p1",
+        alert_event_id: "ae1",
+        dedupe_key: "k1",
+        attempt: 1,
+        status: "PROCESSING",
+        http_status: null,
+        error: null,
+        lease_owner: "worker-1",
+        lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
+        next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
+        created_at: new Date("2026-07-17T12:00:00.000Z"),
+        updated_at: new Date("2026-07-17T12:00:00.000Z"),
+        attempt_charged: true,
+      }],
       projectWebhook: {
         findFirst: async () => ({
           id: "wh1",
@@ -542,54 +405,33 @@ describe("processNextAlertWebhookDelivery", () => {
     expect(updateMany).toHaveBeenCalledTimes(3);
   });
 
-  it("does not report success when completion loses the lease", async () => {
+  it.each(["miss", "error"] as const)("finalizes a successful POST when lease-scoped completion returns a %s", async (failure) => {
     const sendImpl = vi.fn(async () => ({ ok: true as const, httpStatus: 200 }));
     const updateMany = vi
       .fn()
       .mockResolvedValueOnce({ count: 0 }) // abandon expired tests
-      .mockResolvedValueOnce({ count: 1 }) // renew
-      .mockResolvedValueOnce({ count: 0 }) // lease-scoped complete missed
-      .mockResolvedValueOnce({ count: 1 }); // finalize SUCCESS without lease
+      .mockResolvedValueOnce({ count: 1 }); // renew
+    if (failure === "miss") updateMany.mockResolvedValueOnce({ count: 0 });
+    else updateMany.mockRejectedValueOnce(new Error("synthetic database disconnect after POST"));
+    updateMany.mockResolvedValueOnce({ count: 1 }); // existing SUCCESS fallback
     const prisma = {
-      $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          $queryRaw: async () => [
-            {
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 0,
-              status: "PENDING",
-              http_status: null,
-              error: null,
-              lease_owner: null,
-              lease_expires_at: null,
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            },
-          ],
-          alertWebhookDelivery: {
-            update: async () => ({
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 1,
-              status: "PROCESSING",
-              http_status: null,
-              error: null,
-              lease_owner: "worker-1",
-              lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            }),
-          },
-        }),
+      $queryRaw: async () => [{
+        id: "d1",
+        webhook_id: "wh1",
+        project_id: "p1",
+        alert_event_id: "ae1",
+        dedupe_key: "k1",
+        attempt: 1,
+        status: "PROCESSING",
+        http_status: null,
+        error: null,
+        lease_owner: "worker-1",
+        lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
+        next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
+        created_at: new Date("2026-07-17T12:00:00.000Z"),
+        updated_at: new Date("2026-07-17T12:00:00.000Z"),
+        attempt_charged: true,
+      }],
       projectWebhook: {
         findFirst: async () => ({
           id: "wh1",
@@ -639,45 +481,23 @@ describe("processNextAlertWebhookDelivery", () => {
       lease_expires_at: null,
     });
     const prisma = {
-      $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          $queryRaw: async () => [
-            {
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 0,
-              status: "PENDING",
-              http_status: null,
-              error: null,
-              lease_owner: null,
-              lease_expires_at: null,
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            },
-          ],
-          alertWebhookDelivery: {
-            update: async () => ({
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 1,
-              status: "PROCESSING",
-              http_status: null,
-              error: null,
-              lease_owner: "worker-1",
-              lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            }),
-          },
-        }),
+      $queryRaw: async () => [{
+        id: "d1",
+        webhook_id: "wh1",
+        project_id: "p1",
+        alert_event_id: "ae1",
+        dedupe_key: "k1",
+        attempt: 1,
+        status: "PROCESSING",
+        http_status: null,
+        error: null,
+        lease_owner: "worker-1",
+        lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
+        next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
+        created_at: new Date("2026-07-17T12:00:00.000Z"),
+        updated_at: new Date("2026-07-17T12:00:00.000Z"),
+        attempt_charged: true,
+      }],
       projectWebhook: {
         findFirst: async () => ({
           id: "wh1",
@@ -728,45 +548,23 @@ describe("processNextAlertWebhookDelivery", () => {
       .mockResolvedValueOnce({ count: 0 })
       .mockResolvedValueOnce({ count: 0 });
     const prisma = {
-      $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          $queryRaw: async () => [
-            {
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 0,
-              status: "PENDING",
-              http_status: null,
-              error: null,
-              lease_owner: null,
-              lease_expires_at: null,
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            },
-          ],
-          alertWebhookDelivery: {
-            update: async () => ({
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 1,
-              status: "PROCESSING",
-              http_status: null,
-              error: null,
-              lease_owner: "worker-1",
-              lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            }),
-          },
-        }),
+      $queryRaw: async () => [{
+        id: "d1",
+        webhook_id: "wh1",
+        project_id: "p1",
+        alert_event_id: "ae1",
+        dedupe_key: "k1",
+        attempt: 1,
+        status: "PROCESSING",
+        http_status: null,
+        error: null,
+        lease_owner: "worker-1",
+        lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
+        next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
+        created_at: new Date("2026-07-17T12:00:00.000Z"),
+        updated_at: new Date("2026-07-17T12:00:00.000Z"),
+        attempt_charged: true,
+      }],
       projectWebhook: {
         findFirst: async () => ({
           id: "wh1",
@@ -812,45 +610,23 @@ describe("processNextAlertWebhookDelivery", () => {
       .mockResolvedValueOnce({ count: 0 })
       .mockResolvedValueOnce({ count: 1 });
     const prisma = {
-      $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          $queryRaw: async () => [
-            {
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 0,
-              status: "PENDING",
-              http_status: null,
-              error: null,
-              lease_owner: null,
-              lease_expires_at: null,
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            },
-          ],
-          alertWebhookDelivery: {
-            update: async () => ({
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 1,
-              status: "PROCESSING",
-              http_status: null,
-              error: null,
-              lease_owner: "worker-1",
-              lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            }),
-          },
-        }),
+      $queryRaw: async () => [{
+        id: "d1",
+        webhook_id: "wh1",
+        project_id: "p1",
+        alert_event_id: "ae1",
+        dedupe_key: "k1",
+        attempt: 1,
+        status: "PROCESSING",
+        http_status: null,
+        error: null,
+        lease_owner: "worker-1",
+        lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
+        next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
+        created_at: new Date("2026-07-17T12:00:00.000Z"),
+        updated_at: new Date("2026-07-17T12:00:00.000Z"),
+        attempt_charged: true,
+      }],
       projectWebhook: {
         findFirst: async () => ({
           id: "wh1",
@@ -907,48 +683,23 @@ describe("processNextAlertWebhookDelivery", () => {
       .mockResolvedValueOnce({ count: 1 }) // renew
       .mockResolvedValueOnce({ count: 1 }); // fail
     const prisma = {
-      $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          $queryRaw: async () => [
-            {
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 1,
-              status: "PROCESSING",
-              http_status: null,
-              error: null,
-              lease_owner: "crashed-worker",
-              lease_expires_at: new Date("2026-07-17T11:59:00.000Z"),
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            },
-          ],
-          alertWebhookDelivery: {
-            update: async (args: { data: Record<string, unknown> }) => {
-              expect(args.data).not.toHaveProperty("attempt");
-              return {
-                id: "d1",
-                webhook_id: "wh1",
-                project_id: "p1",
-                alert_event_id: "ae1",
-                dedupe_key: "k1",
-                attempt: 1,
-                status: "PROCESSING",
-                http_status: null,
-                error: null,
-                lease_owner: "worker-1",
-                lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
-                next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-                created_at: new Date("2026-07-17T12:00:00.000Z"),
-                updated_at: new Date("2026-07-17T12:00:00.000Z"),
-              };
-            },
-          },
-        }),
+      $queryRaw: async () => [{
+        id: "d1",
+        webhook_id: "wh1",
+        project_id: "p1",
+        alert_event_id: "ae1",
+        dedupe_key: "k1",
+        attempt: 1,
+        status: "PROCESSING",
+        http_status: null,
+        error: null,
+        lease_owner: "worker-1",
+        lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
+        next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
+        created_at: new Date("2026-07-17T12:00:00.000Z"),
+        updated_at: new Date("2026-07-17T12:00:00.000Z"),
+        attempt_charged: false,
+      }],
       projectWebhook: {
         findFirst: async () => ({
           id: "wh1",
@@ -997,45 +748,23 @@ describe("processNextAlertWebhookDelivery", () => {
       .mockResolvedValueOnce({ count: 0 })
       .mockResolvedValueOnce({ count: 1 });
     const prisma = {
-      $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          $queryRaw: async () => [
-            {
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 1,
-              status: "PROCESSING",
-              http_status: null,
-              error: null,
-              lease_owner: "crashed-worker",
-              lease_expires_at: new Date("2026-07-17T11:59:00.000Z"),
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            },
-          ],
-          alertWebhookDelivery: {
-            update: async () => ({
-              id: "d1",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: "ae1",
-              dedupe_key: "k1",
-              attempt: 1,
-              status: "PROCESSING",
-              http_status: null,
-              error: null,
-              lease_owner: "worker-1",
-              lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            }),
-          },
-        }),
+      $queryRaw: async () => [{
+        id: "d1",
+        webhook_id: "wh1",
+        project_id: "p1",
+        alert_event_id: "ae1",
+        dedupe_key: "k1",
+        attempt: 1,
+        status: "PROCESSING",
+        http_status: null,
+        error: null,
+        lease_owner: "worker-1",
+        lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
+        next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
+        created_at: new Date("2026-07-17T12:00:00.000Z"),
+        updated_at: new Date("2026-07-17T12:00:00.000Z"),
+        attempt_charged: false,
+      }],
       projectWebhook: {
         findFirst: async () => ({
           id: "wh1",
@@ -1081,45 +810,23 @@ describe("processNextAlertWebhookDelivery", () => {
     const sendImpl = vi.fn(async () => ({ ok: true as const, httpStatus: 200 }));
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const prisma = {
-      $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          $queryRaw: async () => [
-            {
-              id: "d-test",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: null,
-              dedupe_key: "webhook:test:wh1:d-test",
-              attempt: 0,
-              status: "PROCESSING",
-              http_status: null,
-              error: null,
-              lease_owner: "test-webhook:d-test",
-              lease_expires_at: new Date("2026-07-17T11:00:00.000Z"),
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            },
-          ],
-          alertWebhookDelivery: {
-            update: async () => ({
-              id: "d-test",
-              webhook_id: "wh1",
-              project_id: "p1",
-              alert_event_id: null,
-              dedupe_key: "webhook:test:wh1:d-test",
-              attempt: 1,
-              status: "PROCESSING",
-              http_status: null,
-              error: null,
-              lease_owner: "worker-1",
-              lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
-              next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
-              created_at: new Date("2026-07-17T12:00:00.000Z"),
-              updated_at: new Date("2026-07-17T12:00:00.000Z"),
-            }),
-          },
-        }),
+      $queryRaw: async () => [{
+        id: "d-test",
+        webhook_id: "wh1",
+        project_id: "p1",
+        alert_event_id: null,
+        dedupe_key: "webhook:test:wh1:d-test",
+        attempt: 1,
+        status: "PROCESSING",
+        http_status: null,
+        error: null,
+        lease_owner: "worker-1",
+        lease_expires_at: new Date("2026-07-17T12:01:00.000Z"),
+        next_attempt_at: new Date("2026-07-17T12:00:00.000Z"),
+        created_at: new Date("2026-07-17T12:00:00.000Z"),
+        updated_at: new Date("2026-07-17T12:00:00.000Z"),
+        attempt_charged: true,
+      }],
       projectWebhook: {
         findFirst: async () => ({
           id: "wh1",

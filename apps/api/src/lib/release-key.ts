@@ -31,11 +31,14 @@ export function releaseDisplayLabel(releaseKey: string): string {
 }
 
 /** Normalize a SQL release column to NULL (Unknown) or TRIM(value). */
-export function normalizeReleaseKeySql(columnSql: Prisma.Sql): Prisma.Sql {
+export function normalizeReleaseKeySql(
+  columnSql: Prisma.Sql,
+  sentinel = Prisma.sql`${UNKNOWN_RELEASE_KEY}`,
+): Prisma.Sql {
   return Prisma.sql`CASE
     WHEN ${columnSql} IS NULL
       OR TRIM(${columnSql}) = ''
-      OR TRIM(${columnSql}) = ${UNKNOWN_RELEASE_KEY}
+      OR TRIM(${columnSql}) = ${sentinel}
     THEN NULL
     ELSE TRIM(${columnSql})
   END`;
@@ -65,16 +68,10 @@ export function unknownSessionReleaseMatchSql(
 
 /** Match a release filter (including `__unknown__`) against a SQL column expression. */
 export function releaseFilterMatchSql(columnSql: Prisma.Sql, release: string): Prisma.Sql {
-  if (isUnknownReleaseKey(release)) {
-    return Prisma.sql`(
-      ${columnSql} IS NULL
-      OR TRIM(${columnSql}) = ''
-      OR TRIM(${columnSql}) = ${UNKNOWN_RELEASE_KEY}
-    )`;
-  }
-  const key = release.trim();
-  // TRIM so deep links from normalized Release Health keys match padded stored values.
-  return Prisma.sql`TRIM(${columnSql}) = ${key}`;
+  // This form matches the existing release expression indexes even on generic plans.
+  const key = normalizeReleaseKeySql(columnSql, Prisma.sql`'__unknown__'`);
+  if (isUnknownReleaseKey(release)) return Prisma.sql`(${key}) IS NULL`;
+  return Prisma.sql`(${key}) = ${release.trim()}`;
 }
 
 /** Optional env/platform constraints for event-release attribution. */

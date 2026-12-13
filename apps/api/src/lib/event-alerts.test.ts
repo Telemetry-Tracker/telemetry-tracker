@@ -33,13 +33,13 @@ describe("receipt-required notifications", () => {
     expect(bindings).toEqual([{ id, label: rule.name, requiresReceipt: true }]);
     // No transaction methods should be touched when trusted metadata is absent.
     expect(await enqueueInstantEventAlerts({} as never, "project", randomUUID(), trigger, undefined, bindings)).toEqual([]);
-    const store = vi.fn(async (_args: { data: { body: string; dedupe_key: string } }) => ({ count: 0 }));
-    const tx = { alertEvent: { createMany: store } };
+    const store = vi.fn(async (_args: { data: { body: string; dedupe_key: string }[] }) => []);
+    const tx = { alertEvent: { createManyAndReturn: store } };
     const receipt = "a".repeat(64);
     await enqueueInstantEventAlerts(tx as never, "project", randomUUID(), trigger, receipt, bindings);
     await enqueueInstantEventAlerts(tx as never, "project", randomUUID(), trigger, receipt, bindings);
     expect(store).toHaveBeenCalledTimes(2);
-    const [first, second] = store.mock.calls.map(([args]) => args.data);
+    const [first, second] = store.mock.calls.map(([args]) => args.data[0]);
     expect(first?.dedupe_key).toBe(second?.dedupe_key);
     expect(first?.body).not.toContain(receipt);
   });
@@ -71,13 +71,15 @@ describe("checkout alert detail", () => {
     const genericId = randomUUID();
     const seen = new Map<string, { body: string; dedupe_key: string }>();
     const tx = {
-      alertEvent: { createMany: vi.fn(async ({ data }: { data: { body: string; dedupe_key: string } }) => {
-        if (seen.has(data.dedupe_key)) return { count: 0 };
-        seen.set(data.dedupe_key, data);
-        return { count: 1 };
-      }) },
+      alertEvent: { createManyAndReturn: vi.fn(async ({ data }: { data: { id: string; body: string; dedupe_key: string }[] }) =>
+        data.flatMap((alert) => {
+          if (seen.has(alert.dedupe_key)) return [];
+          seen.set(alert.dedupe_key, alert);
+          return [{ id: alert.id }];
+        })) },
       projectWebhook: { findMany: vi.fn(async ({ where }: { where: { provider?: string } }) =>
-        where.provider === "TELEGRAM" ? [{ id: webhookId }] : []) },
+        where.provider === "TELEGRAM" ? [{ id: webhookId }] : [{ id: webhookId }, { id: genericId }]) },
+      alertWebhookDelivery: { createMany: vi.fn() },
     };
     const bindings = [{ id: webhookId, label: "Tacko · Checkout started" },
       { id: genericId, label: "Checkout" }, { id: "project-email", label: "Checkout" }];
@@ -91,11 +93,13 @@ describe("checkout alert detail", () => {
       select: { id: true },
     });
     const bodies = [...seen.values()].map(({ body }) => body);
-    expect(bodies).toEqual([
+    expect(bodies).toEqual(expect.arrayContaining([
       "Event received: checkout_started (application: Tacko).\nProduct: AI Chat Handoff",
       "Event received: checkout_started (application: Tacko).",
       "Event received: checkout_started (application: Tacko).",
-    ]);
+    ]));
+    expect(bodies).toHaveLength(3);
+    expect(bodies.filter(body => body.includes("Product:"))).toHaveLength(1);
     expect(bodies.join("\n")).not.toMatch(/private|source/i);
   });
 });

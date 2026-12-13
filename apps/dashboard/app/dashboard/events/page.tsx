@@ -23,48 +23,58 @@ import {
 import { firstQueryValue } from "@/lib/search-params";
 import { parseOverviewCompare, resolveScopedQueryValue } from "@/lib/overview-scope-url";
 import { dashboardApiFetch } from "@/lib/dashboard-api";
+import { coalesceScopedApiRequest } from "@/lib/scoped-api-inflight";
 
 const EVENTS_PATH = "/dashboard/events";
 
 type EventNameRow = EventsTableRow;
 
 async function getEvents(search: URLSearchParams) {
-  const res = await dashboardApiFetch(`/api/events?${search.toString()}`);
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`API error ${res.status}: ${text.slice(0, 200)}`);
-  }
-  return res.json() as Promise<{
-    items: EventNameRow[];
-    total: number;
-    page: number;
-    pageSize: number;
-  }>;
+  const path = `/api/events?${search.toString()}`;
+  return coalesceScopedApiRequest(path, undefined, null, async () => {
+    const res = await dashboardApiFetch(path);
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`API error ${res.status}: ${text.slice(0, 200)}`);
+    }
+    return res.json() as Promise<{
+      items: EventNameRow[];
+      total: number;
+      page: number;
+      pageSize: number;
+    }>;
+  });
 }
 
 async function getEventsSummary(search: URLSearchParams): Promise<EventsPageSummary | null> {
-  const res = await dashboardApiFetch(`/api/events/summary?${search.toString()}`);
-  if (!res.ok) return null;
-  return res.json();
+  const path = `/api/events/summary?${search.toString()}`;
+  return coalesceScopedApiRequest(path, undefined, null, async () => {
+    const res = await dashboardApiFetch(path);
+    if (!res.ok) return null;
+    return res.json();
+  });
 }
 
 async function getFilterOptions(app?: string) {
   const p = new URLSearchParams();
   if (app) p.set("app", app);
-  const res = await dashboardApiFetch(`/api/filter-options?${p.toString()}`);
-  if (!res.ok) {
-    return { environments: [] as string[], platforms: [] as string[], releases: [] as string[] };
-  }
-  const data = (await res.json()) as {
-    environments?: string[];
-    platforms?: string[];
-    releases?: string[];
-  };
-  return {
-    environments: data.environments ?? [],
-    platforms: data.platforms ?? [],
-    releases: data.releases ?? [],
-  };
+  const path = `/api/filter-options?${p.toString()}`;
+  return coalesceScopedApiRequest(path, undefined, null, async () => {
+    const res = await dashboardApiFetch(path);
+    if (!res.ok) {
+      return { environments: [] as string[], platforms: [] as string[], releases: [] as string[] };
+    }
+    const data = (await res.json()) as {
+      environments?: string[];
+      platforms?: string[];
+      releases?: string[];
+    };
+    return {
+      environments: data.environments ?? [],
+      platforms: data.platforms ?? [],
+      releases: data.releases ?? [],
+    };
+  });
 }
 
 function buildEventsParamsRecord(sp: Record<string, string | string[] | undefined>) {

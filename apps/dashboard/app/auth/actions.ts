@@ -258,7 +258,7 @@ export async function logoutAction(): Promise<void> {
 export async function requestPasswordReset(
   formData: FormData
 ): Promise<
-  | { ok: true; message: string; resetUrl?: string }
+  | { ok: true; message: string }
   | { ok: false; error: string }
 > {
   const email = String(formData.get("email") ?? "").trim();
@@ -273,7 +273,6 @@ export async function requestPasswordReset(
   const data = (await res.json().catch(() => ({}))) as {
     error?: string;
     message?: string;
-    resetUrl?: string;
   };
   if (!res.ok) {
     return { ok: false, error: data.error ?? "Request failed" };
@@ -281,7 +280,6 @@ export async function requestPasswordReset(
   return {
     ok: true,
     message: data.message ?? "If that email exists, a reset link was sent.",
-    resetUrl: data.resetUrl,
   };
 }
 

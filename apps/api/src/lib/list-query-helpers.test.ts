@@ -84,17 +84,18 @@ describe("buildEventWhereSql", () => {
     expect(text).toContain("OR");
     const values = (sql as unknown as { values: unknown[] }).values;
     expect(values).toContain("proj_1");
-    expect(values).toContain(UNKNOWN_RELEASE_KEY);
+    expect(text).toContain("'__unknown__'");
+    expect(values).not.toContain(UNKNOWN_RELEASE_KEY);
   });
 
-  it("uses TRIM equality for known releases", () => {
+  it("matches known releases using the indexed normalized expression", () => {
     const sql = buildEventWhereSql({
       projectId: "proj_1",
       release: "  1.2.3  ",
     });
     const text = prismaSqlText(sql);
     expect(text).toContain("TRIM");
-    expect(text).not.toContain("IS NULL");
+    expect(text).toContain("END) = ?");
     expect((sql as unknown as { values: unknown[] }).values).toContain("1.2.3");
   });
 });

@@ -25,7 +25,7 @@ export async function maybeNotifyQuotaAlerts(
     const yearMonth = currentYearMonth();
 
     if (used >= limit) {
-      void fireProjectAlert(prisma, {
+      await fireProjectAlert(prisma, {
         projectId,
         rule: "QUOTA_EXCEEDED",
         dedupeKey: quotaNotificationKey(projectId, "exceeded", yearMonth),
@@ -39,7 +39,7 @@ export async function maybeNotifyQuotaAlerts(
     if (!settings.quota.enabled) return;
 
     if (ratio >= quotaNearRatio(settings)) {
-      void fireProjectAlert(prisma, {
+      await fireProjectAlert(prisma, {
         projectId,
         rule: "QUOTA_NEAR",
         dedupeKey: quotaNotificationKey(projectId, "near", yearMonth),

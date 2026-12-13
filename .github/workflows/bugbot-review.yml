@@ -39,7 +39,7 @@ jobs:
       (github.event_name == 'check_run' && github.event.check_run.name == 'Cursor Bugbot')
     steps:
       - name: Gate maintainer PRs on Cursor Bugbot
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         env:
           MAINTAINER: unjica
           BUGBOT_REVIEW_ENABLED: ${{ env.BUGBOT_REVIEW_ENABLED }}

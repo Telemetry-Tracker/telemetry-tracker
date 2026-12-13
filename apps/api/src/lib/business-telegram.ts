@@ -98,11 +98,15 @@ async function enqueue(tx: Prisma.TransactionClient, settings: Settings, key: st
   return true;
 }
 
+export function businessSignalReceipt(signal: Signal): string {
+  return JSON.stringify([signal.app, signal.kind, signal.key]);
+}
+
 export async function enqueueBusinessSignal(tx: Prisma.TransactionClient, settings: Settings, s: Signal) {
   if (!settings.digest) return false;
   const secret = process.env.BUSINESS_TELEGRAM_DEDUPE_SECRET;
   if (!secret || !/^[a-f0-9]{64}$/i.test(secret)) return false;
-  const receipt = JSON.stringify([s.app, s.kind, s.key]);
+  const receipt = businessSignalReceipt(s);
   const hash = (await scryptAsync(receipt, Buffer.from(secret, "hex"), 32) as Buffer).toString("hex");
   return enqueue(tx, settings, `business:signal:${hash}`, titles[s.kind], s.app, false, s.kind === "payment_succeeded" ? s.money : undefined);
 }
@@ -155,7 +159,13 @@ export function businessDigestSlot(now: Date) {
   return +part.hour >= 21 ? `${part.year}-${part.month}-${part.day}` : null;
 }
 
-type DigestRow = { title: string; body: string; total: bigint };
+type DigestSignalRow = {
+  title: string | null;
+  body: string;
+  total: bigint;
+  currency: string | null;
+  minor: bigint | null;
+};
 export async function enqueueBusinessDigest(prisma: PrismaClient, now = new Date()) {
   const settings = businessSettings();
   const day = settings?.digest && businessDigestSlot(now);
@@ -165,14 +175,24 @@ export async function enqueueBusinessDigest(prisma: PrismaClient, now = new Date
 
   // Date windows are defined in Ljubljana local time before conversion to DB UTC.
   // Read only aggregates; omit product/app labels other than the fixed allowlist.
-  const [counts, web, nativeCounts, money] = await prisma.$transaction([
-    prisma.$queryRaw<DigestRow[]>`
-      SELECT title, body, count(*)::bigint AS total
-      FROM "AlertEvent"
-      WHERE project_id = ${settings.projectId} AND dedupe_key LIKE 'business:signal:%'
-        AND fired_at >= ((${day}::date - 1 + time '21:00') AT TIME ZONE 'Europe/Ljubljana') AT TIME ZONE 'UTC'
-        AND fired_at <  ((${day}::date + time '21:00') AT TIME ZONE 'Europe/Ljubljana') AT TIME ZONE 'UTC'
-      GROUP BY title, body ORDER BY body, title
+  const [signals, web, nativeCounts] = await prisma.$transaction([
+    prisma.$queryRaw<DigestSignalRow[]>`
+      WITH by_title_currency AS (
+        SELECT title, body, business_currency, count(*)::bigint AS total,
+               sum(business_amount_minor) FILTER (
+                 WHERE business_currency IN ('EUR','USD') AND business_amount_minor > 0
+               )::bigint AS minor
+        FROM "AlertEvent"
+        WHERE project_id = ${settings.projectId} AND dedupe_key LIKE 'business:signal:%'
+          AND fired_at >= ((${day}::date - 1 + time '21:00') AT TIME ZONE 'Europe/Ljubljana') AT TIME ZONE 'UTC'
+          AND fired_at <  ((${day}::date + time '21:00') AT TIME ZONE 'Europe/Ljubljana') AT TIME ZONE 'UTC'
+        GROUP BY title, body, business_currency
+      )
+      SELECT title, body, sum(total)::bigint AS total, business_currency AS currency,
+             sum(minor)::bigint AS minor
+      FROM by_title_currency
+      GROUP BY GROUPING SETS ((title, body), (body, business_currency))
+      ORDER BY body, title, business_currency
     `,
     prisma.$queryRaw<{ total: bigint }[]>`
       SELECT count(*)::bigint AS total FROM "Event"
@@ -205,27 +225,24 @@ export async function enqueueBusinessDigest(prisma: PrismaClient, now = new Date
         (SELECT count(*) FROM "ProjectApp" a JOIN external_projects p ON p.id = a.project_id CROSS JOIN bounds
            WHERE a.deleted_at IS NULL AND a.first_event_at >= lo AND a.first_event_at < hi) AS apps
     `,
-    prisma.$queryRaw<{ app: string; currency: string; minor: bigint }[]>`
-      SELECT body AS app, business_currency AS currency, sum(business_amount_minor)::bigint AS minor
-      FROM "AlertEvent"
-      WHERE project_id = ${settings.projectId} AND dedupe_key LIKE 'business:signal:%'
-        AND business_currency IN ('EUR','USD') AND business_amount_minor > 0
-        AND fired_at >= ((${day}::date - 1 + time '21:00') AT TIME ZONE 'Europe/Ljubljana') AT TIME ZONE 'UTC'
-        AND fired_at <  ((${day}::date + time '21:00') AT TIME ZONE 'Europe/Ljubljana') AT TIME ZONE 'UTC'
-      GROUP BY body, business_currency ORDER BY body, business_currency
-    `,
   ]);
   const nativeSummary = nativeCounts[0];
   const details = appNames.flatMap(app => {
-    const rows = counts.filter(row => row.body === app && Object.values(titles).includes(row.title) &&
-      !(app === native && row.title === titles.registration));
-    return rows.length ? [`${app}: ${rows.map(row => `${row.title.toLowerCase()} ${row.total}`).join(" · ")}`] : [];
+    const rows = signals.flatMap(({ body, title, total }) =>
+      body === app && title != null && Object.values(titles).includes(title) &&
+        !(app === native && title === titles.registration)
+        ? [`${title.toLowerCase()} ${total}`]
+        : []
+    );
+    return rows.length ? [`${app}: ${rows.join(" · ")}`] : [];
   });
   const gross = appNames.flatMap(app => {
-    const rows = money.filter(row => row.app === app);
-    return rows.length ? [`${app}: ${rows.map(row =>
-      new Intl.NumberFormat("sl-SI", { style: "currency", currency: row.currency }).format(Number(row.minor) / 100)
-    ).join(" + ")}`] : [];
+    const rows = signals.flatMap(row =>
+      row.body === app && row.title === null && row.currency != null && row.minor != null
+        ? [new Intl.NumberFormat("sl-SI", { style: "currency", currency: row.currency }).format(Number(row.minor) / 100)]
+        : []
+    );
+    return rows.length ? [`${app}: ${rows.join(" + ")}`] : [];
   });
   const extraProducts = await collectProductRollups(day);
   const lines = [

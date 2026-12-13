@@ -201,6 +201,7 @@ export function ConnectApplicationClient({
     setVerifyState("waiting");
     verifyStartedAtRef.current = Date.now();
     let cancelled = false;
+    let inFlight = false;
 
     const tick = async () => {
       if (cancelled || !mountedRef.current) return;
@@ -209,7 +210,13 @@ export function ConnectApplicationClient({
         setVerifyState((prev) => (prev === "success" ? prev : "timeout"));
         return;
       }
-      await refreshStatus();
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        await refreshStatus();
+      } finally {
+        inFlight = false;
+      }
     };
 
     void tick();

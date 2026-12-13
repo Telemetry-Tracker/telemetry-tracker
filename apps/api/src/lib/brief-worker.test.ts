@@ -5,6 +5,7 @@ import * as completed from "./brief-completed.js";
 import * as generationJob from "./brief-generation-job.js";
 import * as orgSnapshot from "./brief-org-snapshot.js";
 import * as presentationHash from "./brief-presentation-hash.js";
+import * as validation from "./brief-validate-response.js";
 import { processNextBriefGenerationJob } from "./brief-worker.js";
 
 const ORG_ID = "e0000000-0000-4000-8000-000000000005";
@@ -148,4 +149,41 @@ describe("processNextBriefGenerationJob", () => {
       expect.objectContaining({ jobId: JOB_ID, workerId: WORKER_ID })
     );
   });
+
+  it.each([false, true])("publishes the new result only if the transaction holds the lease (%s)", async (held) => {
+    vi.spyOn(completed, "findCurrentBriefCompleted").mockResolvedValue(null);
+    const persist = vi.spyOn(completed, "upsertBriefCompleted").mockImplementation(async () => ({} as never));
+    vi.spyOn(generationJob, "renewBriefGenerationJobLease").mockResolvedValue(true);
+    vi.spyOn(generationJob, "expireBriefGenerationJob").mockResolvedValue(false);
+    vi.mocked(generationJob.completeBriefGenerationJob).mockResolvedValue(held);
+    vi.spyOn(briefClient, "resolveBriefAiClientConfigFromEnv").mockReturnValue({
+      ok: true, config: { baseUrl: "http://local.invalid", secret: Buffer.from("synthetic") },
+    });
+    vi.mocked(briefClient.postWorkspaceBrief).mockResolvedValue({
+      ok: true, response: {}, attempts: 1, latencyMs: 1,
+    });
+    vi.spyOn(validation, "validatePrivateBriefResponse").mockReturnValue({
+      ok: true,
+      data: {
+        schemaVersion: BRIEF_RESPONSE_SCHEMA_VERSION,
+        requestId: REQUEST_ID,
+        generatedAt: REQUEST_UNTIL.toISOString(),
+        workspace: { title: "Brief" },
+        projects: [],
+      },
+    });
+
+    const tx = {};
+    const prisma = { $transaction: (fn: (value: typeof tx) => unknown) => fn(tx) };
+    const result = await processNextBriefGenerationJob({
+      prisma: prisma as never, workerId: WORKER_ID, now: () => REQUEST_UNTIL,
+    });
+    expect(generationJob.completeBriefGenerationJob).toHaveBeenCalledWith(
+      tx, expect.objectContaining({ jobId: JOB_ID, workerId: WORKER_ID }),
+    );
+    expect(result.status).toBe(held ? "completed" : "expired");
+    if (held) expect(persist).toHaveBeenCalledWith(tx, expect.objectContaining({ requestId: REQUEST_ID }));
+    else expect(persist).not.toHaveBeenCalled();
+  });
+
 });

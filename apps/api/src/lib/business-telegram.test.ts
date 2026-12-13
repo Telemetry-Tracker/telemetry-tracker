@@ -83,11 +83,12 @@ describe("hosted billing alerts", () => {
     const seen = new Map<string, { title: string; body: string }>();
     const enqueue = vi.fn(async () => ({ count: 1 }));
     const tx = {
-      alertEvent: { createMany: vi.fn(async ({ data }: { data: { title: string; body: string; dedupe_key: string } }) => {
-        if (seen.has(data.dedupe_key)) return { count: 0 };
-        seen.set(data.dedupe_key, data);
-        return { count: 1 };
-      }) },
+      alertEvent: { createManyAndReturn: vi.fn(async ({ data }: { data: { id: string; title: string; body: string; dedupe_key: string }[] }) =>
+        data.flatMap((alert) => {
+          if (seen.has(alert.dedupe_key)) return [];
+          seen.set(alert.dedupe_key, alert);
+          return [{ id: alert.id }];
+        })) },
       projectWebhook: { findMany: vi.fn(async () => [{ id: webhookId }]) },
       alertWebhookDelivery: { createMany: enqueue },
     };

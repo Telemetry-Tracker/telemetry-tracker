@@ -197,6 +197,22 @@ describeIf("Stripe webhook deduplication", () => {
     expect(event?.locked_at).not.toEqual(staleDate);
   });
 
+  it("only lets the current owner acknowledge a reclaimed webhook", async () => {
+    const eventId = "evt_lost_owner_" + Date.now();
+    createdEventIds.push(eventId);
+    const first = await dedupeWebhookEvent(prisma, "stripe", eventId);
+    if (first.kind !== "first_delivery") throw new Error("Expected first claim");
+    await prisma.webhookEvent.update({
+      where: { id: first.id },
+      data: { locked_at: new Date(Date.now() - 11 * 60_000) },
+    });
+    const next = await dedupeWebhookEvent(prisma, "stripe", eventId);
+    if (next.kind !== "first_delivery") throw new Error("Expected reclaimed event");
+    expect(await markWebhookProcessed(prisma, first.id, first.claimToken)).toBe(false);
+    expect(await markWebhookProcessed(prisma, next.id, next.claimToken)).toBe(true);
+    expect(await dedupeWebhookEvent(prisma, "stripe", eventId)).toEqual({ kind: "duplicate" });
+  });
+
   it("existing billing behavior unchanged", async () => {
     if (!app) return;
 
@@ -248,9 +264,9 @@ describeIf("Stripe webhook deduplication", () => {
     beforeAll(async () => {
       if (!integrationTest) return;
       
-      // Save and set AFFILIATES_ENABLED for dedupe to work
+      // Billing deduplication must work with affiliates disabled
       originalAffiliatesEnabled = process.env.AFFILIATES_ENABLED;
-      process.env.AFFILIATES_ENABLED = "true";
+      process.env.AFFILIATES_ENABLED = "false";
       
       // Create app with route-test webhook secret
       process.env.STRIPE_WEBHOOK_SECRET = webhookSecret;
@@ -300,6 +316,40 @@ describeIf("Stripe webhook deduplication", () => {
         .digest("hex");
       return `t=${timestamp},v1=${signature}`;
     }
+
+    it("does not restore a canceled subscription after an older update is delivered", async () => {
+      if (!routeApp) throw new Error("Missing fixture API");
+      const suffix = Date.now();
+      const organization = await prisma.organization.create({
+        data: { name: "Synthetic canceled subscription", plan_tier: "PRO", stripe_subscription_id: `sub_order_${suffix}` },
+      });
+      const created = Math.floor(suffix / 1000);
+      const event = (type: string, offset: number, status: string) => ({
+        id: `evt_order_${suffix}_${offset}`,
+        type,
+        created: created + offset,
+        livemode: false,
+        data: { object: { id: organization.stripe_subscription_id, status, items: { data: [] } } },
+      });
+      const deliver = (payload: ReturnType<typeof event>) => routeApp!.inject({
+        method: "POST", url: "/webhooks/stripe",
+        headers: { "content-type": "application/json", "stripe-signature": signWebhookEvent(payload) },
+        payload,
+      });
+      const deleted = event("customer.subscription.deleted", 1, "canceled");
+      const older = event("customer.subscription.updated", 0, "active");
+      try {
+        expect((await deliver(deleted)).statusCode).toBe(200);
+        expect((await deliver(older)).statusCode).toBe(200);
+        expect(await prisma.organization.findUnique({
+          where: { id: organization.id },
+          select: { plan_tier: true, stripe_subscription_id: true },
+        })).toEqual({ plan_tier: "FREE", stripe_subscription_id: null });
+      } finally {
+        await prisma.webhookEvent.deleteMany({ where: { event_id: { in: [deleted.id, older.id] } } });
+        await prisma.organization.delete({ where: { id: organization.id } });
+      }
+    });
 
     it("same signed event posted twice gives one side effect and 200 on second", async () => {
       if (!routeApp) return;

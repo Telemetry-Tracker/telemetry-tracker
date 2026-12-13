@@ -1,4 +1,4 @@
-import { describe, expect, it, afterEach } from "vitest";
+import { describe, expect, it, afterEach, vi } from "vitest";
 import {
   gaReferrerParams,
   isSensitiveQueryKey,
@@ -9,9 +9,10 @@ import {
 } from "./google-analytics";
 
 describe("getGoogleAnalyticsMeasurementId", () => {
-  const env = process.env;
+  const env = { ...process.env };
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     process.env = { ...env };
   });
 
@@ -22,7 +23,7 @@ describe("getGoogleAnalyticsMeasurementId", () => {
 
   it("returns hosted-cloud default when metadata base hostname matches", () => {
     delete process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     process.env.NEXT_PUBLIC_SITE_URL = "https://telemetry-tracker.com";
     expect(getGoogleAnalyticsMeasurementId()).toBe(HOSTED_CLOUD_GA_ID);
   });
@@ -30,14 +31,14 @@ describe("getGoogleAnalyticsMeasurementId", () => {
   it("resolves hosted-cloud default from RAILWAY_PUBLIC_DOMAIN at runtime", () => {
     delete process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
     delete process.env.NEXT_PUBLIC_SITE_URL;
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     process.env.RAILWAY_PUBLIC_DOMAIN = "telemetry-tracker.com";
     expect(getGoogleAnalyticsMeasurementId()).toBe(HOSTED_CLOUD_GA_ID);
   });
 
   it("returns null for self-hosted production without env", () => {
     delete process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     process.env.NEXT_PUBLIC_SITE_URL = "https://telemetry.example.com";
     delete process.env.RAILWAY_PUBLIC_DOMAIN;
     delete process.env.VERCEL_URL;
@@ -46,7 +47,7 @@ describe("getGoogleAnalyticsMeasurementId", () => {
 
   it("returns null in development without env", () => {
     delete process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     expect(getGoogleAnalyticsMeasurementId()).toBeNull();
   });
 });

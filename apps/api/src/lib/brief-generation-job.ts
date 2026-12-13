@@ -161,36 +161,31 @@ export async function claimNextBriefGenerationJob(
 ): Promise<BriefGenerationJobRow | null> {
   const leaseExpiresAt = new Date(input.now.getTime() + resolveWorkerLeaseMs(input.env));
 
-  return prisma.$transaction(async (tx) => {
-    const rows = await tx.$queryRaw<JobDbRow[]>(Prisma.sql`
-      SELECT *
+  const [row] = await prisma.$queryRaw<JobDbRow[]>(Prisma.sql`
+    WITH candidate AS (
+      SELECT "id"
       FROM "BriefGenerationJob"
       WHERE "status" IN ('PENDING', 'PROCESSING')
-        AND ("lease_expires_at" IS NULL OR "lease_expires_at" < ${input.now})
+        AND ("lease_expires_at" IS NULL OR "lease_expires_at" < (${input.now}::timestamptz AT TIME ZONE 'UTC'))
       ORDER BY "created_at" ASC
       LIMIT 1
       FOR UPDATE SKIP LOCKED
-    `);
-
-    const candidate = rows[0];
-    if (!candidate) return null;
-
-    const updated = await tx.briefGenerationJob.update({
-      where: { id: candidate.id },
-      data: {
-        status: BriefGenerationJobStatus.PROCESSING,
-        lease_owner: input.workerId,
-        lease_expires_at: leaseExpiresAt,
-        attempt_count: { increment: 1 },
-      },
-    });
-
-    return mapJob(updated);
-  });
+    )
+    UPDATE "BriefGenerationJob" j
+    SET "status" = 'PROCESSING',
+        "lease_owner" = ${input.workerId},
+        "lease_expires_at" = ${leaseExpiresAt}::timestamptz AT TIME ZONE 'UTC',
+        "attempt_count" = j."attempt_count" + 1,
+        "updated_at" = statement_timestamp() AT TIME ZONE 'UTC'
+    FROM candidate
+    WHERE j.id = candidate.id
+    RETURNING j.*
+  `);
+  return row ? mapJob(row) : null;
 }
 
 export async function completeBriefGenerationJob(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "briefGenerationJob">,
   input: { jobId: string; workerId: string; now: Date }
 ): Promise<boolean> {
   const result = await prisma.briefGenerationJob.updateMany({

@@ -319,6 +319,11 @@ export async function fetchReleasesPageSummary(
   const errorReleaseKey = normalizeReleaseKeySql(Prisma.sql`eo."release"`);
   const identity = sessionUserIdentityExpr("s");
 
+  // Prisma binds Date parameters as timestamptz. Telemetry columns store UTC
+  // as timestamp, so keep comparisons and COALESCE in UTC wall-clock time.
+  const sinceUtc = Prisma.sql`${window.since}::timestamptz AT TIME ZONE 'UTC'`;
+  const untilUtc = Prisma.sql`${window.until}::timestamptz AT TIME ZONE 'UTC'`;
+
   // One scan per table: all-time first/last seen plus windowed KPI counts.
   // Historical-only releases (0 window KPIs) remain in `keys` via the unbounded GROUP BY.
   const rows = await prisma.$queryRaw<AggRow[]>(Prisma.sql`
@@ -328,8 +333,8 @@ export async function fetchReleasesPageSummary(
         MIN(e."created_at") AS first_seen,
         MAX(e."created_at") AS last_seen,
         COUNT(*) FILTER (
-          WHERE e."created_at" >= ${window.since}
-            AND e."created_at" <= ${window.until}
+          WHERE e."created_at" >= (${sinceUtc})
+            AND e."created_at" <= (${untilUtc})
         )::bigint AS events
       FROM "Event" e
       WHERE ${eventScope}
@@ -341,8 +346,8 @@ export async function fetchReleasesPageSummary(
         MIN(eo."created_at") AS first_seen,
         MAX(eo."created_at") AS last_seen,
         COUNT(*) FILTER (
-          WHERE eo."created_at" >= ${window.since}
-            AND eo."created_at" <= ${window.until}
+          WHERE eo."created_at" >= (${sinceUtc})
+            AND eo."created_at" <= (${untilUtc})
         )::bigint AS errors
       FROM "ErrorOccurrence" eo
       INNER JOIN "ErrorGroup" eg ON eg."id" = eo."error_group_id"
@@ -355,12 +360,12 @@ export async function fetchReleasesPageSummary(
         MIN(s."started_at") AS first_seen,
         MAX(s."started_at") AS last_seen,
         COUNT(*) FILTER (
-          WHERE s."started_at" >= ${window.since}
-            AND s."started_at" <= ${window.until}
+          WHERE s."started_at" >= (${sinceUtc})
+            AND s."started_at" <= (${untilUtc})
         )::bigint AS sessions,
         COUNT(DISTINCT ${identity}) FILTER (
-          WHERE s."started_at" >= ${window.since}
-            AND s."started_at" <= ${window.until}
+          WHERE s."started_at" >= (${sinceUtc})
+            AND s."started_at" <= (${untilUtc})
         )::bigint AS active_users
       FROM "Session" s
       WHERE ${sessionScope}
@@ -385,8 +390,8 @@ export async function fetchReleasesPageSummary(
     )
     SELECT
       k.release_key,
-      COALESCE(h.first_seen, ${window.since}) AS first_seen,
-      COALESCE(h.last_seen, ${window.until}) AS last_seen,
+      COALESCE(h.first_seen, ${sinceUtc}) AS first_seen,
+      COALESCE(h.last_seen, ${untilUtc}) AS last_seen,
       COALESCE(sk.sessions, 0)::bigint AS sessions,
       COALESCE(sk.active_users, 0)::bigint AS active_users,
       COALESCE(ev.events, 0)::bigint AS events,

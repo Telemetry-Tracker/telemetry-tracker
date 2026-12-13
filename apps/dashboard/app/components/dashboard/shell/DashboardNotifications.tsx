@@ -65,17 +65,9 @@ export function DashboardNotifications({ initialItems }: Props) {
     });
   }, []);
 
-  const viewItems = useMemo(
-    () =>
-      sortNotificationsNewestFirst(items).map((item) => ({
-        ...item,
-        timeLabel: formatRelativeTime(item.occurredAt),
-      })),
-    [items]
-  );
-
-  const unread = viewItems.filter((i) => i.unread).length;
-  const view = filter === "unread" ? viewItems.filter((i) => i.unread) : viewItems;
+  const viewItems = useMemo(() => sortNotificationsNewestFirst(items), [items]);
+  const unread = items.filter((item) => item.unread).length;
+  const view = filter === "unread" ? viewItems.filter((item) => item.unread) : viewItems;
 
   return (
     <DashboardPopover
@@ -150,7 +142,7 @@ export function DashboardNotifications({ initialItems }: Props) {
                         className="shrink-0 whitespace-nowrap font-mono text-[10px] text-muted-foreground"
                         title={n.occurredAt}
                       >
-                        {n.timeLabel}
+                        {formatRelativeTime(n.occurredAt)}
                       </span>
                     </div>
                     <p className="line-clamp-2 text-[11.5px] text-muted-foreground">{n.body}</p>

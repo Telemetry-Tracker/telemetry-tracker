@@ -5,15 +5,6 @@ export function computeFingerprint(message: string, stack?: string): string {
   return `${message}\n${firstLine}`;
 }
 
-function isUniqueViolation(e: unknown): boolean {
-  return (
-    typeof e === "object" &&
-    e !== null &&
-    "code" in e &&
-    (e as { code: string }).code === "P2002"
-  );
-}
-
 type ErrorGroupRow = {
   id: string;
   message: string;
@@ -22,7 +13,7 @@ type ErrorGroupRow = {
 };
 
 async function touchExistingErrorGroup(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "errorGroup">,
   existing: ErrorGroupRow,
   data: {
     environment?: string | null;
@@ -56,7 +47,7 @@ async function touchExistingErrorGroup(
 }
 
 export async function findOrCreateErrorGroup(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "errorGroup">,
   data: {
     projectId: string;
     fingerprint: string;
@@ -79,41 +70,28 @@ export async function findOrCreateErrorGroup(
   if (existing) {
     return touchExistingErrorGroup(prisma, existing, data);
   }
-  try {
-    const created = await prisma.errorGroup.create({
-      data: {
-        project_id: data.projectId,
-        fingerprint: data.fingerprint,
-        message: data.message,
-        top_stack: data.top_stack,
-        app: data.app,
-        environment: data.environment ?? null,
-        release: data.release ?? null,
-        platform: data.platform ?? null,
-        occurrences: 1,
-      },
-    });
-    return {
-      group: {
-        id: created.id,
-        message: created.message,
-        app: created.app,
-        environment: created.environment,
-      },
-      isNew: true,
-    };
-  } catch (e) {
-    // Concurrent ingest: another request created the same (project_id, fingerprint).
-    if (!isUniqueViolation(e)) throw e;
-    const raced = await prisma.errorGroup.findUnique({
-      where: {
-        project_id_fingerprint: {
-          project_id: data.projectId,
-          fingerprint: data.fingerprint,
-        },
-      },
-    });
-    if (!raced) throw e;
-    return touchExistingErrorGroup(prisma, raced, data);
-  }
+  // A losing insert must leave the transaction usable for the existing group update.
+  const [created] = await prisma.errorGroup.createManyAndReturn({
+    data: [{
+      project_id: data.projectId,
+      fingerprint: data.fingerprint,
+      message: data.message,
+      top_stack: data.top_stack,
+      app: data.app,
+      environment: data.environment ?? null,
+      release: data.release ?? null,
+      platform: data.platform ?? null,
+      occurrences: 1,
+    }],
+    skipDuplicates: true,
+    select: { id: true, message: true, app: true, environment: true },
+  });
+  if (created) return { group: created, isNew: true };
+
+  const winner = await prisma.errorGroup.findUniqueOrThrow({
+    where: {
+      project_id_fingerprint: { project_id: data.projectId, fingerprint: data.fingerprint },
+    },
+  });
+  return touchExistingErrorGroup(prisma, winner, data);
 }

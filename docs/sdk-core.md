@@ -29,7 +29,7 @@ init({
   environment: "production",                  // optional
   release: "1.2.3",                          // optional
   batchInterval: 5000,                        // optional: ms between flushes (default 5000; 0 = no batching)
-  batchSize: 10,                             // optional: flush when queue reaches this size (default 10)
+  batchSize: 10,                             // optional: flush when queue reaches this size (default 10, maximum 100)
   webVitals: true,                           // optional: capture LCP, INP, CLS, TTFB in browser (default true)
   piiScrub: true,                            // optional: client-side PII scrubbing before send (default off)
 });

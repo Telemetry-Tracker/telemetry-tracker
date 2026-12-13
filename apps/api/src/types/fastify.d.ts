@@ -7,5 +7,6 @@ declare module "fastify" {
     /** Set when verified via API key; `null`/`undefined` means no per-app restriction. */
     ingestApiKeyId?: string;
     ingestApiKeyAllowedApp?: string | null;
+    ingestPiiPolicy?: unknown;
   }
 }

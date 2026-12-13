@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -53,6 +54,22 @@ export function OverviewExtraCharts({
   sessionDurationSeries: OverviewTimeSeriesPoint[];
   rangeLabel: string;
 }) {
+  const sectionRef = useRef<HTMLElement>(null);
+  const [nearViewport, setNearViewport] = useState(false);
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section || typeof IntersectionObserver === "undefined") {
+      setNearViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      setNearViewport(true);
+      observer.disconnect();
+    }, { rootMargin: "200px 0px" });
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
   const colors = useChartColors();
   const errorRate = mergeErrorRateSeries(series);
   const events = mapSeries(series.events, series.bucket, "events");
@@ -100,7 +117,7 @@ export function OverviewExtraCharts({
   const tooltipStyle = chartTooltipStyle(colors);
 
   return (
-    <section className="mb-5">
+    <section ref={sectionRef} className="mb-5">
       <div className="mb-3">
         <h2 className="text-sm font-medium">Signals</h2>
         <p className="text-[12px] text-muted-foreground">Derived from project telemetry in this range</p>
@@ -117,7 +134,7 @@ export function OverviewExtraCharts({
                 <p className="flex h-full items-center justify-center text-sm text-muted-foreground">
                   No data in this period
                 </p>
-              ) : (
+              ) : nearViewport ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={c.data} margin={{ top: 4, right: 8, left: 4, bottom: 0 }}>
                     <defs>
@@ -147,7 +164,7 @@ export function OverviewExtraCharts({
                     />
                   </AreaChart>
                 </ResponsiveContainer>
-              )}
+              ) : null}
             </div>
           </DashboardPanel>
         ))}

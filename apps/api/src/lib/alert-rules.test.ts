@@ -333,6 +333,7 @@ describe("createAlertRule", () => {
       updated_at: new Date("2026-07-17T00:00:00.000Z"),
     };
     const tx = {
+      $executeRaw: async () => 0,
       alertRule: {
         count: async () => 0,
         create: async () => created,
@@ -379,6 +380,7 @@ describe("createAlertRule", () => {
       updated_at: new Date("2026-07-17T00:00:00.000Z"),
     };
     const tx = {
+      $executeRaw: async () => 0,
       alertRule: {
         count: async () => 0,
         create: async () => created,
@@ -409,6 +411,7 @@ describe("createAlertRule", () => {
 
   it("returns 409 when at MAX_ALERT_RULES", async () => {
     const tx = {
+      $executeRaw: async () => 0,
       alertRule: {
         count: async () => MAX_ALERT_RULES,
         create: vi.fn(),

@@ -24,14 +24,15 @@ vi.mock("sonner", () => ({
 
 describe("BillingPlanIntent", () => {
   let mockSearchParams: URLSearchParams;
+  const testWindow = window as unknown as { location?: Location };
   const originalLocation = window.location;
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockSearchParams = new URLSearchParams();
     (useSearchParams as Mock).mockReturnValue(mockSearchParams);
-    delete (window as { location?: unknown }).location;
-    window.location = { href: "" } as Location;
+    delete testWindow.location;
+    testWindow.location = { href: "" } as Location;
     (dashboardActions.createBillingCheckoutAction as Mock).mockResolvedValue({
       ok: true,
       url: "https://checkout.stripe.com/test-session",
@@ -44,7 +45,7 @@ describe("BillingPlanIntent", () => {
 
   afterEach(() => {
     cleanup();
-    window.location = originalLocation;
+    testWindow.location = originalLocation;
   });
 
   it("fires checkout once for FREE→PRO upgrade when plan=pro", async () => {

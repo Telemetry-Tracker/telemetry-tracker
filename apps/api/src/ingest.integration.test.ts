@@ -1,10 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Prisma } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { createApp } from "./app.js";
 import { createAlertRule } from "./lib/alert-rules.js";
 import { hashApiKeySecret } from "./lib/api-key-auth.js";
 import { prisma } from "./lib/db.js";
+import { clearProjectPiiScrubSettingsCache } from "./lib/project-pii-scrub-cache.js";
 
 /** Opt-in so local `pnpm test` does not require a reachable DB; CI sets this in the Test step. */
 const runDbIntegration = process.env.RUN_DB_INTEGRATION_TESTS === "true";
@@ -124,6 +126,50 @@ describe.skipIf(!runDbIntegration)("POST /ingest/event with API key (integration
       ]));
     }
     for (const row of alert) expect(row.body).not.toContain("do not forward this");
+  });
+
+  it("does not write or meter telemetry while the stored privacy policy is invalid", async () => {
+    const { id: projectId, pii_scrub_settings: original } = await prisma.project.findFirstOrThrow({
+      where: { organization_id: organizationId! },
+    });
+    expect(original).toBeNull();
+    await prisma.project.update({
+      where: { id: projectId },
+      data: { pii_scrub_settings: { denyKeys: "invalid stored value" } },
+    });
+    clearProjectPiiScrubSettingsCache(projectId);
+
+    const counts = () => Promise.all([
+      prisma.event.count({ where: { project_id: projectId } }),
+      prisma.session.count({ where: { project_id: projectId } }),
+      prisma.errorGroup.count({ where: { project_id: projectId } }),
+      prisma.usageMonthly.aggregate({ where: { project_id: projectId }, _sum: { ingest_units: true } }),
+    ]);
+    const before = await counts();
+    const event = { app: "fixture", name: "privacy-policy" };
+    const headers = { authorization: `Bearer ${fullKey}` };
+    const attempts = [
+      { url: "/ingest/event", payload: event },
+      { url: "/ingest/batch", payload: { events: [event] } },
+      { url: "/ingest/error", payload: { app: event.app, message: "Synthetic error" } },
+      { url: "/ingest/session", payload: { app: event.app, session_id: "synthetic-session" } },
+    ];
+    try {
+      const results = await Promise.all(attempts.map((request) =>
+        app!.inject({ method: "POST", headers, ...request })
+      ));
+      for (const result of results) {
+        expect(result.statusCode).toBe(503);
+        expect(result.headers["retry-after"]).toBe("5");
+        expect(result.json()).toMatchObject({ code: "INGEST_PII_POLICY_UNAVAILABLE" });
+      }
+      expect(await counts()).toEqual(before);
+    } finally {
+      await prisma.project.update({ where: { id: projectId }, data: { pii_scrub_settings: Prisma.DbNull } });
+      clearProjectPiiScrubSettingsCache(projectId);
+    }
+    const recovered = await app!.inject({ method: "POST", url: "/ingest/event", headers, payload: event });
+    expect(recovered.statusCode).toBe(204);
   });
 
 });

@@ -17,7 +17,7 @@ const COPY = {
   "forgot-password": {
     title: "Reset password",
     description:
-      "Enter your account email. If it exists, we will create a reset link (shown here in development; email in production when configured).",
+      "Enter your account email to request a password reset link.",
   },
   "reset-password": {
     title: "Choose a new password",

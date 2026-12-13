@@ -4,7 +4,8 @@ const prisma = {
   errorGroup: {
     findUnique: vi.fn(),
     update: vi.fn(),
-    create: vi.fn(),
+    createManyAndReturn: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
   },
 };
 
@@ -17,12 +18,12 @@ describe("findOrCreateErrorGroup", () => {
 
   it("stores release on new groups", async () => {
     prisma.errorGroup.findUnique.mockResolvedValueOnce(null);
-    prisma.errorGroup.create.mockResolvedValueOnce({
+    prisma.errorGroup.createManyAndReturn.mockResolvedValueOnce([{
       id: "eg-1",
       message: "boom",
       app: "web",
       environment: "production",
-    });
+    }]);
 
     await findOrCreateErrorGroup(prisma as never, {
       projectId: "p1",
@@ -34,9 +35,10 @@ describe("findOrCreateErrorGroup", () => {
       release: "1.2.0",
     });
 
-    expect(prisma.errorGroup.create).toHaveBeenCalledWith(
+    expect(prisma.errorGroup.createManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ release: "1.2.0" }),
+        data: [expect.objectContaining({ release: "1.2.0" })],
+        skipDuplicates: true,
       })
     );
   });
@@ -82,12 +84,12 @@ describe("findOrCreateErrorGroup", () => {
 
   it("returns isNew only for the first fingerprint (NEW_ERROR_GROUP fires once per group)", async () => {
     prisma.errorGroup.findUnique.mockResolvedValueOnce(null);
-    prisma.errorGroup.create.mockResolvedValueOnce({
+    prisma.errorGroup.createManyAndReturn.mockResolvedValueOnce([{
       id: "eg-1",
       message: "Profile query failed",
       app: "web",
       environment: "production",
-    });
+    }]);
 
     const created = await findOrCreateErrorGroup(prisma as never, {
       projectId: "p1",
@@ -123,18 +125,15 @@ describe("findOrCreateErrorGroup", () => {
     );
   });
 
-  it("on create race (P2002), re-fetches existing group and returns isNew false", async () => {
-    prisma.errorGroup.findUnique
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({
-        id: "eg-winner",
-        message: "boom",
-        app: "web",
-        environment: "production",
-      });
-    prisma.errorGroup.create.mockRejectedValueOnce(
-      Object.assign(new Error("Unique constraint failed"), { code: "P2002" })
-    );
+  it("updates the winning group when a concurrent insert wins", async () => {
+    prisma.errorGroup.findUnique.mockResolvedValueOnce(null);
+    prisma.errorGroup.findUniqueOrThrow.mockResolvedValueOnce({
+      id: "eg-winner",
+      message: "boom",
+      app: "web",
+      environment: "production",
+    });
+    prisma.errorGroup.createManyAndReturn.mockResolvedValueOnce([]);
     prisma.errorGroup.update.mockResolvedValueOnce({});
 
     const result = await findOrCreateErrorGroup(prisma as never, {
@@ -167,9 +166,9 @@ describe("findOrCreateErrorGroup", () => {
     );
   });
 
-  it("re-throws non-P2002 create errors", async () => {
+  it("propagates database failures", async () => {
     prisma.errorGroup.findUnique.mockResolvedValueOnce(null);
-    prisma.errorGroup.create.mockRejectedValueOnce(
+    prisma.errorGroup.createManyAndReturn.mockRejectedValueOnce(
       Object.assign(new Error("db down"), { code: "P1001" })
     );
 

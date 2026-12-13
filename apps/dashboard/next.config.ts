@@ -43,6 +43,21 @@ const nextConfig: NextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
+  async headers() {
+    return [
+      {
+        source: "/dashboard/:path*",
+        headers: [{
+          key: "Content-Security-Policy",
+          value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
+        }],
+      },
+      {
+        source: "/reset-password",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
+    ];
+  },
   // TT-013 (#712): send /dashboard/settings straight to the profile tab with a server redirect,
   // before any client render (the in-page redirect() flashed React #310).
   async redirects() {

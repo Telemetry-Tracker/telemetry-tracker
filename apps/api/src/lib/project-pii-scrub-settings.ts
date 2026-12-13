@@ -60,15 +60,19 @@ function normalizeDenyKeys(keys: string[]): string[] {
   return out;
 }
 
-export function parseProjectPiiScrubSettings(raw: unknown): ProjectPiiScrubSettings {
+export function parseStoredProjectPiiScrubSettings(raw: unknown): ProjectPiiScrubSettings | null {
   const parsed = storedSettingsSchema.safeParse(raw ?? {});
   if (!parsed.success) {
-    return DEFAULT_PROJECT_PII_SCRUB_SETTINGS;
+    return null;
   }
   return {
     denyKeys: normalizeDenyKeys(parsed.data.denyKeys),
     scrubSessionUserEmail: parsed.data.scrubSessionUserEmail,
   };
+}
+
+export function parseProjectPiiScrubSettings(raw: unknown): ProjectPiiScrubSettings {
+  return parseStoredProjectPiiScrubSettings(raw) ?? DEFAULT_PROJECT_PII_SCRUB_SETTINGS;
 }
 
 export function validateProjectPiiScrubSettingsPatch(

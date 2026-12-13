@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentType } from "react";
+import { Suspense, type ComponentType } from "react";
 import { useDeferredAnalytics } from "@/lib/use-deferred-analytics";
 
 function AnalyticsPanelsSkeleton() {
@@ -31,5 +31,9 @@ export function DeferredAnalyticsSlot<T>({
 
   if (loading) return <AnalyticsPanelsSkeleton />;
   if (!data) return null;
-  return <Panel analytics={data} />;
+  return (
+    <Suspense fallback={<AnalyticsPanelsSkeleton />}>
+      <Panel analytics={data} />
+    </Suspense>
+  );
 }
