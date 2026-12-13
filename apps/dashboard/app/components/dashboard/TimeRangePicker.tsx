@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Loader2, Search } from "lucide-react";
 import { DashboardPopover } from "@/app/components/dashboard/shell/DashboardPopover";
 import { NavPickerTrigger } from "@/app/components/dashboard/shell/shell-primitives";
@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import {
   TIME_RANGE_PRESETS,
   isUnselectedTimeRange,
+  parseTimeRangeQuery,
   tryParseCustomRelativeInput,
   type ParsedTimeRange,
   type TimeRangeQueryKeys,
@@ -55,6 +56,11 @@ export function TimeRangePicker({
   align = "left",
 }: Props) {
   const { push, isPending } = useDashboardNavigation();
+  const fieldId = useId();
+  const fromRef = useRef<HTMLInputElement>(null);
+  const toRef = useRef<HTMLInputElement>(null);
+  const [customError, setCustomError] = useState(false);
+  const [dateError, setDateError] = useState<{ field: "from" | "to"; message: string }>();
   const inputRef = useRef<HTMLInputElement>(null);
   const [customInput, setCustomInput] = useState("");
   const [showAbsolute, setShowAbsolute] = useState(false);
@@ -112,13 +118,25 @@ export function TimeRangePicker({
   );
 
   const applyAbsolute = useCallback(() => {
-    if (!fromDate || !toDate) return;
+    const parsed = parseTimeRangeQuery({ from: fromDate, to: toDate });
+    if (!fromDate || !toDate || !parsed.ok) {
+      const field = !fromDate ? "from" : "to";
+      setDateError({
+        field,
+        message: !fromDate ? "Enter the start date." : !toDate ? "Enter the end date." :
+          fromDate > toDate ? "The end date must be on or after the start date." : "Choose a range of up to 365 days.",
+      });
+      (field === "from" ? fromRef : toRef).current?.focus();
+      return false;
+    }
+    setDateError(undefined);
     navigate({
       [rangeKey]: null,
       [fromKey]: fromDate,
       [toKey]: toDate,
       metricsUntil: null,
     });
+    return true;
   }, [fromDate, fromKey, navigate, rangeKey, toDate, toKey]);
 
   const onCustomKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -126,6 +144,10 @@ export function TimeRangePicker({
     event.preventDefault();
     if (applyCustom(customInput)) {
       setCustomInput("");
+      setCustomError(false);
+    } else {
+      setCustomError(true);
+      inputRef.current?.focus();
     }
   };
 
@@ -193,12 +215,19 @@ export function TimeRangePicker({
             <input
               ref={inputRef}
               value={customInput}
-              onChange={(e) => setCustomInput(e.target.value)}
+              onChange={(e) => { setCustomInput(e.target.value); setCustomError(false); }}
+              aria-label="Custom relative range"
+              aria-invalid={customError}
+              aria-describedby={`${fieldId}-custom-help`}
               onKeyDown={onCustomKeyDown}
               placeholder="Custom: 2h, 4d, 8w…"
               className={cn(searchInputClassName, "w-full py-0.5 text-sm")}
             />
           </div>
+
+          <p id={`${fieldId}-custom-help`} className={cn("px-3 pb-2 text-xs", customError ? "text-destructive" : "text-muted-foreground")}>
+            {customError ? "Enter a range such as 2h, 4d, or 8w, up to 365 days." : "Enter a range such as 2h, 4d, or 8w and press Enter."}
+          </p>
 
           <ul className="px-1">
             {includeAll ? (
@@ -262,6 +291,7 @@ export function TimeRangePicker({
                 onClick={() => {
                   setFromDate(isoToDateInput(range.gte));
                   setToDate(isoToDateInput(range.lte));
+                  setDateError(undefined);
                   setShowAbsolute(true);
                 }}
               >
@@ -277,23 +307,32 @@ export function TimeRangePicker({
               <div className="space-y-2 px-2 py-1.5">
                 <p className="text-xs font-medium text-muted-foreground">Absolute date range</p>
                 <label className="block text-xs text-muted-foreground">
-                  From
+                  From (required)
                   <input
+                    ref={fromRef}
                     type="date"
+                    required
                     value={fromDate}
-                    onChange={(e) => setFromDate(e.target.value)}
+                    aria-invalid={dateError?.field === "from"}
+                    aria-describedby={dateError?.field === "from" ? `${fieldId}-date-error` : undefined}
+                    onChange={(e) => { setFromDate(e.target.value); setDateError(undefined); }}
                     className={cn(inputFieldClassName, "date-input mt-0.5 w-full rounded-md border border-border bg-background px-2 py-1 text-sm text-foreground focus:border-border-strong")}
                   />
                 </label>
                 <label className="block text-xs text-muted-foreground">
-                  To
+                  To (required)
                   <input
+                    ref={toRef}
                     type="date"
+                    required
                     value={toDate}
-                    onChange={(e) => setToDate(e.target.value)}
+                    aria-invalid={dateError?.field === "to"}
+                    aria-describedby={dateError?.field === "to" ? `${fieldId}-date-error` : undefined}
+                    onChange={(e) => { setToDate(e.target.value); setDateError(undefined); }}
                     className={cn(inputFieldClassName, "date-input mt-0.5 w-full rounded-md border border-border bg-background px-2 py-1 text-sm text-foreground focus:border-border-strong")}
                   />
                 </label>
+                {dateError && <p id={`${fieldId}-date-error`} className="text-xs text-destructive" role="alert">{dateError.message}</p>}
                 <div className="flex gap-2 pt-1">
                   <button
                     type="button"
@@ -306,8 +345,7 @@ export function TimeRangePicker({
                     type="button"
                     className="flex-1 rounded-md border border-border bg-muted px-2 py-1 text-xs font-medium text-foreground hover:bg-surface/80"
                     onClick={() => {
-                      applyAbsolute();
-                      close();
+                      if (applyAbsolute()) close();
                     }}
                   >
                     Apply

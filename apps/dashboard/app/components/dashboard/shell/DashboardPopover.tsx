@@ -5,6 +5,7 @@ import {
   flip,
   offset,
   shift,
+  size,
   useFloating,
   type Placement,
 } from "@floating-ui/react-dom";
@@ -39,7 +40,17 @@ export function DashboardPopover({
     open,
     placement,
     strategy: "fixed",
-    middleware: [offset(8), flip({ padding: 16 }), shift({ padding: 16 })],
+    middleware: [
+      offset(8),
+      flip({ padding: 16 }),
+      shift({ padding: 16 }),
+      size({
+        padding: 16,
+        apply({ availableHeight, elements }) {
+          elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
+        },
+      }),
+    ],
     whileElementsMounted: autoUpdate,
   });
 
@@ -89,7 +100,7 @@ export function DashboardPopover({
           <div
             ref={refs.setFloating}
             className={cn(
-              "z-[9999] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-popover shadow-2xl shadow-black/60",
+              "z-[9999] max-w-[calc(100vw-2rem)] overflow-x-hidden overflow-y-auto rounded-xl border border-border bg-popover shadow-2xl shadow-black/60",
               width
             )}
             style={floatingStyles}

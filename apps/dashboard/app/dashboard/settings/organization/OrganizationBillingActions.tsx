@@ -1,12 +1,11 @@
 "use client";
 
-import { useTransition } from "react";
-import { toast } from "sonner";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import {
   createBillingCheckoutAction,
   createBillingPortalAction,
 } from "@/app/dashboard/actions";
-import { SettingsBtn } from "@/app/components/dashboard/settings/settings-ui";
+import { FormFeedback, SettingsBtn } from "@/app/components/dashboard/settings/settings-ui";
 import {
   billingUpgradeActions,
   formatPlanPriceEur,
@@ -24,42 +23,20 @@ export function OrganizationBillingActions({
   hasStripeCustomer: boolean;
   planTier: string;
 }) {
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
   const upgrades = billingUpgradeActions(planTier);
   const hasUpgradeCta = upgrades.showPro || upgrades.showBusiness;
 
   if (!canManageBilling) return null;
 
-  function goCheckout(tier: "PRO" | "BUSINESS") {
-    startTransition(async () => {
-      // If customer has existing subscription, use portal instead of checkout
-      if (hasStripeCustomer) {
-        const r = await createBillingPortalAction(organizationId);
-        if (!r.ok) {
-          toast.error(r.error);
-          return;
-        }
-        window.location.href = r.url;
-      } else {
-        // First-time subscription: use checkout
-        const r = await createBillingCheckoutAction(organizationId, tier);
-        if (!r.ok) {
-          toast.error(r.error);
-          return;
-        }
-        window.location.href = r.url;
-      }
-    });
-  }
-
-  function goPortal() {
-    startTransition(async () => {
-      const r = await createBillingPortalAction(organizationId);
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-      window.location.href = r.url;
+  function openBilling(tier?: "PRO" | "BUSINESS") {
+    void submit(async () => {
+      const result = tier && !hasStripeCustomer
+        ? await createBillingCheckoutAction(organizationId, tier)
+        : await createBillingPortalAction(organizationId);
+      if (!result.ok) return { kind: "error", message: result.error };
+      window.location.href = result.url;
+      return { kind: "success", message: "Opening Stripe." };
     });
   }
 
@@ -67,12 +44,13 @@ export function OrganizationBillingActions({
 
   return (
     <div className="mt-4 flex flex-wrap gap-2">
+      <div className="w-full"><FormFeedback feedback={feedback} />{pending && <p role="status">Opening Stripe…</p>}</div>
       {upgrades.showPro ? (
         <SettingsBtn
           type="button"
           variant={upgrades.primaryUpgrade === "PRO" ? "primary" : "outline"}
           disabled={pending}
-          onClick={() => goCheckout("PRO")}
+          onClick={() => openBilling("PRO")}
         >
           {hasStripeCustomer ? "Change to" : "Upgrade to"} Pro ({formatPlanPriceEur(PLAN_LIST_PRICES_EUR.PRO)}/mo)
         </SettingsBtn>
@@ -82,7 +60,7 @@ export function OrganizationBillingActions({
           type="button"
           variant={upgrades.primaryUpgrade === "BUSINESS" ? "primary" : "outline"}
           disabled={pending}
-          onClick={() => goCheckout("BUSINESS")}
+          onClick={() => openBilling("BUSINESS")}
         >
           {hasStripeCustomer ? "Change to" : "Upgrade to"} Business ({formatPlanPriceEur(PLAN_LIST_PRICES_EUR.BUSINESS)}/mo)
         </SettingsBtn>
@@ -92,7 +70,7 @@ export function OrganizationBillingActions({
           type="button"
           variant={hasUpgradeCta ? "outline" : "primary"}
           disabled={pending}
-          onClick={goPortal}
+          onClick={() => openBilling()}
         >
           Manage billing
         </SettingsBtn>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
@@ -7,6 +8,7 @@ import { toast } from "sonner";
 import {
   Field,
   FieldGroup,
+  FormFeedback,
   Section,
   SettingsBtn,
   SettingsInput,
@@ -264,13 +266,12 @@ function AffiliatesTable({ affiliates }: { affiliates: AffiliateListRow[] }) {
 
 function CreateAffiliateSection() {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [codeTouched, setCodeTouched] = useState(false);
   const [invalid, setInvalid] = useState<"name" | "email" | "code" | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ code: string; name: string } | null>(null);
 
   const effectiveCode = codeTouched ? code : suggestAffiliateCodeFromName(name);
@@ -286,20 +287,16 @@ function CreateAffiliateSection() {
       e.currentTarget.querySelector<HTMLElement>(`#create-affiliate-${invalidField}`)?.focus();
       return;
     }
-    setError(null);
-    startTransition(async () => {
+    void submit(async () => {
       const result = await createAffiliateAction({ name, email, code: effectiveCode });
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
+      if (!result.ok) return { kind: "error", message: result.error };
       setCreated({ code: result.code, name });
       setName("");
       setEmail("");
       setCode("");
       setCodeTouched(false);
-      toast.success(`Affiliate “${result.code}” created`);
       router.refresh();
+      return { kind: "success", message: `Affiliate “${result.code}” created.` };
     });
   }
 
@@ -341,11 +338,7 @@ function CreateAffiliateSection() {
             />
           </Field>
         </FieldGroup>
-        {error ? (
-          <p role="alert" className="mt-3 text-[13px] text-destructive">
-            {error}
-          </p>
-        ) : null}
+        <FormFeedback feedback={feedback} />
         <div className="mt-4">
           <SettingsBtn type="submit" variant="primary" disabled={pending}>
             {pending ? "Creating…" : "Create affiliate"}

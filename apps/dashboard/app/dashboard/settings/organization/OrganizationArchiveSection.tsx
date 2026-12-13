@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import {
   archiveOrganizationAction,
   archiveProjectAction,
 } from "@/app/dashboard/actions";
-import { Section, SettingsBtn } from "@/app/components/dashboard/settings/settings-ui";
-import { toast } from "sonner";
+import { FormFeedback, Section, SettingsBtn } from "@/app/components/dashboard/settings/settings-ui";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 
 export function OrganizationArchiveSection({
   organizationId,
@@ -23,7 +23,7 @@ export function OrganizationArchiveSection({
   canArchiveOrganization: boolean;
 }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
   const [projectPending, setProjectPending] = useState<string | null>(null);
 
   if (!canArchiveProject && !canArchiveOrganization) {
@@ -39,14 +39,14 @@ export function OrganizationArchiveSection({
       return;
     }
     setProjectPending(projectId);
-    startTransition(async () => {
-      const r = await archiveProjectAction(projectId);
-      setProjectPending(null);
-      if (!r.ok) {
-        toast.error(r.error);
-      } else {
-        toast.success("Project archived");
+    void submit(async () => {
+      try {
+        const result = await archiveProjectAction(projectId);
+        if (!result.ok) return { kind: "error", message: result.error };
         router.refresh();
+        return { kind: "success", message: "Project archived." };
+      } finally {
+        setProjectPending(null);
       }
     });
   }
@@ -59,14 +59,11 @@ export function OrganizationArchiveSection({
     ) {
       return;
     }
-    startTransition(async () => {
-      const r = await archiveOrganizationAction(organizationId);
-      if (!r.ok) {
-        toast.error(r.error);
-      } else {
-        toast.success("Organization archived");
-        router.refresh();
-      }
+    void submit(async () => {
+      const result = await archiveOrganizationAction(organizationId);
+      if (!result.ok) return { kind: "error", message: result.error };
+      router.refresh();
+      return { kind: "success", message: "Organization archived." };
     });
   }
 
@@ -76,6 +73,7 @@ export function OrganizationArchiveSection({
       description="Soft-delete hides projects from the dashboard and rejects new ingest. Telemetry history is retained for audit. Owner only."
       className="mt-10 max-w-lg border-destructive/25"
     >
+      <FormFeedback feedback={feedback} />
       {canArchiveProject && projects.length > 0 ? (
         <ul className="mb-4 list-none space-y-2 p-0">
           {projects.map((p) => (

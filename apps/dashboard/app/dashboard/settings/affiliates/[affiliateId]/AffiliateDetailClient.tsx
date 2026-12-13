@@ -1,5 +1,7 @@
 "use client";
 
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
+import { FormFeedback } from "@/app/components/dashboard/settings/settings-ui";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -42,7 +44,7 @@ function ResolveAttentionForm({ org, affiliateId }: { org: AffiliateOrganization
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
   const inputId = `resolve-reason-${org.organizationId}`;
 
   if (!open) {
@@ -64,18 +66,15 @@ function ResolveAttentionForm({ org, affiliateId }: { org: AffiliateOrganization
           return;
         }
         setError(null);
-        startTransition(async () => {
+        void submit(async () => {
           const result = await resolveNeedsAttentionAction({
             organizationId: org.organizationId,
             affiliateId,
             reason,
           });
-          if (!result.ok) {
-            setError(result.error);
-            return;
-          }
-          toast.success(`Resolved — referral is now ${result.toStatus}`);
+          if (!result.ok) return { kind: "error", message: result.error };
           router.refresh();
+          return { kind: "success", message: `Referral status updated to ${result.toStatus}.` };
         });
       }}
     >
@@ -99,6 +98,7 @@ function ResolveAttentionForm({ org, affiliateId }: { org: AffiliateOrganization
           </p>
         ) : null}
       </div>
+      <FormFeedback feedback={feedback} />
       <SettingsBtn type="submit" size="sm" variant="primary" disabled={pending}>
         {pending ? "Saving…" : "Confirm"}
       </SettingsBtn>
@@ -111,7 +111,7 @@ function ResolveAttentionForm({ org, affiliateId }: { org: AffiliateOrganization
 
 function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
   const payable = useMemo(() => affiliate.commissions.filter((c) => isCommissionPayable(c)), [affiliate.commissions]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(payable.map((c) => c.id)));
   const [paidAt, setPaidAt] = useState(() => new Date().toISOString().slice(0, 10));
@@ -141,7 +141,7 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
     }
     if (nonPositivePayout) return;
     setError(null);
-    startTransition(async () => {
+    void submit(async () => {
       const result = await recordAffiliatePayoutAction({
         affiliateId: affiliate.id,
         commissionIds: [...selected],
@@ -150,14 +150,11 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
         referenceNote,
         idempotencyKey,
       });
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      toast.success(`Payout of ${formatEurCents(result.amountCents)} recorded`);
+      if (!result.ok) return { kind: "error", message: result.error };
       setIdempotencyKey(newIdempotencyKey());
       setReferenceNote("");
       router.refresh();
+      return { kind: "success", message: `Payout of ${formatEurCents(result.amountCents)} recorded.` };
     });
   }
 
@@ -228,6 +225,7 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
               {error}
             </p>
           ) : null}
+          <FormFeedback feedback={feedback} />
           <SettingsBtn type="submit" variant="primary" aria-describedby={selected.size === 0 || nonPositivePayout ? "payout-submit-help" : undefined} disabled={pending || selected.size === 0 || nonPositivePayout}>
             {pending ? "Recording…" : `Record payout of ${formatEurCents(amountCents)}`}
           </SettingsBtn>

@@ -1,9 +1,8 @@
 "use client";
 
-import { useTransition } from "react";
-import { toast } from "sonner";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import { createBillingPortalAction } from "@/app/dashboard/actions";
-import { SettingsBtn } from "@/app/components/dashboard/settings/settings-ui";
+import { FormFeedback, SettingsBtn } from "@/app/components/dashboard/settings/settings-ui";
 
 export function BillingPortalButton({
   organizationId,
@@ -14,25 +13,26 @@ export function BillingPortalButton({
   label?: string;
   variant?: "primary" | "outline";
 }) {
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
 
   return (
+    <div>
     <SettingsBtn
       type="button"
       variant={variant}
       disabled={pending}
       onClick={() => {
-        startTransition(async () => {
+        void submit(async () => {
           const r = await createBillingPortalAction(organizationId);
-          if (!r.ok) {
-            toast.error(r.error);
-            return;
-          }
+          if (!r.ok) return { kind: "error", message: r.error };
           window.location.href = r.url;
+          return { kind: "success", message: "Opening billing portal." };
         });
       }}
     >
-      {label}
+      {pending ? "Opening billing…" : label}
     </SettingsBtn>
+    <FormFeedback feedback={feedback} />
+    </div>
   );
 }

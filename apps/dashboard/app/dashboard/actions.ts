@@ -796,8 +796,7 @@ export async function saveNotificationPreferencesAction(
     body: JSON.stringify(preferences),
   });
   if (!res.ok) {
-    const t = await res.text();
-    return { ok: false, error: t.slice(0, 400) || res.statusText };
+    return { ok: false, error: res.status >= 500 ? "Could not save your settings. Your changes are still here. Try again." : await readApiError(res) };
   }
   try {
     const data = (await res.json()) as { preferences?: unknown };
@@ -821,8 +820,7 @@ export async function saveDashboardPreferencesAction(
     body: JSON.stringify(preferences),
   });
   if (!res.ok) {
-    const t = await res.text();
-    return { ok: false, error: t.slice(0, 400) || res.statusText };
+    return { ok: false, error: res.status >= 500 ? "Could not save your settings. Your changes are still here. Try again." : await readApiError(res) };
   }
   try {
     const data = (await res.json()) as { preferences?: unknown };
@@ -845,8 +843,7 @@ export async function saveLabsPreferencesAction(
     body: JSON.stringify(preferences),
   });
   if (!res.ok) {
-    const t = await res.text();
-    return { ok: false, error: t.slice(0, 400) || res.statusText };
+    return { ok: false, error: res.status >= 500 ? "Could not save your settings. Your changes are still here. Try again." : await readApiError(res) };
   }
   try {
     const data = (await res.json()) as { preferences?: unknown };
@@ -929,8 +926,7 @@ export async function saveProjectAlertSettingsAction(
     body: JSON.stringify(settings),
   });
   if (!res.ok) {
-    const t = await res.text();
-    return { ok: false, error: t.slice(0, 400) || res.statusText };
+    return { ok: false, error: res.status >= 500 ? "Could not save your settings. Your changes are still here. Try again." : await readApiError(res) };
   }
   try {
     const data = (await res.json()) as { settings?: unknown };
@@ -1153,8 +1149,7 @@ export async function saveProjectPiiScrubSettingsAction(
     body: JSON.stringify(settings),
   });
   if (!res.ok) {
-    const t = await res.text();
-    return { ok: false, error: t.slice(0, 400) || res.statusText };
+    return { ok: false, error: res.status >= 500 ? "Could not save your settings. Your changes are still here. Try again." : await readApiError(res) };
   }
   try {
     const data = (await res.json()) as { settings?: ProjectPiiScrubSettings };

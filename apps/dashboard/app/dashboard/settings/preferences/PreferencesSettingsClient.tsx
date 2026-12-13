@@ -1,8 +1,8 @@
 "use client";
 
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
-import { toast } from "sonner";
+import { useMemo, useState } from "react";
 import { saveDashboardPreferencesAction } from "@/app/dashboard/actions";
 import {
   SettingsPageBody,
@@ -11,6 +11,7 @@ import {
 import {
   Field,
   FieldGroup,
+  FormFeedback,
   Section,
   SettingsBtn,
   SettingsSelect,
@@ -35,7 +36,7 @@ export function PreferencesSettingsClient({
   initialPreferences: DashboardPreferences;
 }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
   const [prefs, setPrefs] = useState(initialPreferences);
   const dirty = useMemo(
     () => !dashboardPreferencesEqual(prefs, initialPreferences),
@@ -43,15 +44,12 @@ export function PreferencesSettingsClient({
   );
 
   function save() {
-    startTransition(async () => {
+    void submit(async () => {
       const result = await saveDashboardPreferencesAction(prefs);
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      toast.success("Preferences saved");
+      if (!result.ok) return { kind: "error", message: result.error };
       setPrefs(result.preferences);
       router.refresh();
+      return { kind: "success", message: "Preferences saved." };
     });
   }
 
@@ -61,12 +59,14 @@ export function PreferencesSettingsClient({
         title="Preferences"
         description="Defaults for dashboards, lists, and exports."
         actions={
-          <SettingsBtn variant="primary" disabled={!dirty || pending} onClick={save}>
+          <SettingsBtn variant="primary" disabled={!dirty || pending} onClick={save} aria-describedby={!dirty ? "no-settings-changes" : undefined}>
             {pending ? "Saving…" : "Save changes"}
           </SettingsBtn>
         }
       />
       <SettingsPageBody>
+        {!dirty && !pending && <p id="no-settings-changes" className="text-sm text-muted-foreground">No unsaved changes.</p>}
+        <FormFeedback feedback={feedback} />
         <Section title="Dashboard defaults">
           <FieldGroup>
             <Field label="Default time range">

@@ -1,14 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { renameOrganizationAction } from "@/app/dashboard/actions";
 import {
+  Field,
+  FormFeedback,
   Section,
   SettingsBtn,
   SettingsInput,
 } from "@/app/components/dashboard/settings/settings-ui";
-import { toast } from "sonner";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 
 export function OrganizationRenameSection({
   organizationId,
@@ -20,31 +22,28 @@ export function OrganizationRenameSection({
   canRename: boolean;
 }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
+  const [invalid, setInvalid] = useState(false);
   const [name, setName] = useState(organizationName);
 
   useEffect(() => {
     setName(organizationName);
   }, [organizationId, organizationName]);
 
-  function onSave() {
+  function onSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      toast.error("Workspace name is required");
+      setInvalid(true);
+      event.currentTarget.querySelector("input")?.focus();
       return;
     }
-    if (trimmed === organizationName) {
-      toast.message("No changes to save");
-      return;
-    }
-    startTransition(async () => {
-      const r = await renameOrganizationAction(organizationId, trimmed);
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-      toast.success("Workspace renamed");
+    void submit(async () => {
+      if (trimmed === organizationName) return { kind: "success", message: "No changes to save." };
+      const result = await renameOrganizationAction(organizationId, trimmed);
+      if (!result.ok) return { kind: "error", message: result.error };
       router.refresh();
+      return { kind: "success", message: "Workspace renamed." };
     });
   }
 
@@ -60,33 +59,21 @@ export function OrganizationRenameSection({
         className="max-w-lg"
       >
         {canRename ? (
-          <div className="flex flex-col gap-3">
-            <label
-              className="text-[13px] text-muted-foreground"
-              htmlFor="workspace-name"
-            >
-              Name
-            </label>
-            <SettingsInput
-              id="workspace-name"
-              name="name"
-              type="text"
-              required
-              maxLength={120}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoComplete="organization"
-              disabled={pending}
-            />
+          <form className="flex flex-col gap-3" noValidate onSubmit={onSave}>
+            <Field label="Name" required hint="For example, Acme Inc." error={invalid ? "Enter a workspace name." : undefined}>
+              <SettingsInput id="workspace-name" name="name" maxLength={120} value={name}
+                onChange={(event) => { setName(event.target.value); setInvalid(false); }}
+                autoComplete="organization" readOnly={pending} />
+            </Field>
+            <FormFeedback feedback={feedback} />
             <SettingsBtn
-              type="button"
+              type="submit"
               variant="primary"
               disabled={pending}
-              onClick={onSave}
             >
               {pending ? "Saving…" : "Save workspace name"}
             </SettingsBtn>
-          </div>
+          </form>
         ) : (
           <p className="m-0 text-sm font-medium text-foreground">{organizationName}</p>
         )}

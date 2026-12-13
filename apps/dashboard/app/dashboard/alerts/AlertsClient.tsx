@@ -165,8 +165,10 @@ export function AlertsClient({
   eventOptions?: import("@/lib/alert-rules").AlertEventOptions;
 }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [piiPending, startPiiTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
+  const [piiReloading, startPiiTransition] = useTransition();
+  const piiSubmission = useFormSubmission();
+  const piiPending = piiReloading || piiSubmission.pending;
   const [webhookPending, startWebhookTransition] = useTransition();
   const [rulePending, startRuleTransition] = useTransition();
   const [settings, setSettings] = useState(initialSettings);
@@ -244,9 +246,11 @@ export function AlertsClient({
     setScrubSessionUserEmail(normalized.scrubSessionUserEmail);
   }, [piiPropsSyncKey, piiSettingsLoadError, initialPiiSettings]);
 
+  const [emailDraft, setEmailDraft] = useState(() => formatAdditionalEmailsInput(initialSettings.email.additionalEmails));
+  const [settingErrors, setSettingErrors] = useState<Record<string, string>>({});
   const dirty = useMemo(
-    () => !alertSettingsEqual(settings, initialSettings),
-    [settings, initialSettings]
+    () => !alertSettingsEqual(settings, initialSettings) || emailDraft !== formatAdditionalEmailsInput(initialSettings.email.additionalEmails),
+    [settings, initialSettings, emailDraft]
   );
   const piiDirty = useMemo(() => {
     if (piiSettingsLoadError) return false;
@@ -258,15 +262,40 @@ export function AlertsClient({
   }, [denyKeysText, scrubSessionUserEmail, savedPii, piiSettingsLoadError]);
 
   function save() {
-    startTransition(async () => {
-      const result = await saveProjectAlertSettingsAction(settings);
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
+    const errors: Record<string, string> = {};
+    if (settings.errorSpike.enabled) {
+      if (!Number.isInteger(settings.errorSpike.threshold) || settings.errorSpike.threshold < 1 || settings.errorSpike.threshold > 10000) {
+        errors["error-threshold"] = "Enter a whole number between 1 and 10,000.";
       }
-      toast.success("Alert settings saved");
+      if (!Number.isInteger(settings.errorSpike.windowMinutes) || settings.errorSpike.windowMinutes < 5 || settings.errorSpike.windowMinutes > 1440) {
+        errors["error-window"] = "Enter a whole number between 5 and 1,440.";
+      }
+    }
+    if (settings.quota.enabled && (!Number.isInteger(settings.quota.nearPercent) || settings.quota.nearPercent < 50 || settings.quota.nearPercent > 99)) {
+      errors["quota-threshold"] = "Enter a percentage between 50 and 99.";
+    }
+    const emails = emailDraft.split(/[\n,;]+/).map((value) => value.trim()).filter(Boolean);
+    if (settings.email.enabled && emails.some((email) => email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      errors["additional-alert-emails"] = "Enter valid email addresses, for example ops@example.com.";
+    } else if (settings.email.enabled && new Set(emails.map((email) => email.toLowerCase())).size > 10) {
+      errors["additional-alert-emails"] = "Enter at most 10 distinct email addresses.";
+    }
+    setSettingErrors(errors);
+    const firstInvalid = Object.keys(errors)[0];
+    if (firstInvalid) {
+      document.getElementById(firstInvalid)?.focus();
+      return;
+    }
+    void submit(async () => {
+      const result = await saveProjectAlertSettingsAction({
+        ...settings,
+        email: { ...settings.email, additionalEmails: parseAdditionalEmailsInput(emailDraft) },
+      });
+      if (!result.ok) return { kind: "error", message: result.error };
       setSettings(result.settings);
+      setEmailDraft(formatAdditionalEmailsInput(result.settings.email.additionalEmails));
       router.refresh();
+      return { kind: "success", message: "Alert settings saved." };
     });
   }
 
@@ -275,7 +304,7 @@ export function AlertsClient({
       toast.error(piiSettingsLoadError);
       return;
     }
-    startPiiTransition(async () => {
+    void piiSubmission.submit(async () => {
       const nextDeny = parseDenyKeysInput(denyKeysText);
       const patch: Partial<ProjectPiiScrubSettings> = {};
       if (
@@ -288,16 +317,13 @@ export function AlertsClient({
         patch.scrubSessionUserEmail = scrubSessionUserEmail;
       }
       const result = await saveProjectPiiScrubSettingsAction(patch);
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      toast.success("PII scrub settings saved");
+      if (!result.ok) return { kind: "error", message: result.error };
       const normalized = normalizeProjectPiiScrubSettings(result.settings);
       setSavedPii(normalized);
       setDenyKeysText(formatDenyKeysInput(normalized.denyKeys));
       setScrubSessionUserEmail(normalized.scrubSessionUserEmail);
       router.refresh();
+      return { kind: "success", message: "PII scrub settings saved." };
     });
   }
 
@@ -486,6 +512,8 @@ export function AlertsClient({
         }
       />
       <SettingsPageBody>
+        <FormFeedback feedback={feedback} />
+        {canEdit && !dirty && !pending && <p className="text-sm text-muted-foreground">No unsaved alert setting changes.</p>}
         {!canEdit ? (
           <p className="mb-4 text-[13px] text-muted-foreground">
             You need editor or owner access to change alert rules.
@@ -628,7 +656,7 @@ export function AlertsClient({
                 />
               </div>
             </Field>
-            <Field label="Threshold (errors per window)" htmlFor="error-threshold">
+            <Field label="Threshold (errors per window)" htmlFor="error-threshold" required hint="Enter a whole number between 1 and 10,000." error={settingErrors["error-threshold"]}>
               <input
                 id="error-threshold"
                 type="number"
@@ -648,7 +676,7 @@ export function AlertsClient({
                 className="w-32 rounded-md border border-border bg-background px-2 py-1.5 text-[13px] disabled:opacity-50"
               />
             </Field>
-            <Field label="Window (minutes)" htmlFor="error-window">
+            <Field label="Window (minutes)" htmlFor="error-window" required hint="Enter a whole number between 5 and 1,440." error={settingErrors["error-window"]}>
               <input
                 id="error-window"
                 type="number"
@@ -691,7 +719,7 @@ export function AlertsClient({
                 />
               </div>
             </Field>
-            <Field label="Warning threshold (%)" htmlFor="quota-threshold">
+            <Field label="Warning threshold (%)" htmlFor="quota-threshold" required hint="Enter a whole number between 50 and 99." error={settingErrors["quota-threshold"]}>
               <input
                 id="quota-threshold"
                 type="number"
@@ -766,7 +794,7 @@ export function AlertsClient({
                       <input
                         type="checkbox"
                         checked={on}
-                        disabled={!canEdit || !settings.email.enabled}
+                        disabled={!canEdit || !settings.email.enabled || (on && settings.email.roles.length === 1)}
                         onChange={(e) => {
                           const checked = e.target.checked;
                           setSettings((s) => {
@@ -788,29 +816,21 @@ export function AlertsClient({
                 })}
               </div>
             </Field>
-            <Field label="Additional emails (optional)">
+            <p className="text-xs text-muted-foreground">Keep at least one recipient role selected.</p>
+            <Field label="Additional emails" optional
+              hint="Up to 10 addresses, one per line. For example, ops@example.com."
+              error={settingErrors["additional-alert-emails"]}>
               <SettingsTextarea
-                value={formatAdditionalEmailsInput(settings.email.additionalEmails)}
-                onChange={(e) =>
-                  setSettings((s) => ({
-                    ...s,
-                    email: {
-                      ...s.email,
-                      additionalEmails: parseAdditionalEmailsInput(e.target.value),
-                    },
-                  }))
-                }
-                disabled={!canEdit || !settings.email.enabled}
-                placeholder={"ops@example.com\noncall@example.com"}
+                id="additional-alert-emails"
+                value={emailDraft}
+                onChange={(event) => {
+                  setEmailDraft(event.target.value);
+                  setSettingErrors((previous) => ({ ...previous, "additional-alert-emails": "" }));
+                }}
+                disabled={!canEdit || !settings.email.enabled || pending}
                 rows={3}
                 className="max-w-xl font-mono text-[12px]"
               />
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                Up to 10 addresses, one per line. Registered accounts respect their
-                notification preferences (Alerts for alert mail, Issues for new
-                errors); unknown addresses receive project alert/new-error mail
-                directly.
-              </p>
             </Field>
           </FieldGroup>
           <p className="mt-3 text-[13px] text-muted-foreground">
@@ -1089,6 +1109,8 @@ export function AlertsClient({
             ) : null
           }
         >
+          <FormFeedback feedback={piiSubmission.feedback} />
+          {piiEditable && !piiDirty && !piiPending && <p className="text-sm text-muted-foreground">No unsaved PII setting changes.</p>}
           {piiSettingsLoadError ? (
             <div className="mb-3 flex flex-wrap items-start justify-between gap-3" role="alert">
               <p className="text-[13px] text-destructive">
