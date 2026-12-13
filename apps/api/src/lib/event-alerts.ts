@@ -4,6 +4,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { parseStoredConditions, PROJECT_EMAIL_DESTINATION_ID } from "./alert-rules.js";
 import { notifyProjectMembersByEmail } from "./notification-email-dispatch.js";
 
+import { besedolovMigrationAlert } from "./besedolov-migration-alert.js";
 import { products } from "./business-telegram-config.js";
 
 type Trigger = { app: string; name: string; environment: string | null; platform?: string | null; properties?: unknown };
@@ -97,6 +98,7 @@ export async function enqueueInstantEventAlertsBatch(
     if (eventIsInternal(trigger.properties)) continue;
     const body = `Event received: ${trigger.name} (application: ${trigger.app}).`;
     const product = checkoutProductLabel(trigger, notificationKey);
+    const migration = besedolovMigrationAlert(projectId, trigger, notificationKey);
     for (const binding of bindings) {
       if (binding.requiresReceipt && !isReceipt(notificationKey)) continue;
       const hash = createHash("sha256").update(JSON.stringify([
@@ -109,7 +111,7 @@ export async function enqueueInstantEventAlertsBatch(
         destination: binding.id,
         product,
         alert: { id: randomUUID(), project_id: projectId, rule: "ALERT_RULE",
-          title: binding.label, body, href, dedupe_key: dedupeKey, fired_at: firedAt },
+          title: binding.label, body: migration?.body ?? body, href: migration?.href ?? href, dedupe_key: dedupeKey, fired_at: firedAt },
       });
     }
   }
@@ -143,7 +145,7 @@ Product: ${product}`;
     if (!createdIds.has(alert.id)) continue;
     if (destination === PROJECT_EMAIL_DESTINATION_ID) {
       emails.push({ id: alert.dedupe_key, type: "alert", title: alert.title,
-        body: alert.body, href, occurredAt: firedAt.toISOString() });
+        body: alert.body, href: alert.href ?? href, occurredAt: firedAt.toISOString() });
     } else {
       deliveries.push({ webhook_id: destination, project_id: projectId, alert_event_id: alert.id,
         dedupe_key: alert.dedupe_key, next_attempt_at: firedAt });
