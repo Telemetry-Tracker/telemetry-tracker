@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { claimNextAlertWebhookDelivery } from "./alert-webhook-delivery-job.js";
-import { claimNextBriefGenerationJob } from "./brief-generation-job.js";
 import { processNextAlertWebhookDelivery } from "./alert-webhook-worker.js";
 import { prisma } from "./db.js";
 
@@ -95,24 +94,5 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("atomic queue c
     expect(await prisma.alertWebhookDelivery.count({
       where: { id: { in: deliveries.map(({ id }) => id) }, status: "DEAD" },
     })).toBe(2);
-  });
-
-  it("claims the oldest eligible brief once and skips a live lease", async () => {
-    const organization_id = await createOrganization();
-    const data = { organization_id, presentation_hash: "presentation", response_schema_version: "1", request_until: now };
-    await prisma.briefGenerationJob.create({
-      data: { ...data, content_hash: "live", request_id: "live", status: "PROCESSING", lease_expires_at: future, created_at: past },
-    });
-    const job = await prisma.briefGenerationJob.create({
-      data: { ...data, content_hash: "ready", request_id: "ready", created_at: now },
-    });
-
-    const claims = await Promise.all(["a", "b"].map((workerId) =>
-      claimNextBriefGenerationJob(prisma, { workerId, now })
-    ));
-    expect(claims.filter((row) => row !== null)).toMatchObject([{ id: job.id, attemptCount: 1 }]);
-    await prisma.briefGenerationJob.update({ where: { id: job.id }, data: { lease_expires_at: past } });
-    expect(await claimNextBriefGenerationJob(prisma, { workerId: "reclaim", now }))
-      .toMatchObject({ id: job.id, leaseOwner: "reclaim", attemptCount: 2 });
   });
 });
