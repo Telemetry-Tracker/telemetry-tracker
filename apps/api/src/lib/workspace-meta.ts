@@ -17,6 +17,7 @@ export type WorkspaceMetaPayload = {
   organizations: WorkspaceOrganizationRow[];
   projects: WorkspaceProjectRow[];
   forbiddenOrg?: boolean;
+  onboardingProjectId?: string;
 };
 
 export type NavScopePayload = {
@@ -36,6 +37,7 @@ export async function loadWorkspaceMetaForUser(
     where: { user_id: userId, organization: { deleted_at: null } },
     select: {
       organization_id: true,
+      role: true,
       organization: { select: { id: true, name: true } },
     },
     orderBy: { created_at: "asc" },
@@ -65,12 +67,20 @@ export async function loadWorkspaceMetaForUser(
       deleted_at: null,
       organization: { deleted_at: null },
     },
-    select: { id: true, name: true, slug: true, organization_id: true },
+    select: { id: true, name: true, slug: true, organization_id: true, first_event_at: true },
     orderBy: { name: "asc" },
   });
 
+  const firstProject = projects[0];
+  const onboardingProjectId =
+    rows.length === 1 && rows[0]?.role === "OWNER" &&
+    projects.length === 1 && firstProject?.first_event_at === null
+      ? firstProject.id
+      : undefined;
+
   return {
     organizations,
+    ...(onboardingProjectId ? { onboardingProjectId } : {}),
     projects: projects.map((project) => ({
       id: project.id,
       name: project.name,

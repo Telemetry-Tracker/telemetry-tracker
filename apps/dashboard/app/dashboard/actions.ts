@@ -1,6 +1,8 @@
 "use server";
 
 import { apiFetch } from "@/lib/api-fetch";
+import { redirect } from "next/navigation";
+import { connectAppHref } from "@/lib/connect-app-setup";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { API_BASE_URL } from "@/lib/api-url";
@@ -370,6 +372,7 @@ export async function createProjectAction(formData: FormData): Promise<void> {
   }
   revalidatePath("/dashboard", "layout");
   revalidatePath("/dashboard/settings/organization");
+  if (data.id && formData.get("onboarding") === "1") redirect(connectAppHref());
 }
 
 export async function inviteOrganizationMemberAction(

@@ -21,7 +21,7 @@ import { IssueList, OverviewListItem } from "@/app/components/dashboard/IssueLis
 import { OverviewGreeting } from "@/app/components/dashboard/overview/OverviewGreeting";
 import { OverviewIngestSetupBanner } from "@/app/components/dashboard/overview/OverviewIngestSetupBanner";
 import type { ProjectAppDto } from "@/app/dashboard/actions";
-import { resolveOverviewSetupBanner } from "@/lib/connect-app-setup";
+import { connectAppHref, resolveOverviewSetupBanner } from "@/lib/connect-app-setup";
 import { OverviewApiResponseLogger } from "@/app/components/dashboard/overview/OverviewApiResponseLogger";
 import { OverviewScopeBanner } from "@/app/components/dashboard/overview/OverviewScopeBanner";
 import { OverviewScopeFilters } from "@/app/components/dashboard/overview/OverviewScopeFilters";
@@ -79,14 +79,17 @@ export const dynamic = "force-dynamic";
 
 const OVERVIEW_PATH = "/dashboard/overview";
 
-async function loadProjectAppsForSetupBanner(): Promise<ProjectAppDto[]> {
+async function loadProjectAppsForSetupBanner(scope?: OverviewRequestScope): Promise<ProjectAppDto[] | null> {
   try {
-    const res = await dashboardApiFetch("/api/project/apps");
-    if (!res.ok) return [];
+    const res = await dashboardApiFetch("/api/project/apps", undefined, scope ? {
+      projectIdOverride: scope.projectId,
+      organizationIdOverride: scope.organizationId ?? undefined,
+    } : undefined);
+    if (!res.ok) return null;
     const data = (await res.json()) as { apps?: ProjectAppDto[] };
     return data.apps ?? [];
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -365,7 +368,7 @@ export default async function OverviewPage({
           pageMetricsUntil,
           { compareFrom, compareTo }
         ).catch((e) => ({ error: e } as const))
-      : Promise.resolve({ error: new Error("No project selected") } as const);
+      : Promise.resolve({ error: new Error("Workspace could not be loaded") } as const);
 
   const [user, workspace, bootstrap, overviewEarly, filterOptionsEarly] = await Promise.all([
     getDashboardUser(),
@@ -391,6 +394,16 @@ export default async function OverviewPage({
     organizationId: resolvedOrgId,
   };
 
+  if (bootstrap && !effectiveProjectId) {
+    redirect("/dashboard/settings/organization");
+  }
+  if (effectiveProjectId && bootstrap?.onboardingProjectId === effectiveProjectId) {
+    const registeredApps = await loadProjectAppsForSetupBanner(resolvedScope);
+    if (registeredApps && !registeredApps.some((app) => app.connected || app.firstEventAt)) {
+      redirect(connectAppHref(registeredApps[0]?.name));
+    }
+  }
+
   let overviewResult = overviewEarly;
   if (!shouldReuseOverviewEarlyFetch(cookieScope, resolvedScope, effectiveProjectId)) {
     if (effectiveProjectId !== "") {
@@ -412,7 +425,7 @@ export default async function OverviewPage({
         { compareFrom, compareTo }
       ).catch((e) => ({ error: e } as const));
     } else {
-      overviewResult = { error: new Error("No project selected") } as const;
+      overviewResult = { error: new Error("Workspace could not be loaded") } as const;
     }
   }
 
@@ -562,7 +575,7 @@ export default async function OverviewPage({
   const errorsCount = overviewData.errorsListTotal ?? 0;
   const projectAppsForBanner: ProjectAppDto[] =
     eventsCount === 0 && errorsCount === 0 && effectiveProjectId
-      ? await loadProjectAppsForSetupBanner()
+      ? (await loadProjectAppsForSetupBanner(resolvedScope)) ?? []
       : [];
   const setupBanner = resolveOverviewSetupBanner({
     eventsCount,
