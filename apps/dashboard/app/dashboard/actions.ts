@@ -1,7 +1,6 @@
 "use server";
 
 import { apiFetch } from "@/lib/api-fetch";
-import { redirect } from "next/navigation";
 import { connectAppHref } from "@/lib/connect-app-setup";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
@@ -343,18 +342,19 @@ export async function createOrganizationAction(
   return { ok: true };
 }
 
-export async function createProjectAction(formData: FormData): Promise<void> {
+export async function createProjectAction(formData: FormData) {
   const organizationId = String(formData.get("organizationId") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
   const slugRaw = String(formData.get("slug") ?? "").trim();
   if (!organizationId || !/^[0-9a-f-]{36}$/i.test(organizationId) || !name) {
-    return;
+    return { ok: false, error: "Select an organization and enter a project name." } as const;
   }
-  const body: { organizationId: string; name: string; slug?: string } = {
+  const body: { organizationId: string; name: string; slug?: string; strictSlug?: boolean } = {
     organizationId,
     name: name.slice(0, 120),
   };
   if (slugRaw) {
+    body.strictSlug = true;
     body.slug = slugRaw.slice(0, 120);
   }
   const res = await dashboardApiFetch("/api/meta/projects", {
@@ -363,7 +363,16 @@ export async function createProjectAction(formData: FormData): Promise<void> {
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    return;
+    const problem = await res.json().catch(() => null) as { code?: string } | null;
+    if (res.status === 401) return { ok: false, error: "Sign in again and retry." } as const;
+    if (problem?.code === "slug_taken") {
+      return { ok: false, field: "slug", error: "This slug is already in use. Choose another slug." } as const;
+    }
+    if (problem?.code === "max_projects_per_org") {
+      return { ok: false, error: "Your plan’s project limit has been reached. Manage your projects or change your plan in Billing." } as const;
+    }
+    if (res.status === 403) return { ok: false, error: "Only an organization owner can create projects." } as const;
+    return { ok: false, error: "Could not create the project. Try again." } as const;
   }
   const data = (await res.json()) as { id?: string };
   if (data.id) {
@@ -372,7 +381,7 @@ export async function createProjectAction(formData: FormData): Promise<void> {
   }
   revalidatePath("/dashboard", "layout");
   revalidatePath("/dashboard/settings/organization");
-  if (data.id && formData.get("onboarding") === "1") redirect(connectAppHref());
+  return { ok: true, next: data.id && formData.get("onboarding") === "1" ? connectAppHref() : undefined } as const;
 }
 
 export async function inviteOrganizationMemberAction(
@@ -787,8 +796,7 @@ export async function saveNotificationPreferencesAction(
     body: JSON.stringify(preferences),
   });
   if (!res.ok) {
-    const t = await res.text();
-    return { ok: false, error: t.slice(0, 400) || res.statusText };
+    return { ok: false, error: res.status >= 500 ? "Could not save your settings. Your changes are still here. Try again." : await readApiError(res) };
   }
   try {
     const data = (await res.json()) as { preferences?: unknown };
@@ -812,8 +820,7 @@ export async function saveDashboardPreferencesAction(
     body: JSON.stringify(preferences),
   });
   if (!res.ok) {
-    const t = await res.text();
-    return { ok: false, error: t.slice(0, 400) || res.statusText };
+    return { ok: false, error: res.status >= 500 ? "Could not save your settings. Your changes are still here. Try again." : await readApiError(res) };
   }
   try {
     const data = (await res.json()) as { preferences?: unknown };
@@ -836,8 +843,7 @@ export async function saveLabsPreferencesAction(
     body: JSON.stringify(preferences),
   });
   if (!res.ok) {
-    const t = await res.text();
-    return { ok: false, error: t.slice(0, 400) || res.statusText };
+    return { ok: false, error: res.status >= 500 ? "Could not save your settings. Your changes are still here. Try again." : await readApiError(res) };
   }
   try {
     const data = (await res.json()) as { preferences?: unknown };
@@ -920,8 +926,7 @@ export async function saveProjectAlertSettingsAction(
     body: JSON.stringify(settings),
   });
   if (!res.ok) {
-    const t = await res.text();
-    return { ok: false, error: t.slice(0, 400) || res.statusText };
+    return { ok: false, error: res.status >= 500 ? "Could not save your settings. Your changes are still here. Try again." : await readApiError(res) };
   }
   try {
     const data = (await res.json()) as { settings?: unknown };
@@ -1144,8 +1149,7 @@ export async function saveProjectPiiScrubSettingsAction(
     body: JSON.stringify(settings),
   });
   if (!res.ok) {
-    const t = await res.text();
-    return { ok: false, error: t.slice(0, 400) || res.statusText };
+    return { ok: false, error: res.status >= 500 ? "Could not save your settings. Your changes are still here. Try again." : await readApiError(res) };
   }
   try {
     const data = (await res.json()) as { settings?: ProjectPiiScrubSettings };
@@ -1203,7 +1207,7 @@ export async function fetchAuthSessionsAction(): Promise<FetchAuthSessionsResult
 export async function changePasswordAction(
   currentPassword: string,
   newPassword: string
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true } | { ok: false; error: string; field?: "currentPassword" }> {
   const res = await dashboardApiFetch(
     "/api/auth/change-password",
     {
@@ -1214,7 +1218,10 @@ export async function changePasswordAction(
     { omitOrganizationHeader: true, omitProjectHeader: true }
   );
   if (!res.ok) {
-    return { ok: false, error: await readApiError(res) };
+    const error = await readApiError(res);
+    return res.status === 401 && error === "Current password is incorrect"
+      ? { ok: false, error, field: "currentPassword" }
+      : { ok: false, error };
   }
   revalidatePath("/dashboard/settings/security");
   return { ok: true };

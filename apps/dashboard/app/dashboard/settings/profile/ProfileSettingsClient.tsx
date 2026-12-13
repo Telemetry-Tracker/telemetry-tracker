@@ -1,8 +1,8 @@
 "use client";
 
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition } from "react";
-import { toast } from "sonner";
+import { useMemo, useRef, useState } from "react";
 import {
   removeAvatarAction,
   updateProfileAction,
@@ -15,6 +15,7 @@ import {
 import {
   Field,
   FieldGroup,
+  FormFeedback,
   Section,
   SettingsAvatar,
   SettingsBtn,
@@ -26,8 +27,8 @@ import type { DashboardUser } from "@/lib/dashboard-user";
 export function ProfileSettingsClient({ user }: { user: DashboardUser }) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [pending, startTransition] = useTransition();
-  const [avatarPending, startAvatarTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
+  const avatar = useFormSubmission();
   const [savedDisplayName, setSavedDisplayName] = useState(user.displayName ?? "");
   const [displayName, setDisplayName] = useState(savedDisplayName);
   const [avatarUrl, setAvatarUrl] = useState(user.avatarUrl);
@@ -41,49 +42,40 @@ export function ProfileSettingsClient({ user }: { user: DashboardUser }) {
   }
 
   function save() {
-    startTransition(async () => {
+    void submit(async () => {
       const result = await updateProfileAction(displayName);
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
+      if (!result.ok) return { kind: "error", message: result.error };
       const next = result.displayName ?? "";
       setSavedDisplayName(next);
       setDisplayName(next);
-      toast.success("Profile updated");
       router.refresh();
+      return { kind: "success", message: "Profile updated." };
     });
   }
 
   const avatarName = displayName.trim() || user.email;
-  const avatarBusy = pending || avatarPending;
+  const avatarBusy = pending || avatar.pending;
 
   function onAvatarSelected(file: File | undefined) {
     if (!file) return;
-    startAvatarTransition(async () => {
+    void avatar.submit(async () => {
       const formData = new FormData();
       formData.set("avatar", file);
       const result = await uploadAvatarAction(formData);
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
+      if (!result.ok) return { kind: "error", message: result.error };
       setAvatarUrl(result.avatarUrl);
-      toast.success("Avatar updated");
       router.refresh();
+      return { kind: "success", message: "Avatar updated." };
     });
   }
 
   function removeAvatar() {
-    startAvatarTransition(async () => {
+    void avatar.submit(async () => {
       const result = await removeAvatarAction();
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
+      if (!result.ok) return { kind: "error", message: result.error };
       setAvatarUrl(null);
-      toast.success("Avatar removed");
       router.refresh();
+      return { kind: "success", message: "Avatar removed." };
     });
   }
 
@@ -97,17 +89,20 @@ export function ProfileSettingsClient({ user }: { user: DashboardUser }) {
             <SettingsBtn variant="ghost" disabled={!dirty || pending} onClick={discard}>
               Discard
             </SettingsBtn>
-            <SettingsBtn variant="primary" disabled={!dirty || pending} onClick={save}>
+            <SettingsBtn variant="primary" disabled={!dirty || pending} onClick={save} aria-describedby={!dirty ? "no-settings-changes" : undefined}>
               {pending ? "Saving…" : "Save changes"}
             </SettingsBtn>
           </>
         }
       />
       <SettingsPageBody>
+        {!dirty && !pending && <p id="no-settings-changes" className="text-sm text-muted-foreground">No unsaved changes.</p>}
+        <FormFeedback feedback={feedback} />
         <Section
           title="Avatar"
           description="Upload a profile photo. JPEG, PNG, or WebP up to 512 KB and 1024×1024 px. Initials are shown when no image is set."
         >
+          <FormFeedback feedback={avatar.feedback} />
           <div className="flex flex-wrap items-center gap-5">
             <SettingsAvatar name={avatarName} src={avatarUrl} size={72} />
             <div className="flex flex-wrap items-center gap-2">
@@ -128,7 +123,7 @@ export function ProfileSettingsClient({ user }: { user: DashboardUser }) {
                 disabled={avatarBusy}
                 onClick={() => fileInputRef.current?.click()}
               >
-                {avatarPending ? "Uploading…" : avatarUrl ? "Replace photo" : "Upload photo"}
+                {avatar.pending ? "Uploading…" : avatarUrl ? "Replace photo" : "Upload photo"}
               </SettingsBtn>
               {avatarUrl ? (
                 <SettingsBtn variant="ghost" disabled={avatarBusy} onClick={removeAvatar}>
@@ -140,7 +135,7 @@ export function ProfileSettingsClient({ user }: { user: DashboardUser }) {
         </Section>
         <Section title="Profile information">
           <FieldGroup>
-            <Field label="Display name">
+            <Field label="Display name" optional hint="Leave blank to display your email instead.">
               <SettingsInput
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
@@ -148,9 +143,9 @@ export function ProfileSettingsClient({ user }: { user: DashboardUser }) {
                 disabled={pending}
               />
             </Field>
-            <Field label="Email">
+            <Field label="Email" htmlFor="profile-email">
               <div className="flex items-center gap-2">
-                <SettingsInput value={user.email} readOnly className="flex-1" />
+                <SettingsInput id="profile-email" value={user.email} readOnly className="flex-1" />
                 <SettingsPill tone="success">Verified</SettingsPill>
               </div>
             </Field>

@@ -119,7 +119,7 @@ export function DocsPageShell({ children }: { children: ReactNode }) {
       docsNavSections
         .map((s) => ({
           ...s,
-          items: s.items.filter((i) => i.label.toLowerCase().includes(query.toLowerCase())),
+          items: s.items.filter((i) => (i.id === "alerts" ? `${i.label} Telegram webhooks Slack Discord Teams` : i.label).toLowerCase().includes(query.trim().toLowerCase())),
         }))
         .filter((s) => s.items.length > 0),
     [query],
@@ -145,11 +145,15 @@ export function DocsPageShell({ children }: { children: ReactNode }) {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Search docs"
-        className={`${settingsInputClassName} py-2 pl-9 pr-3 sm:pr-12`}
+        aria-label="Search docs"
+        className={`${settingsInputClassName} py-2 pl-9 pr-14`}
       />
-      <kbd className="absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
+      {query ? (
+        <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 text-xs underline"
+          onClick={() => { setQuery(""); searchInputRef.current?.focus(); }}>Clear</button>
+      ) : <kbd className="absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
         ⌘K
-      </kbd>
+      </kbd>}
     </div>
   );
 
@@ -195,6 +199,7 @@ export function DocsPageShell({ children }: { children: ReactNode }) {
           >
             <div className="mb-6">{searchField}</div>
             <div id={menuId}>
+              {!filteredSections.length && <p role="status" className="text-sm text-muted-foreground">No docs match your search. Try another term or clear your search.</p>}
               <DocsSidebarNav
                 filteredSections={filteredSections}
                 pathname={pathname}

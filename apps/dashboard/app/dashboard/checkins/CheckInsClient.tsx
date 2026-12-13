@@ -1,7 +1,9 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { checkInAction } from "./actions";
+import { Field, FormFeedback } from "@/app/components/dashboard/settings/settings-ui";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
+import { checkInAction, saveCheckInAction } from "./actions";
 
 type Config = {
   name: string; schedule_type: "INTERVAL" | "CRON"; interval_seconds: number | null;
@@ -26,6 +28,52 @@ export function CheckInsClient({ initial }: { initial: Data }) {
   const [busy, setBusy] = useState(false);
   const [url, setUrl] = useState("");
   const [webhooks, setWebhooks] = useState<{ id: string; label: string | null; provider: string }[]>([]);
+  const submission = useFormSubmission();
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof Config, string>>>({});
+  function save(formElement: HTMLFormElement) {
+    const errors: typeof fieldErrors = {};
+    if (!config.name.trim()) errors.name = "Enter a monitor name.";
+    if (config.schedule_type === "CRON") {
+      if (config.cron_expr?.trim().split(/\s+/).length !== 5) errors.cron_expr = "Enter five cron fields, for example */5 * * * *.";
+      try { new Intl.DateTimeFormat("en", { timeZone: config.timezone }); }
+      catch { errors.timezone = "Enter an IANA time zone, for example Europe/Ljubljana."; }
+    } else if (!config.interval_seconds || config.interval_seconds < 300 || config.interval_seconds > 366 * 86400) {
+      errors.interval_seconds = "Enter an interval between 300 and 31,622,400 seconds.";
+    } else if (!Number.isInteger(config.interval_seconds)) {
+      errors.interval_seconds = "Enter a whole number of seconds.";
+    }
+    const firstInvalid = formElement.querySelector<HTMLInputElement>(":invalid");
+    if (firstInvalid?.name === "grace_seconds") errors.grace_seconds = "Enter between 60 and 86,400 seconds.";
+    if (firstInvalid?.name === "max_runtime_seconds") errors.max_runtime_seconds = "Enter between 1 and 604,800 seconds.";
+    setFieldErrors(errors);
+    const firstField = Object.keys(errors)[0];
+    if (firstField || firstInvalid) {
+      (firstField ? formElement.querySelector<HTMLInputElement>(`[name="${firstField}"]`) : firstInvalid)?.focus();
+      return;
+    }
+    const { interval_seconds, cron_expr, timezone, ...common } = config;
+    const payload = config.schedule_type === "CRON"
+      ? { ...common, cron_expr, timezone }
+      : { ...common, interval_seconds };
+    void submission.submit(async () => {
+      const result = await saveCheckInAction(editing, payload);
+      if (!result.ok) {
+        const field = result.field;
+        if (field === "cron_expr" || field === "destination_ids" || field === "timezone") {
+          const message = field === "cron_expr" ? "Enter a valid five-field schedule with at least five minutes between runs." :
+            field === "timezone" ? "Enter a valid IANA time zone, for example Europe/Ljubljana." :
+              "Select delivery channels that are still available in this project.";
+          setFieldErrors({ [field]: message });
+          formElement.querySelector<HTMLElement>(`[name="${field}"]`)?.focus();
+          return { kind: "error", message };
+        }
+        return { kind: "error", message: result.error };
+      }
+      setForm(false);
+      await run(refresh);
+      return { kind: "success", message: editing ? "Monitor updated." : "Monitor created." };
+    });
+  }
   async function run(fn: () => Promise<void>) {
     setBusy(true); setError("");
     try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Request failed"); }
@@ -38,6 +86,7 @@ export function CheckInsClient({ initial }: { initial: Data }) {
   async function openForm(m?: Monitor) {
     setEditing(m?.id ?? null);
     setConfig(m ? { name: m.name, schedule_type: m.schedule_type, interval_seconds: m.interval_seconds, cron_expr: m.cron_expr, timezone: m.timezone, grace_seconds: m.grace_seconds, max_runtime_seconds: m.max_runtime_seconds, destination_ids: m.destination_ids } : empty);
+    setFieldErrors({});
     setForm(true);
     const { loadCheckInWebhooks } = await import("./webhooks");
     setWebhooks(await loadCheckInWebhooks());
@@ -56,16 +105,37 @@ export function CheckInsClient({ initial }: { initial: Data }) {
       <input className={`${inputClass} w-full`} aria-label="Secret check-in URL" readOnly value={url} />
       <button className={buttonClass} onClick={() => run(async () => { await navigator.clipboard.writeText(url); })}>Copy URL</button>{" "}
       <button className={buttonClass} onClick={() => setUrl("")}>Hide</button></div>}
-    {form && <form className="grid gap-4 rounded border border-border p-4 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); run(async () => { await checkInAction(editing ? "PATCH" : "POST", editing ?? "", "", config); setForm(false); await refresh(); }); }}>
-      <label className="grid gap-1">Name<input className={inputClass} required maxLength={120} value={config.name} onChange={e => setConfig({ ...config, name: e.target.value })} /></label>
-      <label className="grid gap-1">Schedule type<select className={inputClass} value={config.schedule_type} onChange={e => setConfig({ ...config, schedule_type: e.target.value as Config["schedule_type"] })}><option value="INTERVAL">Interval</option><option value="CRON">Cron</option></select></label>
-      {config.schedule_type === "INTERVAL" ? <label className="grid gap-1">Interval (seconds, minimum 300)<input className={inputClass} type="number" min={300} required value={config.interval_seconds ?? 300} onChange={e => setConfig({ ...config, interval_seconds: Number(e.target.value) })} /></label> : <>
-        <label className="grid gap-1">Cron (five fields)<input className={inputClass} required value={config.cron_expr ?? ""} onChange={e => setConfig({ ...config, cron_expr: e.target.value })} /></label>
-        <label className="grid gap-1">IANA time zone<input className={inputClass} required value={config.timezone} onChange={e => setConfig({ ...config, timezone: e.target.value })} /></label></>}
-      <label className="grid gap-1">Grace (seconds)<input className={inputClass} type="number" min={60} max={86400} required value={config.grace_seconds} onChange={e => setConfig({ ...config, grace_seconds: Number(e.target.value) })} /></label>
-      <label className="grid gap-1">Maximum runtime (seconds, optional)<input className={inputClass} type="number" min={1} max={604800} value={config.max_runtime_seconds ?? ""} onChange={e => setConfig({ ...config, max_runtime_seconds: e.target.value ? Number(e.target.value) : null })} /></label>
-      <fieldset className="space-y-2"><legend>Alert channels</legend>{[{ id: "project-email", label: "Project email", provider: "EMAIL" }, ...webhooks].map(channel => <label key={channel.id} className="flex gap-2"><input type="checkbox" checked={config.destination_ids.includes(channel.id)} onChange={e => setConfig({ ...config, destination_ids: e.target.checked ? [...config.destination_ids, channel.id] : config.destination_ids.filter(id => id !== channel.id) })} />{channel.label ?? channel.provider}</label>)}<Link className="block underline" href="/dashboard/alerts">Manage webhook channels</Link><p>In-app notifications are always recorded.</p></fieldset>
-      <div className="flex items-end gap-2"><button className={buttonClass} disabled={busy}>Save</button><button type="button" className={buttonClass} onClick={() => setForm(false)}>Cancel</button></div>
+    <FormFeedback feedback={submission.feedback} />
+    {form && <form noValidate className="space-y-2 rounded border border-border p-4" onSubmit={(event) => {
+      event.preventDefault();
+      save(event.currentTarget);
+    }}>
+      <Field label="Name" required hint="For example, Nightly backup." error={fieldErrors.name}>
+        <input name="name" className={inputClass} maxLength={120} value={config.name} onChange={e => setConfig({ ...config, name: e.target.value })} />
+      </Field>
+      <Field label="Schedule type" required>
+        <select className={inputClass} value={config.schedule_type} onChange={e => setConfig({ ...config, schedule_type: e.target.value as Config["schedule_type"] })}><option value="INTERVAL">Interval</option><option value="CRON">Cron</option></select>
+      </Field>
+      {config.schedule_type === "INTERVAL" ? (
+        <Field label="Interval (seconds, minimum 300)" required hint="Use whole seconds. Runs must be at least five minutes apart." error={fieldErrors.interval_seconds}>
+          <input name="interval_seconds" className={inputClass} type="number" min={300} max={366 * 86400} value={config.interval_seconds ?? 300} onChange={e => setConfig({ ...config, interval_seconds: Number(e.target.value) })} />
+        </Field>
+      ) : <>
+        <Field label="Cron (five fields)" required hint="For example, */5 * * * * runs every five minutes. Runs must be at least five minutes apart." error={fieldErrors.cron_expr}>
+          <input name="cron_expr" className={inputClass} value={config.cron_expr ?? ""} maxLength={120} onChange={e => setConfig({ ...config, cron_expr: e.target.value })} />
+        </Field>
+        <Field label="IANA time zone" required hint="For example, Europe/Ljubljana or UTC." error={fieldErrors.timezone}>
+          <input name="timezone" className={inputClass} value={config.timezone} maxLength={80} onChange={e => setConfig({ ...config, timezone: e.target.value })} />
+        </Field>
+      </>}
+      <Field label="Grace (seconds)" required hint="Between 60 and 86,400 seconds." error={fieldErrors.grace_seconds}>
+        <input name="grace_seconds" className={inputClass} type="number" min={60} max={86400} value={config.grace_seconds} onChange={e => setConfig({ ...config, grace_seconds: Number(e.target.value) })} />
+      </Field>
+      <Field label="Maximum runtime (seconds)" optional hint="Between 1 and 604,800 seconds. Leave blank for no limit." error={fieldErrors.max_runtime_seconds}>
+        <input name="max_runtime_seconds" className={inputClass} type="number" min={1} max={604800} value={config.max_runtime_seconds ?? ""} onChange={e => setConfig({ ...config, max_runtime_seconds: e.target.value ? Number(e.target.value) : null })} />
+      </Field>
+      <fieldset className="space-y-2"><legend>Alert channels (optional)</legend>{fieldErrors.destination_ids && <p className="text-sm text-destructive" id="checkin-destinations-error">{fieldErrors.destination_ids}</p>}{[{ id: "project-email", label: "Project email", provider: "EMAIL" }, ...webhooks].map(channel => <label key={channel.id} className="flex gap-2"><input type="checkbox" name="destination_ids" aria-describedby={fieldErrors.destination_ids ? "checkin-destinations-error" : undefined} checked={config.destination_ids.includes(channel.id)} onChange={e => setConfig({ ...config, destination_ids: e.target.checked ? [...config.destination_ids, channel.id] : config.destination_ids.filter(id => id !== channel.id) })} />{channel.label ?? channel.provider}</label>)}<Link className="block underline" href="/dashboard/alerts">Manage webhook channels</Link><p>In-app notifications are always recorded.</p></fieldset>
+      <div className="flex items-end gap-2"><button className={buttonClass} disabled={busy || submission.pending}>{submission.pending ? "Saving…" : "Save"}</button><button type="button" className={buttonClass} onClick={() => setForm(false)}>Cancel</button></div>
     </form>}
     {!data.monitors.length && <p>No monitors yet. New monitors start detecting misses after their first check-in.</p>}
     <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Name", "Status", "Schedule", "Last check-in", "Next expected", "Actions"].map(h => <th className="p-3" key={h}>{h}</th>)}</tr></thead><tbody>

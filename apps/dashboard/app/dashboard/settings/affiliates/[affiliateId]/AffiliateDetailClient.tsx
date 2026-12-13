@@ -1,5 +1,7 @@
 "use client";
 
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
+import { FormFeedback } from "@/app/components/dashboard/settings/settings-ui";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -42,7 +44,7 @@ function ResolveAttentionForm({ org, affiliateId }: { org: AffiliateOrganization
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
   const inputId = `resolve-reason-${org.organizationId}`;
 
   if (!open) {
@@ -55,45 +57,48 @@ function ResolveAttentionForm({ org, affiliateId }: { org: AffiliateOrganization
   return (
     <form
       className="flex flex-col gap-2 sm:flex-row sm:items-end"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         if (!reason.trim()) {
-          setError("A reason is required (kept in the audit log).");
+          setError("Enter a reason for resolving this referral.");
+          e.currentTarget.querySelector<HTMLInputElement>("input")?.focus();
           return;
         }
         setError(null);
-        startTransition(async () => {
+        void submit(async () => {
           const result = await resolveNeedsAttentionAction({
             organizationId: org.organizationId,
             affiliateId,
             reason,
           });
-          if (!result.ok) {
-            setError(result.error);
-            return;
-          }
-          toast.success(`Resolved — referral is now ${result.toStatus}`);
+          if (!result.ok) return { kind: "error", message: result.error };
           router.refresh();
+          return { kind: "success", message: `Referral status updated to ${result.toStatus}.` };
         });
       }}
     >
       <div className="min-w-0 flex-1">
-        <label htmlFor={inputId} className="sr-only">
-          Reason for resolving {org.name}
+        <label htmlFor={inputId} className="text-[12px] text-muted-foreground">
+          Reason for resolving {org.name} (required)
         </label>
         <SettingsInput
           id={inputId}
-          placeholder="Reason (audit log)"
+          required
+          aria-invalid={Boolean(error)}
+          aria-describedby={`${inputId}-hint${error ? ` ${inputId}-error` : ""}`}
           value={reason}
           maxLength={500}
           onChange={(e) => setReason(e.target.value)}
         />
+        <p id={`${inputId}-hint`} className="mt-1 text-[12px] text-muted-foreground">This reason is kept in the audit log.</p>
         {error ? (
-          <p role="alert" className="mt-1 text-[12px] text-destructive">
+          <p id={`${inputId}-error`} role="alert" className="mt-1 text-[12px] text-destructive">
             {error}
           </p>
         ) : null}
       </div>
+      <FormFeedback feedback={feedback} />
       <SettingsBtn type="submit" size="sm" variant="primary" disabled={pending}>
         {pending ? "Saving…" : "Confirm"}
       </SettingsBtn>
@@ -106,7 +111,7 @@ function ResolveAttentionForm({ org, affiliateId }: { org: AffiliateOrganization
 
 function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
   const payable = useMemo(() => affiliate.commissions.filter((c) => isCommissionPayable(c)), [affiliate.commissions]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(payable.map((c) => c.id)));
   const [paidAt, setPaidAt] = useState(() => new Date().toISOString().slice(0, 10));
@@ -136,7 +141,7 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
     }
     if (nonPositivePayout) return;
     setError(null);
-    startTransition(async () => {
+    void submit(async () => {
       const result = await recordAffiliatePayoutAction({
         affiliateId: affiliate.id,
         commissionIds: [...selected],
@@ -145,14 +150,11 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
         referenceNote,
         idempotencyKey,
       });
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      toast.success(`Payout of ${formatEurCents(result.amountCents)} recorded`);
+      if (!result.ok) return { kind: "error", message: result.error };
       setIdempotencyKey(newIdempotencyKey());
       setReferenceNote("");
       router.refresh();
+      return { kind: "success", message: `Payout of ${formatEurCents(result.amountCents)} recorded.` };
     });
   }
 
@@ -196,13 +198,13 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="payout-paid-at" className="text-[12px] text-muted-foreground">
-                Paid on
+                Paid on (optional)
               </label>
               <SettingsInput id="payout-paid-at" type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} />
             </div>
             <div>
               <label htmlFor="payout-reference" className="text-[12px] text-muted-foreground">
-                Reference (bank / PayPal transaction)
+                Reference (optional)
               </label>
               <SettingsInput
                 id="payout-reference"
@@ -212,8 +214,9 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
               />
             </div>
           </div>
+          {selected.size === 0 && <p id="payout-submit-help" className="text-[12px] text-muted-foreground">Select at least one payable commission.</p>}
           {selected.size > 0 && nonPositivePayout ? (
-            <p className="text-[12px] text-warning">
+            <p id="payout-submit-help" className="text-[12px] text-warning">
               Selected commissions must leave a positive amount after open clawbacks.
             </p>
           ) : null}
@@ -222,7 +225,8 @@ function PayoutSection({ affiliate }: { affiliate: AffiliateDetail }) {
               {error}
             </p>
           ) : null}
-          <SettingsBtn type="submit" variant="primary" disabled={pending || selected.size === 0 || nonPositivePayout}>
+          <FormFeedback feedback={feedback} />
+          <SettingsBtn type="submit" variant="primary" aria-describedby={selected.size === 0 || nonPositivePayout ? "payout-submit-help" : undefined} disabled={pending || selected.size === 0 || nonPositivePayout}>
             {pending ? "Recording…" : `Record payout of ${formatEurCents(amountCents)}`}
           </SettingsBtn>
         </form>

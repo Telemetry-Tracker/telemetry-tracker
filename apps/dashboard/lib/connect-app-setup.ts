@@ -34,15 +34,15 @@ export type ConnectAppSnippets = {
 /** Short install + init snippets for the connect wizard (not a substitute for full docs). */
 export function connectAppSnippets(
   framework: string | null | undefined,
-  opts: { appName: string; apiKey?: string | null }
+  opts: { appName: string; apiKey?: string | null; ingestUrl?: string }
 ): ConnectAppSnippets {
   const app = opts.appName || "my-app";
   const key = opts.apiKey?.trim() || "tt_live_<publicId>_<secret>";
-  const ingest = HOSTED_API_URL;
+  const ingest = opts.ingestUrl ?? HOSTED_API_URL;
 
   if (framework === "nextjs") {
     const env = opts.apiKey
-      ? buildNextEnvLocal(key, app)
+      ? buildNextEnvLocal(key, app, ingest)
       : `# .env.local
 NEXT_PUBLIC_TELEMETRY_INGEST_URL=${ingest}
 NEXT_PUBLIC_TELEMETRY_API_KEY=${key}
@@ -65,7 +65,7 @@ import { TelemetryProvider } from "@telemetry-tracker/next";
       verify: `import { trackEvent } from "@telemetry-tracker/next";
 
 trackEvent("app_connected");`,
-      fullExample: nextProviderSetup,
+      fullExample: nextProviderSetup.replace(HOSTED_API_URL, ingest),
     };
   }
 

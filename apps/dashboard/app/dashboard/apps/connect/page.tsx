@@ -1,3 +1,6 @@
+import { headers } from "next/headers";
+import { getDashboardSessionContext } from "@/lib/dashboard-capabilities";
+import { HOSTED_API_URL, HOSTED_DASHBOARD_URL } from "@/lib/hosted-cloud";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { fetchDashboardBootstrap } from "@/lib/dashboard-bootstrap-server";
@@ -77,7 +80,14 @@ export default async function ConnectApplicationPage({
   if (bootstrap && !workspace.effectiveProjectId) redirect("/dashboard/settings/organization");
   const resumeApp = typeof params.app === "string" ? params.app.trim() : null;
   const viewOnly = params.view === "1" || params.view === "true";
-  const loaded = await load();
+  const [loaded, session, requestHeaders] = await Promise.all([
+    load(),
+    getDashboardSessionContext(workspace.effectiveProjectId, workspace.resolvedOrgId ?? undefined),
+    headers(),
+  ]);
+  const publicIngestUrl = process.env.CHECKIN_PUBLIC_BASE_URL?.trim().replace(/\/+$/, "");
+  const hosted = requestHeaders.get("host") === new URL(HOSTED_DASHBOARD_URL).host;
+  const ingestUrl = hosted ? HOSTED_API_URL : publicIngestUrl || "https://your-public-api.example";
 
   if (!loaded.ok) {
     return (
@@ -107,11 +117,13 @@ export default async function ConnectApplicationPage({
         </Link>
       </p>
       <ConnectApplicationClient
+        key={JSON.stringify([resumeApp, viewOnly])}
         initialApps={loaded.apps}
         initialKeys={loaded.keys}
         resumeApp={resumeApp}
         viewOnly={viewOnly}
-        canCreate
+        canCreate={session?.canCreateApiKey === true}
+        ingestUrl={ingestUrl}
       />
     </>
   );

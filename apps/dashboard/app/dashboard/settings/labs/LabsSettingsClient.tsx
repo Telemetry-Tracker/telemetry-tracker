@@ -1,15 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { toast } from "sonner";
+import { useState } from "react";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import { saveLabsPreferencesAction } from "@/app/dashboard/actions";
 import {
   SettingsPageBody,
   SettingsPageHeader,
 } from "@/app/components/dashboard/settings/SettingsPageHeader";
 import { ComingSoonBadge } from "@/app/components/dashboard/coming-soon-ui";
-import { Section, SettingsPill, SettingsToggle } from "@/app/components/dashboard/settings/settings-ui";
+import { FormFeedback, Section, SettingsPill, SettingsToggle } from "@/app/components/dashboard/settings/settings-ui";
 import type { LabsPreferences } from "@/lib/labs-preferences-shared";
 
 type LabFlag = {
@@ -46,24 +46,18 @@ export function LabsSettingsClient({
   initialPreferences: LabsPreferences;
 }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
   const [prefs, setPrefs] = useState(initialPreferences);
 
   function toggleCommandPalette() {
     const enabled = !prefs.commandPalette;
-    const previous = prefs;
     const next = { ...prefs, commandPalette: enabled };
-    setPrefs(next);
-    startTransition(async () => {
+    void submit(async () => {
       const result = await saveLabsPreferencesAction(next);
-      if (!result.ok) {
-        toast.error(result.error);
-        setPrefs(previous);
-        return;
-      }
-      toast.success(enabled ? "Command palette enabled" : "Command palette disabled");
+      if (!result.ok) return { kind: "error", message: result.error };
       setPrefs(result.preferences);
       router.refresh();
+      return { kind: "success", message: enabled ? "Command palette enabled." : "Command palette disabled." };
     });
   }
 
@@ -78,6 +72,7 @@ export function LabsSettingsClient({
           title="Feature previews"
           description="Per-user toggles apply across every organization you belong to."
         >
+          <FormFeedback feedback={feedback} />
           <ul className="divide-y divide-border">
             {LAB_FLAGS.map((flag) => {
               const isCommandPalette = flag.id === "commandPalette";

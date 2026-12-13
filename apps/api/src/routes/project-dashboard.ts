@@ -375,6 +375,7 @@ export async function projectDashboardRoutes(
       organizationId?: string;
       name?: string;
       slug?: string;
+      strictSlug?: boolean;
     };
     const orgId =
       typeof body.organizationId === "string" ? body.organizationId.trim() : "";
@@ -396,10 +397,16 @@ export async function projectDashboardRoutes(
       typeof body.slug === "string" && body.slug.trim() !== ""
         ? slugifyProjectName(body.slug.trim())
         : slugifyProjectName(name);
-    const slug = await ensureUniqueProjectSlug(prisma, orgId, slugBase);
-
-    const created = await createProjectWithPlanLimitCheck(prisma, orgId, { name, slug });
+    const strictSlug = body.strictSlug === true && typeof body.slug === "string" && body.slug.trim() !== "";
+    const slug = strictSlug ? slugBase : await ensureUniqueProjectSlug(prisma, orgId, slugBase);
+    const created = await createProjectWithPlanLimitCheck(prisma, orgId, { name, slug }).catch((error: unknown) => {
+      if (strictSlug && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        return { ok: false, code: "slug_taken", error: "This slug is already in use. Choose another slug." } as const;
+      }
+      throw error;
+    });
     if (!created.ok) {
+      if (created.code === "slug_taken") return reply.code(409).send({ error: created.error, code: created.code });
       if (created.code === "org_not_found") {
         return reply.status(403).send({ error: created.error });
       }

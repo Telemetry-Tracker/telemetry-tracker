@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { restoreCookieConsentAction, syncCookieConsentAction } from "@/app/cookie-consent/actions";
 import {
   COOKIE_CONSENT_CHANGED_EVENT,
@@ -27,6 +27,8 @@ export function CookieConsent({ serverChoice = null }: CookieConsentProps) {
   const [ready, setReady] = useState(false);
   const [noticeDismissed, setNoticeDismissed] = useState(false);
   const [, startTransition] = useTransition();
+  const preferences = useRef<HTMLDivElement>(null);
+  const focusOnOpen = useRef(false);
 
   useEffect(() => {
     try {
@@ -55,10 +57,24 @@ export function CookieConsent({ serverChoice = null }: CookieConsentProps) {
   }, [serverChoice]);
 
   useEffect(() => {
-    const open = () => setExpanded(true);
+    const open = () => {
+      if (preferences.current) {
+        preferences.current.focus();
+        return;
+      }
+      focusOnOpen.current = true;
+      setExpanded(true);
+    };
     window.addEventListener(COOKIE_SETTINGS_OPEN_EVENT, open);
     return () => window.removeEventListener(COOKIE_SETTINGS_OPEN_EVENT, open);
   }, []);
+
+  useEffect(() => {
+    if (expanded && ready && focusOnOpen.current) {
+      focusOnOpen.current = false;
+      preferences.current?.focus();
+    }
+  }, [expanded, ready]);
 
   function decide(next: CookieConsentChoice) {
     try {
@@ -86,7 +102,7 @@ export function CookieConsent({ serverChoice = null }: CookieConsentProps) {
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] flex justify-center px-4 pb-4 sm:pb-6"
+        className="pointer-events-none relative flex justify-center px-4 pb-4 sm:pb-6"
       >
         <div className="pointer-events-auto flex w-full max-w-3xl flex-col gap-3 rounded-2xl border border-border bg-surface/90 px-4 py-3 backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <p className="text-sm text-muted-foreground">
@@ -129,10 +145,12 @@ export function CookieConsent({ serverChoice = null }: CookieConsentProps) {
 
   return (
     <div
+      ref={preferences}
+      tabIndex={-1}
       role="dialog"
       aria-live="polite"
       aria-label="Cookie preferences"
-      className="fixed inset-x-0 bottom-0 z-[60] flex justify-center px-4 pb-4 sm:pb-6"
+      className="relative flex justify-center px-4 pb-4 sm:pb-6"
     >
       <div className="w-full max-w-3xl rounded-2xl border border-border bg-surface/90 p-4 backdrop-blur-xl sm:p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

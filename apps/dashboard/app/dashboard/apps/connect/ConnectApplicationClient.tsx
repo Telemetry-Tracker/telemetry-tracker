@@ -53,12 +53,14 @@ export function ConnectApplicationClient({
   resumeApp,
   viewOnly,
   canCreate,
+  ingestUrl,
 }: {
   initialApps: ProjectAppDto[];
   initialKeys: { publicId: string; name: string | null; allowedApp: string | null; revokedAt: string | null }[];
   resumeApp: string | null;
   viewOnly: boolean;
   canCreate: boolean;
+  ingestUrl: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -121,8 +123,9 @@ export function ConnectApplicationClient({
       connectAppSnippets(framework || app?.framework, {
         appName: app?.name || name.trim() || "my-app",
         apiKey,
+        ingestUrl,
       }),
-    [apiKey, app?.framework, app?.name, framework, name]
+    [apiKey, app?.framework, app?.name, framework, ingestUrl, name]
   );
 
   const onRegister = () => {
@@ -130,6 +133,7 @@ export function ConnectApplicationClient({
     const trimmed = name.trim();
     if (!trimmed) {
       setError("Enter an application name (this becomes the SDK app value).");
+      document.getElementById("connect-app-name")?.focus();
       return;
     }
     if (!framework) {
@@ -307,8 +311,12 @@ export function ConnectApplicationClient({
           </p>
 
           <label className="mt-5 block text-sm font-medium text-foreground">
-            Application name
+            Application name (required)
             <input
+              id="connect-app-name"
+              required
+              disabled={!canCreate || pending}
+              aria-describedby="connect-app-name-hint"
               className={cn(
                 "mt-1.5 w-full rounded-md border border-border bg-background px-3 py-2",
                 searchInputClassName
@@ -320,11 +328,11 @@ export function ConnectApplicationClient({
               autoFocus
             />
           </label>
-          <p className="mt-1 text-[12px] text-muted-foreground">
-            Use the same string in your SDK <code className="text-foreground">app</code> config.
+          <p id="connect-app-name-hint" className="mt-1 text-[12px] text-muted-foreground">
+            For example, my-next-app. Use the same string in your SDK <code className="text-foreground">app</code> config.
           </p>
 
-          <fieldset className="mt-5">
+          <fieldset className="mt-5" disabled={!canCreate || pending}>
             <legend className="text-sm font-medium text-foreground">Framework</legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {CONNECT_APP_FRAMEWORKS.map((f) => (
@@ -416,10 +424,12 @@ export function ConnectApplicationClient({
             </p>
           )}
 
+          {!canCreate && <p id="connect-key-permission" className="mt-3 text-sm text-muted-foreground">Ask an organization editor or owner to create an API key for this application.</p>}
           <div className="mt-5 flex flex-wrap gap-2">
             <button
               type="button"
               disabled={pending || !canCreate}
+              aria-describedby={canCreate ? undefined : "connect-key-permission"}
               onClick={onCreateKey}
               className="inline-flex items-center rounded-md bg-brand px-4 py-2 text-sm font-medium text-brand-foreground disabled:opacity-60"
             >
@@ -459,6 +469,9 @@ export function ConnectApplicationClient({
             {isViewGuide ? "Setup instructions" : "Install"}{" "}
             {frameworkLabel(framework || app.framework)}
           </h2>
+          {ingestUrl === "https://your-public-api.example" && (
+            <p className="mt-2 text-sm text-muted-foreground">Replace <code>{ingestUrl}</code> with the public URL of your API. Set <code>API_PUBLIC_URL</code> in Self-Host Docker Compose to include it automatically.</p>
+          )}
           <p className="mt-1 text-sm text-muted-foreground">
             App name must be <code className="text-foreground">{app.name}</code>. Docs:{" "}
             <Link

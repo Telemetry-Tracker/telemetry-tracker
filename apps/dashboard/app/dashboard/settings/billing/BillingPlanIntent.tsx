@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { toast } from "sonner";
+import { FormFeedback } from "@/app/components/dashboard/settings/settings-ui";
 import { createBillingCheckoutAction, createBillingPortalAction } from "@/app/dashboard/actions";
 import {
   parsePaidPlanQueryParam,
@@ -25,6 +25,7 @@ export function BillingPlanIntent({
 }: BillingPlanIntentProps) {
   const searchParams = useSearchParams();
   const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState("");
   const startedRef = useRef(false);
 
   useEffect(() => {
@@ -38,7 +39,10 @@ export function BillingPlanIntent({
     if (!checkoutTier) return;
 
     // Cannot manage billing: do not trigger action
-    if (!canManageBilling) return;
+    if (!canManageBilling) {
+      setError("Ask an organization owner to change the plan.");
+      return;
+    }
 
     // Check if upgrade to this tier is allowed
     const upgrades = billingUpgradeActions(effectivePlanTier);
@@ -58,6 +62,7 @@ export function BillingPlanIntent({
 
     // Not allowed (e.g., already on higher tier)
     if (!isAllowed) {
+      setStatus("This upgrade is unavailable for your current plan. Review the plan options below.");
       return;
     }
 
@@ -69,13 +74,13 @@ export function BillingPlanIntent({
       void (async () => {
         const result = await createBillingPortalAction(organizationId);
         if (!result.ok) {
-          toast.error(result.error);
+          setError(result.error || "Could not open billing. Try again using the plan controls below.");
           setStatus(null);
           startedRef.current = false;
           return;
         }
         window.location.href = result.url;
-      })();
+      })().catch(() => { setError("Could not open billing. Try again using the plan controls below."); setStatus(null); });
       return;
     }
 
@@ -99,15 +104,16 @@ export function BillingPlanIntent({
         } catch {
           // Not JSON, show as-is
         }
-        toast.error(result.error);
+        setError(result.error || "Could not open billing. Try again using the plan controls below.");
         setStatus(null);
         startedRef.current = false;
         return;
       }
       window.location.href = result.url;
-    })();
+    })().catch(() => { setError("Could not open checkout. Try again using the plan controls below."); setStatus(null); });
   }, [searchParams, organizationId, canManageBilling, effectivePlanTier, hasStripeSubscription]);
 
+  if (error) return <FormFeedback feedback={{ kind: "error", message: error }} />;
   if (!status) return null;
 
   return (

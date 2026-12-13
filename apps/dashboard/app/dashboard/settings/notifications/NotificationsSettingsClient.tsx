@@ -1,8 +1,8 @@
 "use client";
 
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
-import { toast } from "sonner";
+import { useMemo, useState } from "react";
 import { saveNotificationPreferencesAction } from "@/app/dashboard/actions";
 import {
   SettingsPageBody,
@@ -11,6 +11,7 @@ import {
 import {
   Field,
   FieldGroup,
+  FormFeedback,
   Section,
   SettingsBtn,
   SettingsSelect,
@@ -53,7 +54,7 @@ export function NotificationsSettingsClient({
   initialPreferences: NotificationPreferences;
 }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
   const [prefs, setPrefs] = useState(initialPreferences);
   const dirty = useMemo(
     () => !preferencesEqual(prefs, initialPreferences),
@@ -85,7 +86,7 @@ export function NotificationsSettingsClient({
   }
 
   function save() {
-    startTransition(async () => {
+    void submit(async () => {
       const payload: NotificationPreferences = {
         ...prefs,
         quietHours: {
@@ -97,13 +98,10 @@ export function NotificationsSettingsClient({
         },
       };
       const result = await saveNotificationPreferencesAction(payload);
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      toast.success("Notification preferences saved");
+      if (!result.ok) return { kind: "error", message: result.error };
       setPrefs(result.preferences);
       router.refresh();
+      return { kind: "success", message: "Notification preferences saved." };
     });
   }
 
@@ -119,13 +117,15 @@ export function NotificationsSettingsClient({
           <SettingsBtn
             variant="primary"
             disabled={!dirty || pending}
-            onClick={save}
+            onClick={save} aria-describedby={!dirty ? "no-settings-changes" : undefined}
           >
             {pending ? "Saving…" : "Save changes"}
           </SettingsBtn>
         }
       />
       <SettingsPageBody>
+        {!dirty && !pending && <p id="no-settings-changes" className="text-sm text-muted-foreground">No unsaved changes.</p>}
+        <FormFeedback feedback={feedback} />
         <Section
           title="Channels"
           description="Turn channels on or off globally. In-app controls the bell in the top navigation."

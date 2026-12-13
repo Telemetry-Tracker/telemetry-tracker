@@ -5,6 +5,7 @@ import {
   flip,
   offset,
   shift,
+  size,
   useFloating,
   type Placement,
 } from "@floating-ui/react-dom";
@@ -21,12 +22,14 @@ import { cn } from "@/lib/utils";
 export function DashboardPopover({
   trigger,
   align = "left",
+  triggerClassName,
   width = "w-72",
   children,
   onOpenChange,
 }: {
   trigger: (toggle: () => void, open: boolean) => ReactNode;
   align?: "left" | "right";
+  triggerClassName?: string;
   width?: string;
   children: (close: () => void) => ReactNode;
   onOpenChange?: (open: boolean) => void;
@@ -39,7 +42,17 @@ export function DashboardPopover({
     open,
     placement,
     strategy: "fixed",
-    middleware: [offset(8), flip({ padding: 16 }), shift({ padding: 16 })],
+    middleware: [
+      offset(8),
+      flip({ padding: 16 }),
+      shift({ padding: 16 }),
+      size({
+        padding: 16,
+        apply({ availableHeight, elements }) {
+          elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
+        },
+      }),
+    ],
     whileElementsMounted: autoUpdate,
   });
 
@@ -89,7 +102,7 @@ export function DashboardPopover({
           <div
             ref={refs.setFloating}
             className={cn(
-              "z-[9999] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-popover shadow-2xl shadow-black/60",
+              "z-[9999] max-w-[calc(100vw-2rem)] overflow-x-hidden overflow-y-auto rounded-xl border border-border bg-popover shadow-2xl shadow-black/60",
               width
             )}
             style={floatingStyles}
@@ -102,7 +115,7 @@ export function DashboardPopover({
 
   return (
     <>
-      <div ref={refs.setReference} className="relative inline-flex shrink-0">
+      <div ref={refs.setReference} className={cn("relative inline-flex shrink-0", triggerClassName)}>
         {trigger(toggle, open)}
       </div>
       {panel}

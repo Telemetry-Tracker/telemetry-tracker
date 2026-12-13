@@ -1,7 +1,8 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import Link from "next/link";
 import { requestPasswordReset } from "@/app/auth/actions";
 import {
@@ -11,23 +12,21 @@ import {
 
 export function ForgotPasswordForm() {
   const [email, setEmail] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [emailError, setEmailError] = useState("");
+  const { pending, feedback, submit } = useFormSubmission();
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setEmailError("Enter a valid email address, for example you@company.com.");
+      e.currentTarget.querySelector<HTMLInputElement>("#forgot-email")?.focus();
+      return;
+    }
     const formData = new FormData();
     formData.set("email", email.trim());
-    setError(null);
-    setMessage(null);
-    startTransition(async () => {
-      const r = await requestPasswordReset(formData);
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      setMessage(r.message);
+    void submit(async () => {
+      const result = await requestPasswordReset(formData);
+      return result.ok ? { kind: "success", message: result.message } : { kind: "error", message: result.error };
     });
   }
 
@@ -39,18 +38,20 @@ export function ForgotPasswordForm() {
         type="email"
         autoComplete="email"
         value={email}
-        onChange={setEmail}
+        onChange={(value) => { setEmail(value); setEmailError(""); }}
+        error={emailError}
+        hint="Use the email address you signed up with."
         placeholder="you@company.com"
       />
 
-      {error ? (
+      {feedback?.kind === "error" ? (
         <p className="text-sm text-destructive" role="alert">
-          {error}
+          {feedback.message}
         </p>
       ) : null}
-      {message ? (
+      {feedback?.kind === "success" ? (
         <p className="text-sm text-muted-foreground" role="status">
-          {message}
+          {feedback.message}
         </p>
       ) : null}
       <AuthSubmitButton pending={pending}>

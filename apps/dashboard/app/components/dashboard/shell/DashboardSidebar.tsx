@@ -138,7 +138,7 @@ export function DashboardSidebar({
       ) : null}
       <aside
         className={`fixed inset-y-0 left-0 z-50 flex w-60 flex-col border-r border-border/70 bg-background transition-transform duration-200 lg:translate-x-0 ${
-          mobileOpen ? "translate-x-0" : "-translate-x-full"
+          mobileOpen ? "translate-x-0" : "invisible -translate-x-full lg:visible"
         }`}
       >
         <div className="flex h-full min-h-0 flex-col">

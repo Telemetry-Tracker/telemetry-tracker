@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
@@ -7,6 +8,7 @@ import { toast } from "sonner";
 import {
   Field,
   FieldGroup,
+  FormFeedback,
   Section,
   SettingsBtn,
   SettingsInput,
@@ -264,40 +266,37 @@ function AffiliatesTable({ affiliates }: { affiliates: AffiliateListRow[] }) {
 
 function CreateAffiliateSection() {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [codeTouched, setCodeTouched] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState<"name" | "email" | "code" | null>(null);
   const [created, setCreated] = useState<{ code: string; name: string } | null>(null);
 
   const effectiveCode = codeTouched ? code : suggestAffiliateCodeFromName(name);
 
-  function onSubmit(e: FormEvent) {
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!name.trim()) {
-      setError("Name is required");
+    if (pending) return;
+    const invalidField = !name.trim() ? "name" :
+      email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? "email" :
+        effectiveCode && !isValidAffiliateCodeFormat(effectiveCode) ? "code" : null;
+    setInvalid(invalidField);
+    if (invalidField) {
+      e.currentTarget.querySelector<HTMLElement>(`#create-affiliate-${invalidField}`)?.focus();
       return;
     }
-    if (effectiveCode && !isValidAffiliateCodeFormat(effectiveCode)) {
-      setError(CODE_HINT);
-      return;
-    }
-    setError(null);
-    startTransition(async () => {
+    void submit(async () => {
       const result = await createAffiliateAction({ name, email, code: effectiveCode });
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
+      if (!result.ok) return { kind: "error", message: result.error };
       setCreated({ code: result.code, name });
       setName("");
       setEmail("");
       setCode("");
       setCodeTouched(false);
-      toast.success(`Affiliate “${result.code}” created`);
       router.refresh();
+      return { kind: "success", message: `Affiliate “${result.code}” created.` };
     });
   }
 
@@ -306,9 +305,9 @@ function CreateAffiliateSection() {
       title="Create affiliate directly"
       description="For invited partners or a test affiliate (e.g. a production attribution check). Add an email — affiliates without one are on payout hold."
     >
-      <form onSubmit={onSubmit} aria-label="Create affiliate">
+      <form noValidate onSubmit={onSubmit} aria-label="Create affiliate">
         <FieldGroup>
-          <Field label="Name" htmlFor="create-affiliate-name">
+          <Field label="Name" required htmlFor="create-affiliate-name" error={invalid === "name" ? "Enter the affiliate name." : undefined}>
             <SettingsInput
               id="create-affiliate-name"
               value={name}
@@ -316,7 +315,7 @@ function CreateAffiliateSection() {
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
-          <Field label="Email" htmlFor="create-affiliate-email" hint="Used for self-referral checks.">
+          <Field label="Email" optional htmlFor="create-affiliate-email" hint="For example, partner@example.com. Used for self-referral checks." error={invalid === "email" ? "Enter a valid email address." : undefined}>
             <SettingsInput
               id="create-affiliate-email"
               type="email"
@@ -325,7 +324,7 @@ function CreateAffiliateSection() {
               onChange={(e) => setEmail(e.target.value)}
             />
           </Field>
-          <Field label="Referral code" htmlFor="create-affiliate-code" hint={CODE_HINT}>
+          <Field label="Referral code" optional htmlFor="create-affiliate-code" hint={CODE_HINT} error={invalid === "code" ? CODE_HINT : undefined}>
             <SettingsInput
               id="create-affiliate-code"
               mono
@@ -339,11 +338,7 @@ function CreateAffiliateSection() {
             />
           </Field>
         </FieldGroup>
-        {error ? (
-          <p role="alert" className="mt-3 text-[13px] text-destructive">
-            {error}
-          </p>
-        ) : null}
+        <FormFeedback feedback={feedback} />
         <div className="mt-4">
           <SettingsBtn type="submit" variant="primary" disabled={pending}>
             {pending ? "Creating…" : "Create affiliate"}

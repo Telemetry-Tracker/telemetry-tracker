@@ -4,7 +4,7 @@ import { trackSignup } from "@/lib/signup-analytics";
 import { readSignupAttribution } from "@/lib/signup-attribution";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, useTransition, type FormEvent } from "react";
+import { useRef, useState, useTransition, type FormEvent } from "react";
 import * as React from "react";
 import { register } from "@/app/auth/actions";
 import { LegalExternalLink } from "@/app/components/legal/LegalPageShell";
@@ -45,7 +45,7 @@ export function RegisterPageForm({ serverChoice }: RegisterPageFormProps) {
     password: "",
     confirm: "",
     termsAccepted: false,
-    marketingOptIn: true,
+    marketingOptIn: false,
   });
   const [errors, setErrors] = useState<Partial<Record<keyof RegisterPageValues, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -57,11 +57,17 @@ export function RegisterPageForm({ serverChoice }: RegisterPageFormProps) {
     if (formError) setFormError(null);
   }
 
-  function onSubmit(e: FormEvent) {
+  const submitting = useRef(false);
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submitting.current) return;
     const parsed = registerPageSchema.safeParse(values);
     if (!parsed.success) {
-      setErrors(fieldErrorsFromZod(parsed.error.issues));
+      const nextErrors = fieldErrorsFromZod(parsed.error.issues) as typeof errors;
+      setErrors(nextErrors);
+      const firstInvalid = (["name", "email", "password", "confirm", "termsAccepted"] as const).find((field) => nextErrors[field]);
+      if (firstInvalid) e.currentTarget.querySelector<HTMLElement>(`#register-${firstInvalid}`)?.focus();
       return;
     }
 
@@ -88,26 +94,33 @@ export function RegisterPageForm({ serverChoice }: RegisterPageFormProps) {
     }
     appendCookieConsentToFormData(formData, serverChoice);
 
+    submitting.current = true;
     startTransition(async () => {
-      const result = await register(formData);
-      if (!result.ok) {
-        setFormError(result.error);
-        return;
-      }
-      trackSignup();
+      try {
+        const result = await register(formData);
+        if (!result.ok) {
+          setFormError(result.error);
+          return;
+        }
+        trackSignup();
       
-      // Preserve paid plan intent: redirect to org settings with plan (new users have no org yet)
-      const paidPlan = parsePaidPlanQueryParam(searchParams.get("plan"));
-      if (inviteToken) {
-        router.push("/dashboard/overview");
-      } else if (paidPlan) {
-        router.push(`/dashboard/settings/organization?plan=${paidPlan}`);
-      } else if (searchParams.get("next") === "/affiliates") {
-        router.push("/affiliates");
-      } else {
-        router.push("/dashboard/settings/organization");
+        // Preserve paid plan intent: redirect to org settings with plan (new users have no org yet)
+        const paidPlan = parsePaidPlanQueryParam(searchParams.get("plan"));
+        if (inviteToken) {
+          router.push("/dashboard/overview");
+        } else if (paidPlan) {
+          router.push(`/dashboard/settings/organization?plan=${paidPlan}`);
+        } else if (searchParams.get("next") === "/affiliates") {
+          router.push("/affiliates");
+        } else {
+          router.push("/dashboard/settings/organization");
+        }
+        router.refresh();
+      } catch {
+        setFormError("Could not complete the request. Try again.");
+      } finally {
+        submitting.current = false;
       }
-      router.refresh();
     });
   }
 
@@ -138,7 +151,7 @@ export function RegisterPageForm({ serverChoice }: RegisterPageFormProps) {
             htmlFor="register-password"
             className="mb-1.5 block text-xs uppercase tracking-[0.14em] text-muted-foreground"
           >
-            Password
+            Password (required)
           </label>
           <PasswordInput
             id="register-password"
@@ -148,10 +161,13 @@ export function RegisterPageForm({ serverChoice }: RegisterPageFormProps) {
             placeholder="At least 8 characters"
             disabled={pending}
             className={authInputCls}
+            required
             aria-invalid={!!errors.password}
+            aria-describedby={"register-password-hint" + (errors.password ? " register-password-error" : "")}
           />
+          <p id="register-password-hint" className="mt-1.5 text-xs text-muted-foreground">Use at least eight characters.</p>
           {errors.password ? (
-            <p className="mt-1.5 text-xs text-destructive">{errors.password}</p>
+            <p id="register-password-error" className="mt-1.5 text-xs text-destructive">{errors.password}</p>
           ) : null}
         </div>
         <div>
@@ -159,7 +175,7 @@ export function RegisterPageForm({ serverChoice }: RegisterPageFormProps) {
             htmlFor="register-confirm"
             className="mb-1.5 block text-xs uppercase tracking-[0.14em] text-muted-foreground"
           >
-            Confirm password
+            Confirm password (required)
           </label>
           <PasswordInput
             id="register-confirm"
@@ -169,29 +185,35 @@ export function RegisterPageForm({ serverChoice }: RegisterPageFormProps) {
             placeholder="Repeat password"
             disabled={pending}
             className={authInputCls}
+            required
             aria-invalid={!!errors.confirm}
+            aria-describedby={errors.confirm ? "register-confirm-error" : undefined}
           />
           {errors.confirm ? (
-            <p className="mt-1.5 text-xs text-destructive">{errors.confirm}</p>
+            <p id="register-confirm-error" className="mt-1.5 text-xs text-destructive">{errors.confirm}</p>
           ) : null}
         </div>
 
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-background/50 px-3 py-3 text-sm leading-relaxed text-muted-foreground">
           <input
             type="checkbox"
+            id="register-termsAccepted"
+            required
+            aria-invalid={Boolean(errors.termsAccepted)}
+            aria-describedby={errors.termsAccepted ? "register-terms-error" : undefined}
             checked={values.termsAccepted}
             onChange={(e) => update("termsAccepted", e.target.checked)}
             disabled={pending}
             className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-brand"
           />
           <span>
-            I agree to the{" "}
+            Required. I agree to the{" "}
             <LegalExternalLink href="/terms">Terms of Service</LegalExternalLink> and{" "}
             <LegalExternalLink href="/privacy">Privacy Policy</LegalExternalLink>.
           </span>
         </label>
         {errors.termsAccepted ? (
-          <p className="-mt-2 text-xs text-destructive">{errors.termsAccepted}</p>
+          <p id="register-terms-error" className="-mt-2 text-xs text-destructive">{errors.termsAccepted}</p>
         ) : null}
 
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-background/50 px-3 py-3 text-sm leading-relaxed text-muted-foreground">
@@ -203,7 +225,7 @@ export function RegisterPageForm({ serverChoice }: RegisterPageFormProps) {
             className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-brand"
           />
           <span>
-            Send me product updates and release notes about Telemetry Tracker. You can unsubscribe
+            Optional. Send me product updates and release notes about Telemetry Tracker. You can unsubscribe
             anytime.
           </span>
         </label>

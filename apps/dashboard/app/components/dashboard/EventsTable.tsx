@@ -3,7 +3,6 @@ import { TimeAgo } from "@/app/components/TimeAgo";
 import { MiniSparkline, type SparklinePoint } from "@/app/components/dashboard/MiniSparkline";
 import {
   Table,
-  TableListLink,
   TableViewLink,
   TableWrap,
   tableDateColumnClass,
@@ -64,7 +63,7 @@ export function EventsTable({
             <th className={tableDateColumnClass}>First seen</th>
             <th className={tableDateColumnClass}>Last seen</th>
             <th className="hidden sm:table-cell" aria-hidden>
-              View
+              Latest
             </th>
           </tr>
         </thead>
@@ -75,14 +74,16 @@ export function EventsTable({
               <tr key={row.name}>
                 <td className="max-w-xs sm:max-w-md">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <TableListLink href={hrefForName(row)} className="line-clamp-2">
-                      {row.name}
-                    </TableListLink>
+                    <span className="line-clamp-2 font-medium">{row.name}</span>
                     {row.capture_kind ? (
                       <span className="md:hidden">
                         <EventCaptureKindBadge kind={row.capture_kind} />
                       </span>
                     ) : null}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    <TableViewLink href={hrefForName(row)}>All occurrences</TableViewLink>
+                    {viewHref && <span className="sm:hidden"><TableViewLink href={viewHref}>Latest event</TableViewLink></span>}
                   </div>
                 </td>
                 <td className="hidden md:table-cell">
@@ -126,7 +127,7 @@ export function EventsTable({
                   <TimeAgo iso={row.last_seen} />
                 </td>
                 <td className="hidden sm:table-cell">
-                  {viewHref ? <TableViewLink href={viewHref} /> : "—"}
+                  {viewHref ? <TableViewLink href={viewHref}>Latest event</TableViewLink> : "—"}
                 </td>
               </tr>
             );

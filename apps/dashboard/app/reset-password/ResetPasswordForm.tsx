@@ -2,7 +2,8 @@
 
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import Link from "next/link";
 import { resetPassword } from "@/app/auth/actions";
 import {
@@ -13,22 +14,24 @@ import { PasswordInput } from "@/app/components/ui/PasswordInput";
 
 export function ResetPasswordForm({ token }: { token: string }) {
   const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [passwordError, setPasswordError] = useState("");
+  const { pending, feedback, submit } = useFormSubmission();
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
+    if (String(formData.get("password") ?? "").length < 8) {
+      setPasswordError("Enter at least eight characters.");
+      e.currentTarget.querySelector<HTMLInputElement>("#reset-password")?.focus();
+      return;
+    }
     formData.set("token", token);
-    setError(null);
-    startTransition(async () => {
-      const r = await resetPassword(formData);
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
+    void submit(async () => {
+      const result = await resetPassword(formData);
+      if (!result.ok) return { kind: "error", message: result.error };
       router.push("/login");
       router.refresh();
+      return { kind: "success", message: "Password updated." };
     });
   }
 
@@ -39,7 +42,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
           htmlFor="reset-password"
           className="mb-1.5 block text-xs uppercase tracking-[0.14em] text-muted-foreground"
         >
-          New password
+          New password (required)
         </label>
         <PasswordInput
           id="reset-password"
@@ -48,13 +51,18 @@ export function ResetPasswordForm({ token }: { token: string }) {
           required
           minLength={8}
           disabled={pending}
+          onChange={() => setPasswordError("")}
+          aria-invalid={Boolean(passwordError)}
+          aria-describedby={passwordError ? "reset-password-hint reset-password-error" : "reset-password-hint"}
           className={authInputCls}
         />
+        <p id="reset-password-hint" className="mt-1.5 text-xs text-muted-foreground">Use at least eight characters.</p>
+        {passwordError && <p id="reset-password-error" className="mt-1.5 text-xs text-destructive">{passwordError}</p>}
       </div>
 
-      {error ? (
+      {feedback?.kind === "error" ? (
         <p className="text-sm text-destructive" role="alert">
-          {error}
+          {feedback.message}
         </p>
       ) : null}
 

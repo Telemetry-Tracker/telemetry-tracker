@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback } from "react";
 import { EventsListToolbar } from "@/app/components/dashboard/EventsListToolbar";
 import { EventsTable, type EventsTableRow } from "@/app/components/dashboard/EventsTable";
@@ -81,6 +82,8 @@ export function EventsClientListSection({
   const total = resolveApiListTotal(data.total, items.length);
   const page = Number(listParams.page ?? "1");
   const pageSizeNum = Number(listParams.pageSize ?? pageSize);
+  const filtersActive = ["app", "name", "q", "environment", "platform", "release", "propertiesContains", "from", "to"]
+    .some((key) => Boolean(liveUrlParams[key])) || Boolean(liveUrlParams.range && liveUrlParams.range !== "all");
   const effectiveSort = listParams.sort ?? sort;
   const effectiveOrder = listParams.order ?? order;
 
@@ -147,7 +150,7 @@ export function EventsClientListSection({
           <EventsTable
             rows={items}
             hrefForName={(row) =>
-              mergeListQuery(path, liveUrlParams, { name: row.name, page: "1" })
+              mergeListQuery(path, liveUrlParams, { occurrences: row.name, page: "1" })
             }
             hrefForView={(row) => {
               if (!row.latest_event_id) return null;
@@ -159,14 +162,15 @@ export function EventsClientListSection({
         ) : error ? (
           <ErrorState message={error instanceof Error ? error.message : String(error)} />
         ) : (
-          <EmptyState
-            title="No events recorded"
-            message={
-              appFilter || name
-                ? "No event names match these filters. Try adjusting the name filter or date range."
-                : "No events have been recorded yet. Instrument your app and send events to see them here."
-            }
-          />
+          <div className="space-y-2">
+            <EmptyState
+              title={filtersActive ? "No events match these filters" : "No events recorded"}
+              message={filtersActive ? "Clear the filters or choose a wider time range." : "Send your first SDK event to see it here."}
+            />
+            <Link href={filtersActive ? path : "/dashboard/apps/connect"} className="inline-block text-sm underline">
+              {filtersActive ? "Clear filters" : "Connect an application"}
+            </Link>
+          </div>
         )}
       </AnalyticsListTableFrame>
 

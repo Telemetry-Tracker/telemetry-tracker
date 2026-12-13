@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
 
 import {
   Field,
@@ -120,6 +122,16 @@ export function AlertRuleEditor({
   );
   const instant = draft.conditions.some(c => c.type === "EVENT_RECEIVED");
   const apps = [...eventOptions.apps, ...eventOptions.events.map(e => e.app)];
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
+  const missingRuleInput = !draft.name.trim() ? "Enter a rule name." :
+    !draft.conditions.length ? "Add a condition." :
+    draft.conditions.some((c) => c.type === "EVENT_RECEIVED" &&
+      (!c.selections.length || c.selections.some((selection) => !selection.eventNames.length))) ?
+      "Select at least one event for each selected application." :
+    draft.conditions.some((c) => c.type === "NO_EVENTS" && c.eventScope === "specific" && !c.eventName.trim()) ?
+      "Enter the event name to monitor." :
+    !draft.destinationIds.length ? "Select at least one destination." : null;
   const canAddCondition = !instant && draft.conditions.length < MAX_ALERT_RULE_CONDITIONS;
 
   function updateCondition(
@@ -160,7 +172,7 @@ export function AlertRuleEditor({
 
   return (
     <FieldGroup>
-      <Field label="Name">
+      <Field label="Name" required hint="For example, Production error spike.">
         <input
           type="text"
           value={draft.name}
@@ -226,6 +238,11 @@ export function AlertRuleEditor({
                 </div>
                 {condition.type === "EVENT_RECEIVED" ? (
                   <div className="flex flex-col gap-3">
+                    {!apps.length && <p className="text-sm text-muted-foreground">No applications found. <Link className="underline" href="/dashboard/apps/connect">Connect an application</Link> to get started.</p>}
+                    {!eventOptions.events.length && <p className="text-sm text-muted-foreground">Send your first SDK event, then refresh the list. <Link className="underline" href="/dashboard/apps/connect">SDK setup</Link></p>}
+                    <SettingsBtn type="button" disabled={refreshing} onClick={() => startRefresh(() => router.refresh())}>
+                      {refreshing ? "Refreshing…" : "Refresh events"}
+                    </SettingsBtn>
                     <SearchableCheckboxList
                       label="Applications"
                       options={apps}
@@ -472,7 +489,7 @@ export function AlertRuleEditor({
 
       <Field
         label="Destinations"
-        hint="Opaque destination ids. Notifications resolves email and Delivery channels — rules do not embed Slack/Discord send logic."
+        hint="Choose at least one place to send this alert."
       >
         <div className="flex flex-col gap-2">
           <label className="flex items-center gap-2 text-[13px] text-foreground">
@@ -494,9 +511,7 @@ export function AlertRuleEditor({
 
           {channelOptions.length === 0 && orphanDestinationIds.length === 0 ? (
             <p className="text-[13px] text-muted-foreground">
-              No Delivery channels yet. Add Slack, Discord, Teams, Telegram, or a
-              webhook under <span className="font-medium">Delivery</span> below,
-              then bind their ids here.
+              No delivery channels yet. <a className="underline" href="#delivery-destinations">Add a Telegram, Slack, Discord, Teams, or webhook destination</a>, then select it here.
             </p>
           ) : (
             <ul className="flex flex-col gap-2">
@@ -551,7 +566,7 @@ export function AlertRuleEditor({
           {draft.destinationIds.length === 0 ? (
             <p className="text-[12px] text-destructive" role="status">
               Select at least one destination so Notifications has somewhere to
-              deliver.
+              deliver. <a className="underline" href="#delivery-destinations">Set up a delivery destination</a>.
             </p>
           ) : null}
         </div>
@@ -560,18 +575,8 @@ export function AlertRuleEditor({
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <SettingsBtn
           variant="primary"
-          disabled={
-            pending ||
-            !draft.name.trim() ||
-            draft.conditions.length === 0 ||
-            draft.conditions.some(
-              (c) => (c.type === "EVENT_RECEIVED" && (!c.selections.length || c.selections.some(s => !s.eventNames.length))) ||
-                c.type === "NO_EVENTS" &&
-                c.eventScope === "specific" &&
-                !c.eventName.trim()
-            ) ||
-            draft.destinationIds.length === 0
-          }
+          disabled={pending || Boolean(missingRuleInput)}
+          aria-describedby={missingRuleInput ? "rule-submit-hint" : undefined}
           onClick={onSubmit}
         >
           {pending
@@ -580,6 +585,7 @@ export function AlertRuleEditor({
               : "Creating…"
             : submitLabel}
         </SettingsBtn>
+        {missingRuleInput && <p id="rule-submit-hint" className="text-sm text-muted-foreground">{missingRuleInput}</p>}
         {onCancel ? (
           <SettingsBtn variant="ghost" disabled={pending} onClick={onCancel}>
             Cancel
