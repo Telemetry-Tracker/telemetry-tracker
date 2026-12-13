@@ -1,20 +1,23 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { renameProjectAction } from "@/app/dashboard/actions";
 import {
+  Field,
+  FormFeedback,
   Section,
   SettingsBtn,
   SettingsInput,
 } from "@/app/components/dashboard/settings/settings-ui";
-import { toast } from "sonner";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 
 type ProjectRow = { id: string; name: string; slug: string };
 
 function ProjectRenameForm({ project }: { project: ProjectRow }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, submit, feedback } = useFormSubmission();
+  const [invalid, setInvalid] = useState<"name" | "slug" | null>(null);
   const [name, setName] = useState(project.name);
   const [slug, setSlug] = useState(project.slug);
 
@@ -23,79 +26,40 @@ function ProjectRenameForm({ project }: { project: ProjectRow }) {
     setSlug(project.slug);
   }, [project.id, project.name, project.slug]);
 
-  function onSave() {
+  function onSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     const nextName = name.trim();
     const nextSlug = slug.trim();
-    if (!nextName) {
-      toast.error("Project name is required");
+    const missing = !nextName ? "name" : !nextSlug ? "slug" : null;
+    setInvalid(missing);
+    if (missing) {
+      event.currentTarget.querySelector<HTMLInputElement>(`[name="${missing}"]`)?.focus();
       return;
     }
-    if (!nextSlug) {
-      toast.error("Slug is required");
-      return;
-    }
-    if (nextName === project.name && nextSlug === project.slug) {
-      toast.message("No changes to save");
-      return;
-    }
-    startTransition(async () => {
-      const r = await renameProjectAction(project.id, {
-        name: nextName,
-        slug: nextSlug,
-      });
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
+    void submit(async () => {
+      if (nextName === project.name && nextSlug === project.slug) {
+        return { kind: "success", message: "No changes to save." };
       }
-      setName(r.project.name);
-      setSlug(r.project.slug);
-      toast.success("Project updated");
+      const result = await renameProjectAction(project.id, { name: nextName, slug: nextSlug });
+      if (!result.ok) return { kind: "error", message: result.error };
+      setName(result.project.name);
+      setSlug(result.project.slug);
       router.refresh();
+      return { kind: "success", message: "Project updated." };
     });
   }
 
   return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSave();
-      }}
-    >
-      <label
-        className="text-[13px] text-muted-foreground"
-        htmlFor={`proj-name-${project.id}`}
-      >
-        Name
-      </label>
-      <SettingsInput
-        id={`proj-name-${project.id}`}
-        name="name"
-        type="text"
-        required
-        maxLength={120}
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        disabled={pending}
-      />
-      <label
-        className="text-[13px] text-muted-foreground"
-        htmlFor={`proj-slug-${project.id}`}
-      >
-        Slug
-      </label>
-      <SettingsInput
-        id={`proj-slug-${project.id}`}
-        name="slug"
-        type="text"
-        required
-        maxLength={120}
-        value={slug}
-        onChange={(e) => setSlug(e.target.value)}
-        autoComplete="off"
-        mono
-        disabled={pending}
-      />
+    <form className="flex flex-col gap-3" noValidate onSubmit={onSave}>
+      <Field label="Name" required error={invalid === "name" ? "Enter a project name." : undefined}>
+        <SettingsInput id={`proj-name-${project.id}`} name="name" maxLength={120} value={name}
+          onChange={(event) => { setName(event.target.value); setInvalid(null); }} readOnly={pending} />
+      </Field>
+      <Field label="Slug" required hint="For example, mobile-app." error={invalid === "slug" ? "Enter a project slug." : undefined}>
+        <SettingsInput id={`proj-slug-${project.id}`} name="slug" maxLength={120} value={slug}
+          onChange={(event) => { setSlug(event.target.value); setInvalid(null); }} autoComplete="off" mono readOnly={pending} />
+      </Field>
+      <FormFeedback feedback={feedback} />
       <SettingsBtn type="submit" variant="primary" disabled={pending}>
         {pending ? "Saving…" : "Save changes"}
       </SettingsBtn>

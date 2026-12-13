@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import {
@@ -76,12 +77,14 @@ function Field({
   hint,
   error,
   htmlFor,
+  optional,
   children,
 }: {
   label: string;
   hint?: string;
   error?: string;
   htmlFor?: string;
+  optional?: boolean;
   children: ReactNode;
 }) {
   const LabelTag = htmlFor ? "label" : "span";
@@ -93,10 +96,10 @@ function Field({
           {...(htmlFor ? { htmlFor } : {})}
           className="text-xs font-medium text-foreground"
         >
-          {label}
+          {label} {htmlFor && <span className="text-muted-foreground">({optional ? "optional" : "required"})</span>}
         </LabelTag>
-        {hint && !error ? <span className="text-[11px] text-muted-foreground">{hint}</span> : null}
-        {error ? <span className="text-[11px] text-destructive">{error}</span> : null}
+        {hint ? <span id={htmlFor && `${htmlFor}-hint`} className="text-[11px] text-muted-foreground">{hint}</span> : null}
+        {error ? <span id={htmlFor && `${htmlFor}-error`} className="text-[11px] text-destructive">{error}</span> : null}
       </div>
       {children}
     </div>
@@ -135,40 +138,44 @@ export function ContactPageContent() {
     message: "",
   });
   const [errors, setErrors] = useState<Partial<Record<keyof ContactValues, string>>>({});
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [status, setStatus] = useState<"idle" | "submitting" | "sent">("idle");
+  const { pending, feedback, submit } = useFormSubmission();
+  const [sent, setSent] = useState(false);
   const [devLogged, setDevLogged] = useState(false);
 
   function update<K extends keyof ContactValues>(key: K, val: ContactValues[K]) {
     setValues((v) => ({ ...v, [key]: val }));
     if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));
-    if (submitError) setSubmitError(null);
   }
 
-  async function onSubmit(e: FormEvent) {
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = e.currentTarget;
+    const showErrors = (fields: typeof errors) => {
+      setErrors(fields);
+      for (const field of ["name", "email", "company", "topic", "message"] as const) {
+        if (fields[field]) {
+          form.querySelector<HTMLElement>(`#contact-${field}`)?.focus();
+          break;
+        }
+      }
+    };
     const fieldErrors = validate(values);
     if (Object.keys(fieldErrors).length > 0) {
-      setErrors(fieldErrors);
+      showErrors(fieldErrors);
       return;
     }
-    setStatus("submitting");
-    setSubmitError(null);
-
-    const result = await submitContactForm({
-      ...values,
-      name: values.name.trim(),
-      email: values.email.trim(),
+    void submit(async () => {
+      const result = await submitContactForm({
+        ...values, name: values.name.trim(), email: values.email.trim(),
+      });
+      if (!result.ok) {
+        if (result.fields) showErrors(result.fields);
+        return { kind: "error", message: result.error };
+      }
+      setDevLogged(Boolean(result.devLogged));
+      setSent(true);
+      return { kind: "success", message: "Message submitted." };
     });
-    if (!result.ok) {
-      setStatus("idle");
-      setSubmitError(result.error);
-      if (result.fields) setErrors(result.fields);
-      return;
-    }
-
-    setDevLogged(Boolean(result.devLogged));
-    setStatus("sent");
   }
 
   return (
@@ -208,7 +215,7 @@ export function ContactPageContent() {
                 We&apos;ll route this to the right person and reply by email.
               </p>
 
-              {status === "sent" ? (
+              {sent ? (
                 <div className="mt-10 rounded-xl border border-border bg-background/60 p-8 text-center">
                   <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface">
                     <svg
@@ -271,15 +278,18 @@ export function ContactPageContent() {
                 </div>
               ) : (
                 <form onSubmit={onSubmit} className="mt-8 space-y-5" noValidate>
-                  {submitError ? (
-                    <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
-                      {submitError}
+                  {feedback?.kind === "error" ? (
+                    <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
+                      {feedback.message}
                     </p>
                   ) : null}
                   <div className="grid gap-5 sm:grid-cols-2">
                     <Field label="Name" htmlFor="contact-name" error={errors.name}>
                       <input
                         id="contact-name"
+                        aria-invalid={Boolean(errors.name)}
+                        aria-describedby={[null, errors.name && "contact-name-error"].filter(Boolean).join(" ") || undefined}
+                        required
                         type="text"
                         value={values.name}
                         onChange={(e) => update("name", e.target.value)}
@@ -288,9 +298,12 @@ export function ContactPageContent() {
                         className={inputCls}
                       />
                     </Field>
-                    <Field label="Work email" htmlFor="contact-email" error={errors.email}>
+                    <Field label="Work email" hint="you@company.com" htmlFor="contact-email" error={errors.email}>
                       <input
                         id="contact-email"
+                        aria-invalid={Boolean(errors.email)}
+                        aria-describedby={["contact-email-hint", errors.email && "contact-email-error"].filter(Boolean).join(" ") || undefined}
+                        required
                         type="email"
                         value={values.email}
                         onChange={(e) => update("email", e.target.value)}
@@ -301,9 +314,11 @@ export function ContactPageContent() {
                     </Field>
                   </div>
 
-                  <Field label="Company" hint="Optional" htmlFor="contact-company" error={errors.company}>
+                  <Field label="Company" optional htmlFor="contact-company" error={errors.company}>
                     <input
                       id="contact-company"
+                        aria-invalid={Boolean(errors.company)}
+                        aria-describedby={[null, errors.company && "contact-company-error"].filter(Boolean).join(" ") || undefined}
                       type="text"
                       value={values.company}
                       onChange={(e) => update("company", e.target.value)}
@@ -319,6 +334,8 @@ export function ContactPageContent() {
                         <button
                           type="button"
                           key={t}
+                          id={values.topic === t ? "contact-topic" : undefined}
+                          aria-pressed={values.topic === t}
                           onClick={() => update("topic", t)}
                           className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
                             values.topic === t
@@ -332,9 +349,12 @@ export function ContactPageContent() {
                     </div>
                   </Field>
 
-                  <Field label="Message" htmlFor="contact-message" error={errors.message}>
+                  <Field label="Message" hint="At least 10 characters" htmlFor="contact-message" error={errors.message}>
                     <textarea
                       id="contact-message"
+                        aria-invalid={Boolean(errors.message)}
+                        aria-describedby={["contact-message-hint", errors.message && "contact-message-error"].filter(Boolean).join(" ") || undefined}
+                        required
                       value={values.message}
                       onChange={(e) => update("message", e.target.value)}
                       rows={6}
@@ -360,10 +380,10 @@ export function ContactPageContent() {
                     </p>
                     <button
                       type="submit"
-                      disabled={status === "submitting"}
+                      disabled={pending}
                       className="inline-flex items-center justify-center gap-1.5 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.01] disabled:opacity-60"
                     >
-                      {status === "submitting" ? "Sending…" : "Send message"}
+                      {pending ? "Sending…" : "Send message"}
                       <svg
                         viewBox="0 0 16 16"
                         className="h-3.5 w-3.5"

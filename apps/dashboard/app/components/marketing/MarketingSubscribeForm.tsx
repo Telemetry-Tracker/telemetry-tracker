@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import { subscribeToProductUpdates } from "@/app/marketing/actions";
 import { authInputClassName } from "@/lib/input-classes";
 
@@ -13,29 +14,26 @@ export function MarketingSubscribeForm({
   compact = false,
   idPrefix = "marketing",
 }: MarketingSubscribeFormProps) {
+  const fieldId = `${idPrefix}-subscribe-${useId()}`;
   const [email, setEmail] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [emailError, setEmailError] = useState("");
+  const { pending, feedback, submit } = useFormSubmission();
 
-  async function onSubmit(e: FormEvent) {
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError(null);
-    setSuccess(null);
+    const input = e.currentTarget.querySelector<HTMLInputElement>('input[type="email"]');
     const trimmed = email.trim();
-    if (!trimmed) {
-      setError("Enter your email");
+    if (!input?.validity.valid) {
+      setEmailError("Enter a valid email address, for example you@company.com.");
+      input?.focus();
       return;
     }
-    setPending(true);
-    const result = await subscribeToProductUpdates(trimmed);
-    setPending(false);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setSuccess(result.message);
-    setEmail("");
+    void submit(async () => {
+      const result = await subscribeToProductUpdates(trimmed);
+      if (!result.ok) return { kind: "error", message: result.error };
+      setEmail("");
+      return { kind: "success", message: result.message };
+    });
   }
 
   return (
@@ -46,19 +44,22 @@ export function MarketingSubscribeForm({
       <p className={`text-sm text-muted-foreground ${compact ? "mt-0" : "mt-1"}`}>
         Release notes and feature announcements. Unsubscribe anytime.
       </p>
+      <p className="mt-2 text-xs text-muted-foreground" id={`${fieldId}-hint`}>Email required. For example, you@company.com.</p>
       <form onSubmit={onSubmit} className={`flex ${compact ? "mt-3 flex-col gap-2 sm:flex-row" : "mt-4 flex-col gap-2 sm:flex-row"}`} noValidate>
-        <label htmlFor={`${idPrefix}-email`} className="sr-only">
+        <label htmlFor={`${fieldId}-email`} className="sr-only">
           Email for product updates
         </label>
         <input
-          id={`${idPrefix}-email`}
+          id={`${fieldId}-email`}
           type="email"
+          required
+          aria-invalid={Boolean(emailError)}
+          aria-describedby={`${fieldId}-hint${emailError ? ` ${fieldId}-error` : ""}`}
           autoComplete="email"
           value={email}
           onChange={(e) => {
             setEmail(e.target.value);
-            if (error) setError(null);
-            if (success) setSuccess(null);
+            setEmailError("");
           }}
           placeholder="you@company.com"
           disabled={pending}
@@ -72,14 +73,14 @@ export function MarketingSubscribeForm({
           {pending ? "Subscribing…" : "Subscribe"}
         </button>
       </form>
-      {error ? (
-        <p className="mt-2 text-xs text-destructive" role="alert">
-          {error}
+      {emailError || feedback?.kind === "error" ? (
+        <p id={`${fieldId}-error`} className="mt-2 text-xs text-destructive" role="alert">
+          {emailError || feedback?.message}
         </p>
       ) : null}
-      {success ? (
+      {feedback?.kind === "success" ? (
         <p className="mt-2 text-xs text-success" role="status">
-          {success}
+          {feedback.message}
         </p>
       ) : null}
     </div>
