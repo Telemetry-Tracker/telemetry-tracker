@@ -96,7 +96,7 @@ export async function authRoutes(
         : null;
     const inviteToken =
       typeof body.inviteToken === "string" ? body.inviteToken.trim() : "";
-    const marketingOptIn = body.marketingOptIn !== false;
+    const marketingOptIn = body.marketingOptIn === true;
     const referralCode =
       typeof body.referralCode === "string"
         ? body.referralCode.trim()

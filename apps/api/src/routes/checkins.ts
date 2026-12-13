@@ -81,20 +81,31 @@ export async function checkInManagementRoutes(app: FastifyInstance) {
   });
   async function config(raw: unknown, projectId: string) {
     const result = checkInConfigSchema.safeParse(raw);
-    if (!result.success) return null;
-    try { validateCheckInSchedule(result.data); } catch { return null; }
+    if (!result.success) return { ok: false, field: result.error.issues[0]?.path[0] } as const;
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: result.data.timezone });
+    } catch {
+      return { ok: false, field: "timezone" } as const;
+    }
+    try {
+      validateCheckInSchedule(result.data);
+    } catch {
+      return { ok: false, field: result.data.schedule_type === "CRON" ? "cron_expr" : "interval_seconds" } as const;
+    }
     const ids = result.data.destination_ids.filter(id => id !== "project-email");
     if (ids.length) {
       const count = await prisma.projectWebhook.count({ where: { project_id: projectId, id: { in: [...new Set(ids)] }, deleted_at: null } });
-      if (count !== new Set(ids).size) return null;
+      if (count !== new Set(ids).size) return { ok: false, field: "destination_ids" } as const;
     }
-    return { ...result.data, interval_seconds: result.data.schedule_type === "INTERVAL" ? result.data.interval_seconds : null,
+    const data = { ...result.data, interval_seconds: result.data.schedule_type === "INTERVAL" ? result.data.interval_seconds : null,
       cron_expr: result.data.schedule_type === "CRON" ? result.data.cron_expr : null };
+    return { ok: true, data } as const;
   }
   app.post("/project/checkin-monitors", async (request, reply) => {
     const auth = await scope(request, reply, true); if (!auth) return;
-    const data = await config(request.body, auth.projectId);
-    if (!data) return reply.code(400).send({ error: "Invalid monitor schedule or destinations" });
+    const parsed = await config(request.body, auth.projectId);
+    if (!parsed.ok) return reply.code(400).send({ error: "Invalid monitor schedule or destinations", field: parsed.field });
+    const { data } = parsed;
     const plan = await loadPlanContextForProject(prisma, auth.projectId);
     if (!plan) return reply.code(404).send({ error: "Project not found" });
     const secret = createCheckInSecret();
@@ -121,8 +132,9 @@ export async function checkInManagementRoutes(app: FastifyInstance) {
       url: `/project/checkin-monitors/:id${["edit", "delete"].includes(action) ? "" : `/${action}`}`,
       handler: async (request, reply) => {
         const auth = await scope(request, reply, true); if (!auth) return;
-        const data = action === "edit" ? await config(request.body, auth.projectId) : null;
-        if (action === "edit" && !data) return reply.code(400).send({ error: "Invalid monitor schedule or destinations" });
+        const parsed = action === "edit" ? await config(request.body, auth.projectId) : null;
+        if (parsed && !parsed.ok) return reply.code(400).send({ error: "Invalid monitor schedule or destinations", field: parsed.field });
+        const data = parsed?.data;
         const result = await prisma.$transaction(async tx => {
           await lockMonitor(tx, request.params.id);
           const monitor = await tx.checkInMonitor.findFirst({ where: { id: request.params.id, project_id: auth.projectId, deleted_at: null } });

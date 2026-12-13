@@ -132,6 +132,8 @@ export function AuthField({
   autoComplete,
   id,
   rightLabel,
+  hint,
+  optional,
 }: {
   label: string;
   value: string;
@@ -142,12 +144,14 @@ export function AuthField({
   autoComplete?: string;
   id?: string;
   rightLabel?: ReactNode;
+  hint?: string;
+  optional?: boolean;
 }) {
   return (
     <label className="block" htmlFor={id}>
       <div className="mb-1.5 flex items-center justify-between">
         <span className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
-          {label}
+          {label} {optional ? "(optional)" : "(required)"}
         </span>
         {rightLabel}
       </div>
@@ -159,9 +163,12 @@ export function AuthField({
         placeholder={placeholder}
         autoComplete={autoComplete}
         aria-invalid={!!error}
+        required={!optional}
+        aria-describedby={id ? [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined : undefined}
         className={authInputCls}
       />
-      {error ? <p className="mt-1.5 text-xs text-destructive">{error}</p> : null}
+      {hint ? <p id={id && `${id}-hint`} className="mt-1.5 text-xs text-muted-foreground">{hint}</p> : null}
+      {error ? <p id={id && `${id}-error`} className="mt-1.5 text-xs text-destructive">{error}</p> : null}
     </label>
   );
 }

@@ -1,7 +1,6 @@
 "use server";
 
 import { apiFetch } from "@/lib/api-fetch";
-import { redirect } from "next/navigation";
 import { connectAppHref } from "@/lib/connect-app-setup";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
@@ -343,18 +342,19 @@ export async function createOrganizationAction(
   return { ok: true };
 }
 
-export async function createProjectAction(formData: FormData): Promise<void> {
+export async function createProjectAction(formData: FormData) {
   const organizationId = String(formData.get("organizationId") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
   const slugRaw = String(formData.get("slug") ?? "").trim();
   if (!organizationId || !/^[0-9a-f-]{36}$/i.test(organizationId) || !name) {
-    return;
+    return { ok: false, error: "Select an organization and enter a project name." } as const;
   }
-  const body: { organizationId: string; name: string; slug?: string } = {
+  const body: { organizationId: string; name: string; slug?: string; strictSlug?: boolean } = {
     organizationId,
     name: name.slice(0, 120),
   };
   if (slugRaw) {
+    body.strictSlug = true;
     body.slug = slugRaw.slice(0, 120);
   }
   const res = await dashboardApiFetch("/api/meta/projects", {
@@ -363,7 +363,16 @@ export async function createProjectAction(formData: FormData): Promise<void> {
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    return;
+    const problem = await res.json().catch(() => null) as { code?: string } | null;
+    if (res.status === 401) return { ok: false, error: "Sign in again and retry." } as const;
+    if (problem?.code === "slug_taken") {
+      return { ok: false, field: "slug", error: "This slug is already in use. Choose another slug." } as const;
+    }
+    if (problem?.code === "max_projects_per_org") {
+      return { ok: false, error: "Your plan’s project limit has been reached. Manage your projects or change your plan in Billing." } as const;
+    }
+    if (res.status === 403) return { ok: false, error: "Only an organization owner can create projects." } as const;
+    return { ok: false, error: "Could not create the project. Try again." } as const;
   }
   const data = (await res.json()) as { id?: string };
   if (data.id) {
@@ -372,7 +381,7 @@ export async function createProjectAction(formData: FormData): Promise<void> {
   }
   revalidatePath("/dashboard", "layout");
   revalidatePath("/dashboard/settings/organization");
-  if (data.id && formData.get("onboarding") === "1") redirect(connectAppHref());
+  return { ok: true, next: data.id && formData.get("onboarding") === "1" ? connectAppHref() : undefined } as const;
 }
 
 export async function inviteOrganizationMemberAction(

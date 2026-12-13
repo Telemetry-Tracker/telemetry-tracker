@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -16,6 +17,7 @@ import {
 import {
   Field,
   FieldGroup,
+  FormFeedback,
   Section,
   SettingsBtn,
   SettingsInput,
@@ -37,6 +39,10 @@ export function SecuritySettingsClient({
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [newPasswordError, setNewPasswordError] = useState("");
+  const passwordSubmission = useFormSubmission();
+  const changingPassword = pending || passwordSubmission.pending;
 
   const otherSessions = useMemo(
     () => sessions.filter((session) => !session.current),
@@ -47,6 +53,8 @@ export function SecuritySettingsClient({
     setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
+    setPasswordError("");
+    setNewPasswordError("");
     setShowPasswordForm(false);
   }
 
@@ -60,20 +68,23 @@ export function SecuritySettingsClient({
   }
 
   function changePassword() {
-    if (newPassword !== confirmPassword) {
-      toast.error("New passwords do not match");
+    if (newPassword.length < 8) {
+      setNewPasswordError("Enter at least eight characters.");
+      document.getElementById("new-password")?.focus();
       return;
     }
-    startTransition(async () => {
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Enter the same new password again.");
+      document.getElementById("confirm-new-password")?.focus();
+      return;
+    }
+    void passwordSubmission.submit(async () => {
       const result = await changePasswordAction(currentPassword, newPassword);
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      toast.success("Password updated");
+      if (!result.ok) return { kind: "error", message: result.error };
       resetPasswordForm();
       await refreshSessions();
       router.refresh();
+      return { kind: "success", message: "Password updated." };
     });
   }
 
@@ -122,44 +133,34 @@ export function SecuritySettingsClient({
             >
               {showPasswordForm ? (
                 <div className="space-y-3">
-                  <SettingsInput
-                    type="password"
-                    autoComplete="current-password"
-                    placeholder="Current password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    disabled={pending}
-                  />
-                  <SettingsInput
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder="New password (8+ characters)"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    disabled={pending}
-                  />
-                  <SettingsInput
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder="Confirm new password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    disabled={pending}
-                  />
+                  <Field label="Current password" required>
+                    <SettingsInput type="password" autoComplete="current-password" value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)} disabled={changingPassword} />
+                  </Field>
+                  <Field label="New password" required hint="Use at least eight characters." error={newPasswordError}>
+                    <SettingsInput id="new-password" type="password" autoComplete="new-password" value={newPassword}
+                      onChange={(e) => { setNewPassword(e.target.value); setNewPasswordError(""); setPasswordError(""); }} disabled={changingPassword} />
+                  </Field>
+                  <Field label="Confirm new password" required error={passwordError}>
+                    <SettingsInput id="confirm-new-password" type="password" autoComplete="new-password" value={confirmPassword}
+                      onChange={(e) => { setConfirmPassword(e.target.value); setPasswordError(""); }} disabled={changingPassword} />
+                  </Field>
+                  {!changingPassword && (!currentPassword || !newPassword || !confirmPassword) &&
+                    <p className="text-sm text-muted-foreground">Complete all three fields to update your password.</p>}
                   <div className="flex flex-wrap gap-2">
                     <SettingsBtn
                       variant="primary"
                       disabled={
-                        pending ||
+                        changingPassword ||
                         !currentPassword ||
                         !newPassword ||
                         !confirmPassword
                       }
                       onClick={changePassword}
                     >
-                      {pending ? "Updating…" : "Update password"}
+                      {changingPassword ? "Updating…" : "Update password"}
                     </SettingsBtn>
-                    <SettingsBtn variant="ghost" disabled={pending} onClick={resetPasswordForm}>
+                    <SettingsBtn variant="ghost" disabled={changingPassword} onClick={resetPasswordForm}>
                       Cancel
                     </SettingsBtn>
                   </div>
@@ -171,6 +172,7 @@ export function SecuritySettingsClient({
               )}
             </Field>
           </FieldGroup>
+          <FormFeedback feedback={passwordSubmission.feedback} />
         </Section>
 
         <Section title="Two-factor authentication">

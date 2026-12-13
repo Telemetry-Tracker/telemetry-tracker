@@ -1,14 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState, type FormEvent } from "react";
 import {
   createDashboardApiKey,
   revokeDashboardApiKey,
 } from "@/app/dashboard/actions";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import { ApiKeysEmptyState } from "./ApiKeysEmptyState";
 import { useDashboardCapabilities } from "@/app/components/dashboard/DashboardCapabilitiesContext";
 import {
+  Field,
+  FormFeedback,
   Section,
   SettingsBtn,
   SettingsInput,
@@ -35,21 +38,21 @@ export function ApiKeysClient({ keys }: { keys: ApiKeyRow[] }) {
   const canCreateApiKey = caps?.canCreateApiKey === true || permUnknown;
   const canRevokeApiKey = caps?.canRevokeApiKey === true || permUnknown;
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, feedback, submit } = useFormSubmission();
   const [revokePending, setRevokePending] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
   const [newKey, setNewKey] = useState<string | null>(null);
 
-  function onCreate(formData: FormData) {
-    setFormError(null);
-    startTransition(async () => {
-      const r = await createDashboardApiKey(null, formData);
-      if (r.ok) {
-        setNewKey(r.key);
-        router.refresh();
-      } else {
-        setFormError(r.error);
-      }
+  function onCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    void submit(async () => {
+      const result = await createDashboardApiKey(null, data);
+      if (!result.ok) return { kind: "error", message: result.error };
+      setNewKey(result.key);
+      form.reset();
+      router.refresh();
+      return { kind: "success", message: "API key created. Copy it now." };
     });
   }
 
@@ -151,36 +154,14 @@ export function ApiKeysClient({ keys }: { keys: ApiKeyRow[] }) {
 
       {canCreateApiKey ? (
         <Section title="Create key">
-          <form action={onCreate} className="flex max-w-md flex-col gap-3">
-            <label className="text-[13px] text-muted-foreground" htmlFor="key-name">
-              Label <span className="text-muted-foreground">(optional)</span>
-            </label>
-            <SettingsInput
-              id="key-name"
-              name="name"
-              type="text"
-              placeholder="e.g. production CI"
-              maxLength={120}
-              autoComplete="off"
-              disabled={pending}
-            />
-            <label className="text-[13px] text-muted-foreground" htmlFor="key-allowed-app">
-              Restrict to app <span className="text-muted-foreground">(optional)</span>
-            </label>
-            <SettingsInput
-              id="key-allowed-app"
-              name="allowedApp"
-              type="text"
-              placeholder="e.g. my-ios-app"
-              maxLength={64}
-              autoComplete="off"
-              disabled={pending}
-            />
-            {formError ? (
-              <p className="text-sm text-destructive" role="alert">
-                {formError}
-              </p>
-            ) : null}
+          <form onSubmit={onCreate} className="flex max-w-md flex-col gap-3">
+            <Field label="Label" optional hint="For example, production CI.">
+              <SettingsInput id="key-name" name="name" maxLength={120} autoComplete="off" disabled={pending} />
+            </Field>
+            <Field label="Restrict to app" optional hint="Use the SDK app name, for example my-ios-app. Leave blank for all apps in this project.">
+              <SettingsInput id="key-allowed-app" name="allowedApp" maxLength={64} autoComplete="off" disabled={pending} />
+            </Field>
+            <FormFeedback feedback={feedback} />
             <label className="flex items-start gap-2 text-[13px] text-muted-foreground" htmlFor="key-source-maps">
               <input
                 id="key-source-maps"

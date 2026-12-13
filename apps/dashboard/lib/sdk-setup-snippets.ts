@@ -17,9 +17,9 @@ NEXT_PUBLIC_TELEMETRY_APP=my-next-app`;
 
 
 /** Prefill .env.local for the API keys dashboard (secret only when freshly created). */
-export function buildNextEnvLocal(apiKey: string, app = "my-next-app"): string {
+export function buildNextEnvLocal(apiKey: string, app = "my-next-app", ingestUrl = HOSTED_API_URL): string {
   return `# .env.local — paste into your Next.js app
-NEXT_PUBLIC_TELEMETRY_INGEST_URL=${HOSTED_API_URL}
+NEXT_PUBLIC_TELEMETRY_INGEST_URL=${ingestUrl}
 NEXT_PUBLIC_TELEMETRY_API_KEY=${apiKey}
 NEXT_PUBLIC_TELEMETRY_APP=${app}`;
 }

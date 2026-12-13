@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, useTransition, type FormEvent } from "react";
+import { useRef, useState, useTransition, type FormEvent } from "react";
 import { login } from "@/app/auth/actions";
 import {
   AuthField,
@@ -40,11 +40,17 @@ export function LoginPageForm({ serverChoice }: LoginPageFormProps) {
     if (formError) setFormError(null);
   }
 
-  function onSubmit(e: FormEvent) {
+  const submitting = useRef(false);
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submitting.current) return;
     const parsed = loginSchema.safeParse(values);
     if (!parsed.success) {
-      setErrors(fieldErrorsFromZod(parsed.error.issues));
+      const nextErrors = fieldErrorsFromZod(parsed.error.issues) as typeof errors;
+      setErrors(nextErrors);
+      const firstInvalid = (["email", "password"] as const).find((field) => nextErrors[field]);
+      if (firstInvalid) e.currentTarget.querySelector<HTMLElement>(`#login-${firstInvalid}`)?.focus();
       return;
     }
 
@@ -55,14 +61,21 @@ export function LoginPageForm({ serverChoice }: LoginPageFormProps) {
     formData.set("password", parsed.data.password);
     appendCookieConsentToFormData(formData, serverChoice);
 
+    submitting.current = true;
     startTransition(async () => {
-      const result = await login(formData);
-      if (!result.ok) {
-        setFormError(result.error);
-        return;
+      try {
+        const result = await login(formData);
+        if (!result.ok) {
+          setFormError(result.error);
+          return;
+        }
+        router.push(next);
+        router.refresh();
+      } catch {
+        setFormError("Could not complete the request. Try again.");
+      } finally {
+        submitting.current = false;
       }
-      router.push(next);
-      router.refresh();
     });
   }
 
@@ -85,7 +98,7 @@ export function LoginPageForm({ serverChoice }: LoginPageFormProps) {
               htmlFor="login-password"
               className="text-xs uppercase tracking-[0.14em] text-muted-foreground"
             >
-              Password
+              Password (required)
             </label>
             <Link
               href="/forgot-password"
@@ -102,10 +115,12 @@ export function LoginPageForm({ serverChoice }: LoginPageFormProps) {
             placeholder="••••••••"
             disabled={pending}
             className={authInputCls}
+            required
             aria-invalid={!!errors.password}
+            aria-describedby={errors.password ? "login-password-error" : undefined}
           />
           {errors.password ? (
-            <p className="mt-1.5 text-xs text-destructive">{errors.password}</p>
+            <p id="login-password-error" className="mt-1.5 text-xs text-destructive">{errors.password}</p>
           ) : null}
         </div>
 

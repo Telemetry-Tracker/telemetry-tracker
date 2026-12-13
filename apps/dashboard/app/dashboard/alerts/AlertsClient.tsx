@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -27,6 +28,7 @@ import {
 import {
   Field,
   FieldGroup,
+  FormFeedback,
   Section,
   SettingsBtn,
   SettingsTextarea,
@@ -305,8 +307,35 @@ export function AlertsClient({
     });
   }
 
-  function addWebhook() {
-    startWebhookTransition(async () => {
+  const destinationSubmission = useFormSubmission();
+  const [destinationErrors, setDestinationErrors] = useState<{ url?: string; chatId?: string }>({});
+  const savingDestination = webhookPending || destinationSubmission.pending;
+
+  function addWebhook(form: HTMLFormElement) {
+    const errors: { url?: string; chatId?: string } = {};
+    let parsed: URL | undefined;
+    try {
+      parsed = new URL(webhookUrl.trim());
+    } catch {
+      // Invalid input is reported next to the URL field.
+    }
+    if (parsed?.protocol !== "https:") errors.url = "Enter an HTTPS URL.";
+    if (webhookProvider === "TELEGRAM") {
+      if (!parsed || parsed.hostname !== "api.telegram.org" ||
+        !/^\/bot\d+:[A-Za-z0-9_-]+\/sendMessage\/?$/.test(parsed.pathname) ||
+        parsed.search || parsed.hash || parsed.port || parsed.username || parsed.password) {
+        errors.url = "Use https://api.telegram.org/bot<token>/sendMessage with your bot token.";
+      }
+      if (!/^@?[A-Za-z0-9_]{1,64}$|^-?\d{1,20}$/.test(telegramChatId.trim())) {
+        errors.chatId = "Enter a numeric chat ID (for example -1001234567890) or @channel.";
+      }
+    }
+    setDestinationErrors(errors);
+    if (errors.url || errors.chatId) {
+      form.querySelector<HTMLInputElement>(errors.url ? '[name="url"]' : '[name="chatId"]')?.focus();
+      return;
+    }
+    void destinationSubmission.submit(async () => {
       const result = await createProjectWebhookAction({
         url: webhookUrl,
         label: webhookLabel.trim() || undefined,
@@ -318,8 +347,7 @@ export function AlertsClient({
             : undefined,
       });
       if (!result.ok) {
-        toast.error(result.error);
-        return;
+        return { kind: "error", message: result.error };
       }
       setWebhooks((prev) => [...prev, result.webhook]);
       setWebhookUrl("");
@@ -330,8 +358,8 @@ export function AlertsClient({
           ? { webhookId: result.webhook.id, secret: result.signingSecret }
           : null
       );
-      toast.success(`${providerLabel(webhookProvider)} destination added`);
       router.refresh();
+      return { kind: "success", message: `${providerLabel(webhookProvider)} destination added.` };
     });
   }
 
@@ -382,47 +410,25 @@ export function AlertsClient({
     setRuleDraft(draftFromAlertRule(rule));
   }
 
+  const ruleSubmission = useFormSubmission();
+
   function submitAlertRule() {
-    const validated = validateAlertRuleDraft(ruleDraft);
-    if (!validated.ok) {
-      toast.error(validated.error);
-      return;
-    }
-    const { payload } = validated;
-    startRuleTransition(async () => {
-      if (editingRuleId) {
-        const result = await updateProjectAlertRuleAction(editingRuleId, {
-          name: payload.name,
-          conditions: payload.conditions,
-          destinationIds: payload.destinationIds,
-          cooldownMinutes: payload.cooldownMinutes,
-        });
-        if (!result.ok) {
-          toast.error(result.error);
-          return;
-        }
-        setRules((prev) =>
-          prev.map((r) => (r.id === editingRuleId ? result.rule : r))
-        );
-        resetRuleEditor();
-        toast.success("Alert rule updated");
-        router.refresh();
-        return;
-      }
-      const result = await createProjectAlertRuleAction({
-        name: payload.name,
-        conditions: payload.conditions,
-        destinationIds: payload.destinationIds,
-        cooldownMinutes: payload.cooldownMinutes,
-      });
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      setRules((prev) => [...prev, result.rule]);
+    void ruleSubmission.submit(async () => {
+      const validated = validateAlertRuleDraft(ruleDraft);
+      if (!validated.ok) return { kind: "error", message: validated.error };
+
+      const { payload } = validated;
+      const result = editingRuleId
+        ? await updateProjectAlertRuleAction(editingRuleId, payload)
+        : await createProjectAlertRuleAction(payload);
+      if (!result.ok) return { kind: "error", message: result.error };
+
+      setRules((previous) => editingRuleId
+        ? previous.map((rule) => rule.id === editingRuleId ? result.rule : rule)
+        : [...previous, result.rule]);
       resetRuleEditor();
-      toast.success("Alert rule created");
       router.refresh();
+      return { kind: "success", message: editingRuleId ? "Alert rule updated." : "Alert rule created." };
     });
   }
 
@@ -592,11 +598,12 @@ export function AlertsClient({
                 onChange={setRuleDraft}
                 destinations={destinationOptions}
                 eventOptions={eventOptions}
-                pending={rulePending}
+                pending={rulePending || ruleSubmission.pending}
                 onSubmit={submitAlertRule}
                 onCancel={editingRuleId ? resetRuleEditor : undefined}
                 submitLabel={editingRuleId ? "Save changes" : "Create rule"}
               />
+              <FormFeedback feedback={ruleSubmission.feedback} />
             </div>
           ) : null}
         </Section>
@@ -815,6 +822,7 @@ export function AlertsClient({
           </p>
         </Section>
 
+        <div id="delivery-destinations" className="scroll-mt-24">
         <Section
           title="Delivery"
           description="HTTPS webhooks and chat destinations (Slack, Discord, Teams, Telegram) receive a message when an alert fires."
@@ -906,14 +914,19 @@ export function AlertsClient({
           )}
 
           {canEdit ? (
+            <form noValidate onSubmit={(event) => {
+              event.preventDefault();
+              addWebhook(event.currentTarget);
+            }}>
             <FieldGroup>
               <Field label="Channel">
                 <select
                   value={webhookProvider}
-                  onChange={(e) =>
-                    setWebhookProvider(e.target.value as AlertWebhookProvider)
-                  }
-                  disabled={webhookPending}
+                  onChange={(e) => {
+                    setWebhookProvider(e.target.value as AlertWebhookProvider);
+                    setDestinationErrors({});
+                  }}
+                  disabled={savingDestination}
                   className="w-full max-w-xs rounded-md border border-border bg-background px-2 py-1.5 text-[13px] disabled:opacity-50"
                 >
                   {DELIVERY_PROVIDER_OPTIONS.map((opt) => (
@@ -924,6 +937,9 @@ export function AlertsClient({
                 </select>
               </Field>
               <Field
+                required
+                hint={DELIVERY_PROVIDER_OPTIONS.find((option) => option.value === webhookProvider)?.urlPlaceholder}
+                error={destinationErrors.url}
                 label={
                   webhookProvider === "SLACK"
                     ? "Slack Incoming Webhook URL"
@@ -938,30 +954,34 @@ export function AlertsClient({
               >
                 <input
                   type={webhookProvider === "TELEGRAM" ? "password" : "url"}
+                  name="url"
                   autoComplete="off"
                   value={webhookUrl}
-                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  onChange={(e) => { setWebhookUrl(e.target.value); setDestinationErrors((previous) => ({ ...previous, url: undefined })); }}
                   placeholder={
                     DELIVERY_PROVIDER_OPTIONS.find((o) => o.value === webhookProvider)
                       ?.urlPlaceholder ?? "https://…"
                   }
-                  disabled={webhookPending}
+                  disabled={savingDestination}
                   className="w-full max-w-xl rounded-md border border-border bg-background px-2 py-1.5 font-mono text-[12px] disabled:opacity-50"
                 />
               </Field>
               {webhookProvider === "TELEGRAM" ? (
-                <Field label="Chat id">
+                <Field label="Chat ID" required
+                  hint="Enter your numeric Telegram chat ID (for example -1001234567890) or @channel."
+                  error={destinationErrors.chatId}>
                   <input
+                    name="chatId"
                     type="text"
                     value={telegramChatId}
-                    onChange={(e) => setTelegramChatId(e.target.value)}
+                    onChange={(e) => { setTelegramChatId(e.target.value); setDestinationErrors((previous) => ({ ...previous, chatId: undefined })); }}
                     placeholder="-100… or @channel"
-                    disabled={webhookPending}
+                    disabled={savingDestination}
                     className="w-full max-w-xs rounded-md border border-border bg-background px-2 py-1.5 font-mono text-[12px] disabled:opacity-50"
                   />
                 </Field>
               ) : null}
-              <Field label="Label (optional)">
+              <Field label="Label" optional hint="A name to recognize this destination, for example Ops chat.">
                 <input
                   type="text"
                   value={webhookLabel}
@@ -977,27 +997,24 @@ export function AlertsClient({
                             ? "Ops chat"
                             : "Ops channel"
                   }
-                  disabled={webhookPending}
+                  disabled={savingDestination}
                   className="w-full max-w-xs rounded-md border border-border bg-background px-2 py-1.5 text-[13px] disabled:opacity-50"
                 />
               </Field>
               <div>
                 <SettingsBtn
                   variant="primary"
-                  disabled={
-                    webhookPending ||
-                    webhookUrl.trim().length === 0 ||
-                    (webhookProvider === "TELEGRAM" &&
-                      telegramChatId.trim().length === 0)
-                  }
-                  onClick={addWebhook}
+                  type="submit"
+                  disabled={savingDestination}
                 >
-                  {webhookPending
+                  {savingDestination
                     ? "Saving…"
                     : `Add ${providerLabel(webhookProvider).toLowerCase()}`}
                 </SettingsBtn>
+                <FormFeedback feedback={destinationSubmission.feedback} />
               </div>
             </FieldGroup>
+            </form>
           ) : null}
 
           <div className="mt-6">
@@ -1055,6 +1072,7 @@ export function AlertsClient({
             )}
           </div>
         </Section>
+        </div>
 
         <Section
           title="PII scrubbing"

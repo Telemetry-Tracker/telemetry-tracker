@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { createOrganizationAction } from "@/app/dashboard/actions";
-import { SettingsBtn, SettingsInput } from "@/app/components/dashboard/settings/settings-ui";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
+import { Field, FormFeedback, SettingsBtn, SettingsInput } from "@/app/components/dashboard/settings/settings-ui";
 
 export function CreateOrganizationForm({
   planIntent,
@@ -11,48 +12,35 @@ export function CreateOrganizationForm({
   planIntent?: "pro" | "business" | null;
 }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const { pending, feedback, submit } = useFormSubmission();
+  const [nameError, setNameError] = useState("");
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError(null);
-    const formData = new FormData(e.currentTarget);
-    startTransition(async () => {
+    const form = e.currentTarget;
+    const formData = new FormData(form);
+    if (!String(formData.get("name") ?? "").trim()) {
+      setNameError("Enter an organization name.");
+      form.querySelector<HTMLInputElement>("#org-name")?.focus();
+      return;
+    }
+    void submit(async () => {
       const result = await createOrganizationAction(formData);
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      // If plan intent exists, redirect to billing with plan to trigger Checkout
-      if (planIntent) {
-        router.push(`/dashboard/settings/billing?plan=${planIntent}`);
-      } else {
-        router.refresh();
-      }
+      if (!result.ok) return { kind: "error", message: result.error };
+      form.reset();
+      if (planIntent) router.push(`/dashboard/settings/billing?plan=${planIntent}`);
+      else router.refresh();
+      return { kind: "success", message: "Organization created." };
     });
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3">
-      <label className="text-[13px] text-muted-foreground" htmlFor="org-name">
-        Name
-      </label>
-      <SettingsInput
-        id="org-name"
-        name="name"
-        type="text"
-        required
-        maxLength={120}
-        placeholder="Acme Inc."
-        autoComplete="organization"
-        disabled={pending}
-      />
-      {error ? (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      ) : null}
+    <form noValidate onSubmit={onSubmit} className="flex flex-col gap-3">
+      <Field label="Name" required hint="For example, Acme Inc." error={nameError}>
+        <SettingsInput id="org-name" name="name" maxLength={120} placeholder="Acme Inc."
+          autoComplete="organization" readOnly={pending} onChange={() => setNameError("")} />
+      </Field>
+      <FormFeedback feedback={feedback} />
       <SettingsBtn type="submit" variant="primary" disabled={pending}>
         {pending ? "Creating…" : "Create organization"}
       </SettingsBtn>

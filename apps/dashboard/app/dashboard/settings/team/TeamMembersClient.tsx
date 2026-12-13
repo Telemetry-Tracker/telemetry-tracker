@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type FormEvent } from "react";
 import {
   inviteOrganizationMemberAction,
   removeOrganizationMemberAction,
@@ -9,7 +9,8 @@ import {
   updateOrganizationMemberRoleAction,
   type PendingInviteRow,
 } from "@/app/dashboard/actions";
-import { Section, SettingsAvatar, SettingsBtn, SettingsInput } from "@/app/components/dashboard/settings/settings-ui";
+import { Field, FormFeedback, Section, SettingsAvatar, SettingsBtn, SettingsInput } from "@/app/components/dashboard/settings/settings-ui";
+import { useFormSubmission } from "@/app/components/dashboard/settings/use-form-submission";
 import { toDashboardAvatarUrl } from "@/lib/avatar-url";
 import { Table, TableWrap, tableDateColumnClass } from "@/app/components/ui/Table";
 import { TimeAgo } from "@/app/components/TimeAgo";
@@ -43,7 +44,8 @@ export function TeamMembersClient({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [inviteError, setInviteError] = useState<string | null>(null);
+  const invitation = useFormSubmission();
+  const [emailError, setEmailError] = useState("");
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [roleError, setRoleError] = useState<string | null>(null);
   const [optimisticRoleByUser, setOptimisticRoleByUser] = useState<Record<string, string>>({});
@@ -64,20 +66,24 @@ export function TeamMembersClient({
     });
   }, [members]);
 
-  function onInvite(formData: FormData) {
-    setInviteError(null);
-    setInviteUrl(null);
+  function onInvite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const email = form.querySelector<HTMLInputElement>("#invite-email");
+    if (email && !email.validity.valid) {
+      setEmailError("Enter a valid email address, for example colleague@company.com.");
+      email.focus();
+      return;
+    }
+    const formData = new FormData(form);
     formData.set("organizationId", organizationId);
-    startTransition(async () => {
-      const r = await inviteOrganizationMemberAction(null, formData);
-      if (!r.ok) {
-        setInviteError(r.error);
-        return;
-      }
-      if ("inviteUrl" in r && r.inviteUrl) {
-        setInviteUrl(r.inviteUrl);
-      }
+    void invitation.submit(async () => {
+      const result = await inviteOrganizationMemberAction(null, formData);
+      if (!result.ok) return { kind: "error", message: result.error };
+      setInviteUrl(result.inviteUrl ?? null);
+      form.reset();
       router.refresh();
+      return { kind: "success", message: result.inviteUrl ? "Invitation created. Copy the link to share it." : "Member added." };
     });
   }
 
@@ -136,40 +142,18 @@ export function TeamMembersClient({
     <div className="flex flex-col gap-6">
       {canManageMembers ? (
         <Section title="Invite member">
-          <form action={onInvite} className="flex max-w-md flex-col gap-3">
-            <label className="text-[13px] text-muted-foreground" htmlFor="invite-email">
-              Email
-            </label>
-            <SettingsInput
-              id="invite-email"
-              name="email"
-              type="email"
-              required
-              placeholder="colleague@company.com"
-              disabled={pending}
-              autoComplete="email"
-            />
-            <label className="text-[13px] text-muted-foreground" htmlFor="invite-role">
-              Role
-            </label>
-            <select
-              id="invite-role"
-              name="role"
-              className="w-full rounded-md border border-border bg-surface/60 px-3 py-1.5 text-[13px] outline-none focus:border-border-strong"
-              disabled={pending}
-              defaultValue="VIEWER"
-            >
-              {ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-            {inviteError ? (
-              <p className="text-sm text-destructive" role="alert">
-                {inviteError}
-              </p>
-            ) : null}
+          <form noValidate onSubmit={onInvite} className="flex max-w-md flex-col gap-3">
+            <Field label="Email" required hint="For example, colleague@company.com." error={emailError}>
+              <SettingsInput id="invite-email" name="email" type="email" autoComplete="email" disabled={invitation.pending}
+                onChange={() => setEmailError("")} />
+            </Field>
+            <Field label="Role" required hint="Viewer can view telemetry. Editor can also change project settings. Owner can manage membership and billing.">
+              <select id="invite-role" name="role" className="w-full rounded-md border border-border bg-surface/60 px-3 py-1.5 text-[13px] outline-none focus:border-border-strong"
+                disabled={invitation.pending} defaultValue="VIEWER">
+                {ROLES.map((role) => <option key={role} value={role}>{role}</option>)}
+              </select>
+            </Field>
+            <FormFeedback feedback={invitation.feedback} />
             {inviteUrl ? (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <p className="text-sm text-muted-foreground">
@@ -194,8 +178,8 @@ export function TeamMembersClient({
                 </SettingsBtn>
               </div>
             ) : null}
-            <SettingsBtn type="submit" variant="primary" disabled={pending}>
-              {pending ? "Sending…" : "Add or invite"}
+            <SettingsBtn type="submit" variant="primary" disabled={invitation.pending}>
+              {invitation.pending ? "Sending…" : "Add or invite"}
             </SettingsBtn>
           </form>
         </Section>

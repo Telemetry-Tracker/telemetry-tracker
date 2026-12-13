@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { Pagination } from "@/app/components/ui/Pagination";
+import { TimeAgo } from "@/app/components/TimeAgo";
 import { PageTitle } from "@/app/components/PageTitle";
 import { redirect } from "next/navigation";
 import { EventsClientListSection } from "@/app/components/dashboard/EventsClientListSection";
@@ -88,6 +91,7 @@ function buildEventsParamsRecord(sp: Record<string, string | string[] | undefine
     "to",
     "metricsUntil",
     "name",
+    "occurrences",
     "environment",
     "platform",
     "release",
@@ -175,6 +179,42 @@ export default async function EventsPage({
   if (order) apiQuery.set("order", order);
   if (pageAnchorIso) {
     apiQuery.set("metricsUntil", pageAnchorIso);
+  }
+  const occurrences = firstQueryValue(sp.occurrences);
+  if (occurrences) {
+    const back = mergeListQuery(EVENTS_PATH, currentParams, { occurrences: "", page: "1" });
+    apiQuery.set("view", "raw");
+    apiQuery.set("name", occurrences);
+    apiQuery.delete("sort");
+    apiQuery.delete("order");
+    const result = await dashboardApiFetch(`/api/events?${apiQuery}`);
+    const data = result.ok ? await result.json() as {
+      total: number;
+      items: { id: string; created_at: string; app: string; environment?: string }[];
+    } : null;
+    return (
+      <AnalyticsListShell>
+        <PageTitle title={`Event occurrences: ${occurrences}`} />
+        <Link href={back} className="text-sm underline">Back to event names</Link>
+        {data ? (
+          <>
+            <p>{data.total.toLocaleString()} {data.total === 1 ? "occurrence" : "occurrences"}</p>
+            {data.items.length ? (
+              <ul className="divide-y divide-border rounded-md border border-border">
+                {data.items.map((row) => (
+                  <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+                    <div className="min-w-0 break-words"><TimeAgo iso={row.created_at} /> · {row.app}{row.environment ? ` · ${row.environment}` : ""}</div>
+                    <Link href={`/dashboard/events/${row.id}`} className="underline">View event</Link>
+                  </li>
+                ))}
+              </ul>
+            ) : <p>No occurrences match these filters. Go back to adjust the filters.</p>}
+            <Pagination total={data.total} page={page} pageSize={pageSize}
+              hrefForPage={(next) => mergeListQuery(EVENTS_PATH, currentParams, { page: String(next) })} />
+          </>
+        ) : <ErrorState message="Could not load event occurrences. Go back and try again." />}
+      </AnalyticsListShell>
+    );
   }
   const compare = parseOverviewCompare(firstQueryValue(sp.compare));
   const compareFrom = firstQueryValue(sp.compareFrom);

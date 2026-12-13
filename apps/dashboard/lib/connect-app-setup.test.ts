@@ -30,6 +30,14 @@ describe("connect-app-setup", () => {
     expect(s.fullExample).toContain("TelemetryProvider");
   });
 
+  it.each(CONNECT_APP_FRAMEWORKS.map(({ id }) => id))("uses the public self-hosted ingest base for %s", (framework) => {
+    const ingestUrl = "https://self-hosted-api.example";
+    const snippets = connectAppSnippets(framework, { appName: "fixture", apiKey: "test-key", ingestUrl });
+    expect(snippets.env).toContain(ingestUrl);
+    expect([snippets.env, snippets.init, snippets.fullExample].join(" ")).not.toContain("api.telemetry-tracker.com");
+    if (snippets.fullExample) expect(snippets.fullExample).toContain(ingestUrl);
+  });
+
   it("resumeStepForApp preserves install for connected / view-only", () => {
     expect(
       resumeStepForApp({ connected: true, hasActiveKey: false, viewOnly: false })

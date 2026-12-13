@@ -9,6 +9,8 @@ import {
   type AlertRuleFormDraft,
 } from "@/lib/alert-rules";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 afterEach(cleanup);
 
 function Harness({

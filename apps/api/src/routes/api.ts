@@ -1404,7 +1404,7 @@ export async function apiRoutes(
       platform,
       release,
       gte: range.gte,
-      lte: range.lte,
+      lte: range.lte ?? (queryString(query.metricsUntil) ? metricsAnchor : undefined),
       propertiesContains: propertiesContains?.trim() || undefined,
       q: q?.trim() || undefined,
     });
@@ -1414,7 +1414,7 @@ export async function apiRoutes(
         Prisma.sql`SELECT COUNT(*)::bigint AS c FROM "Event" WHERE ${whereSql}`
       ),
       prisma.$queryRaw<Record<string, unknown>[]>(
-        Prisma.sql`SELECT * FROM "Event" WHERE ${whereSql} ORDER BY ${ob} ${orderDirSql} LIMIT ${pageSize} OFFSET ${skip}`
+        Prisma.sql`SELECT * FROM "Event" WHERE ${whereSql} ORDER BY ${ob} ${orderDirSql}, id ${orderDirSql} LIMIT ${pageSize} OFFSET ${skip}`
       ),
     ]);
     const total = Number(countRow[0]?.c ?? 0);

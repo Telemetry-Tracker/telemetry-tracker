@@ -11,12 +11,12 @@ describe("agent token settings", () => {
     render(<AgentTokensClient data={data} />);
     const checks = screen.getAllByRole("checkbox") as HTMLInputElement[];
     expect(checks[0]?.checked).toBe(true); expect(checks[1]?.checked).toBe(false);
-    expect((screen.getByLabelText("Expires after days (maximum 365)") as HTMLInputElement).value).toBe("90");
+    expect((screen.getByRole("spinbutton", { name: "Expires after days" }) as HTMLInputElement).value).toBe("90");
   });
   it("sends explicit scope and dismisses the once-shown secret", async () => {
     vi.mocked(createAgentToken).mockResolvedValue({ token: "tt_read_test_secret" });
     render(<AgentTokensClient data={data} />);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Agent" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Agent" } });
     fireEvent.click(screen.getByText("Second"));
     fireEvent.click(screen.getByRole("button", { name: "Create token" }));
     await waitFor(() => expect(createAgentToken).toHaveBeenCalledWith({ name: "Agent", projectIds: ["first", "second"], expiryDays: 90 }));
@@ -26,7 +26,12 @@ describe("agent token settings", () => {
   it("revokes by token ID and displays failures without a secret", async () => {
     vi.mocked(revokeAgentToken).mockResolvedValue({ error: "Could not revoke token." });
     render(<AgentTokensClient data={{ ...data, tokens: [{ id: "token-id", name: "Agent", project_ids: ["first"], expires_at: "2099-01-01", revoked_at: null, last_used_at: null, usage_count: 2, last_tool: "list_issues" }] }} />);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    expect(revokeAgentToken).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Agents using this token will lose access"));
+    confirm.mockRestore();
     await waitFor(() => expect(revokeAgentToken).toHaveBeenCalledWith("token-id"));
     expect((await screen.findByRole("alert")).textContent).toContain("Could not revoke token.");
   });

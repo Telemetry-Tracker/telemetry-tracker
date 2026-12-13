@@ -9,10 +9,10 @@ import { getDashboardSessionContext } from "@/lib/dashboard-capabilities";
 import { getDashboardWorkspaceForRequest } from "@/lib/dashboard-workspace-request";
 import { getDashboardUser } from "@/lib/dashboard-user";
 import {
-  createProjectAction,
 } from "@/app/dashboard/actions";
 import { CreateOrganizationForm } from "@/app/dashboard/settings/organization/CreateOrganizationForm";
-import { SettingsBtn, SettingsInput, Section } from "@/app/components/dashboard/settings/settings-ui";
+import { CreateProjectForm } from "./CreateProjectForm";
+import { Section } from "@/app/components/dashboard/settings/settings-ui";
 import { OrganizationArchiveSection } from "@/app/dashboard/settings/organization/OrganizationArchiveSection";
 import { OrganizationProjectsSection } from "@/app/dashboard/settings/organization/OrganizationProjectsSection";
 import { OrganizationRenameSection } from "@/app/dashboard/settings/organization/OrganizationRenameSection";
@@ -195,35 +195,7 @@ export default async function OrganizationSettingsPage({
               Selected: {activeOrgName}
             </p>
             {canCreateProject ? (
-              <form action={createProjectAction} className="flex flex-col gap-3">
-                <input type="hidden" name="organizationId" value={effectiveOrgId} />
-                {onboarding ? <input type="hidden" name="onboarding" value="1" /> : null}
-                <label className="text-[13px] text-muted-foreground" htmlFor="proj-name">
-                  Project name
-                </label>
-                <SettingsInput
-                  id="proj-name"
-                  name="name"
-                  type="text"
-                  required
-                  maxLength={120}
-                  placeholder="Mobile app"
-                />
-                <label className="text-[13px] text-muted-foreground" htmlFor="proj-slug">
-                  Slug <span className="text-muted-foreground">(optional)</span>
-                </label>
-                <SettingsInput
-                  id="proj-slug"
-                  name="slug"
-                  type="text"
-                  maxLength={120}
-                  placeholder="mobile-app"
-                  autoComplete="off"
-                />
-                <SettingsBtn type="submit" variant="primary">
-                  Create project
-                </SettingsBtn>
-              </form>
+              <CreateProjectForm organizationId={effectiveOrgId} onboarding={onboarding} />
             ) : membersRes.ok ? (
               <p className="text-sm text-muted-foreground">
                 Only an organization owner can create projects.
