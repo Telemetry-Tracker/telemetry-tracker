@@ -10,9 +10,10 @@ import {
   BRIEF_SCHEMA_VERSION,
 } from "./brief-constants.js";
 
-const isoDateTimeSchema = z.string().datetime();
+// Continue accepting minute-precision UTC timestamps from existing clients.
+const isoDateTimeSchema = z.iso.datetime().or(z.iso.datetime({ precision: -1 }));
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 
 const snapshotHashSchema = z
   .string()

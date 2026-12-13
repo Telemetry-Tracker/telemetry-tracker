@@ -33,9 +33,6 @@
     "errors",
     "sessions"
   ],
-  "peerDependencies": {
-    "react-native": "*"
-  },
   "dependencies": {
     "@telemetry-tracker/core": "workspace:*"
   },

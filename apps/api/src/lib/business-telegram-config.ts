@@ -15,9 +15,9 @@ export const products = new Map(Object.entries({
 export const native = "Telemetry Tracker";
 export const appNames = [native, "Tacko", "PDF Splitter", ...new Set(products.values())];
 const Settings = z.object({
-  projectId: z.string().uuid(),
-  webhookId: z.string().uuid(),
-  tackoKeyId: z.string().uuid().optional(),
+  projectId: z.guid(),
+  webhookId: z.guid(),
+  tackoKeyId: z.guid().optional(),
   tackoApp: z.string().min(1).max(100).default("Tacko"),
   digest: z.boolean().default(false),
   internalDomains: z.array(z.string().regex(/^[a-z0-9.-]+$/i)).max(50).default([]),

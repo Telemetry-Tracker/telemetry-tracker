@@ -221,6 +221,22 @@ describe.skipIf(!runDbIntegration)("POST /ingest/session concurrent requests (TT
     }
   });
 
+  it("accepts existing SDK session timestamps with UTC minute precision", async () => {
+    const sessionId = randomBytes(16).toString("hex");
+    const timestamp = "2026-07-01T10:15Z";
+    const response = await app!.inject({
+      method: "POST",
+      url: "/ingest/session",
+      headers: { authorization: `Bearer ${fullKey}` },
+      payload: { session_id: sessionId, app: "test-app", started_at: timestamp },
+    });
+    expect(response.statusCode).toBe(204);
+    const session = await prisma.session.findFirstOrThrow({
+      where: { project_id: projectId, session_id: sessionId },
+    });
+    expect(session.started_at.toISOString()).toBe("2026-07-01T10:15:00.000Z");
+  });
+
   it("prevents duplicate sessions when init() and identify() are concurrent", async () => {
     const sessionId = randomBytes(16).toString("hex");
     const appName = "test-app";

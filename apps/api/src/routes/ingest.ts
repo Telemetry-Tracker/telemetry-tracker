@@ -59,8 +59,11 @@ const eventSchema = z.object({
   session_id: z.string().optional(),
   anonymous_id: z.string().optional(),
   sdk_version: z.string().optional(),
-  properties: z.record(z.unknown()).optional(),
+  properties: z.record(z.string(), z.unknown()).optional(),
 });
+
+// Keep accepting existing clients' minute-precision UTC timestamps.
+const ingestTimestampSchema = z.iso.datetime().or(z.iso.datetime({ precision: -1 }));
 
 const sessionSchema = z.object({
   session_id: z.string().min(1),
@@ -75,9 +78,9 @@ const sessionSchema = z.object({
   device_browser: z.string().max(64).optional().nullable(),
   device_os: z.string().max(64).optional().nullable(),
   sdk_version: z.string().optional(),
-  started_at: z.string().datetime().optional(),
-  ended_at: z.string().datetime().optional().nullable(),
-  identity_updated_at: z.string().datetime().optional().nullable(),
+  started_at: ingestTimestampSchema.optional(),
+  ended_at: ingestTimestampSchema.optional().nullable(),
+  identity_updated_at: ingestTimestampSchema.optional().nullable(),
 });
 
 function sessionContextPatch(
@@ -124,7 +127,7 @@ const errorSchema = z.object({
   release: z.string().optional(),
   message: z.string().min(1),
   stack: z.string().optional(),
-  context: z.record(z.unknown()).optional(),
+  context: z.record(z.string(), z.unknown()).optional(),
   session_id: z.string().optional(),
   user_id: z.string().optional(),
   anonymous_id: z.string().optional(),

@@ -10,7 +10,7 @@ import { enrichErrorGroupWithSymbolicatedStacks } from "./stack-symbolicate.js";
 import { issueDashboardUrl, MCP_INSTRUCTIONS, mcpResult, untrustedText } from "./mcp-output.js";
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
-const project_id = z.string().uuid().optional();
+const project_id = z.guid().optional();
 const filter = z.string().max(120).optional();
 const window = z.enum(["1h", "24h", "7d", "14d", "30d"]).default("24h");
 export function windowStart(since: string) {
@@ -97,7 +97,7 @@ export function buildMcpServer(auth: McpAuth) {
       symbolication_status: occurrence.symbolication_status ?? "no_maps", dashboard_url: issueDashboardUrl(group.id),
     };
   }
-  server.registerTool("get_issue", { description: "Read an issue, bounded symbolicated stack, counts and releases seen. No context or identities.", inputSchema: { issue_id: z.string().uuid(), max_frames: z.number().int().min(1).max(50).default(25) }, annotations }, (args) => run("get_issue", async () => {
+  server.registerTool("get_issue", { description: "Read an issue, bounded symbolicated stack, counts and releases seen. No context or identities.", inputSchema: { issue_id: z.guid(), max_frames: z.number().int().min(1).max(50).default(25) }, annotations }, (args) => run("get_issue", async () => {
     const group = await loadIssue(args.issue_id);
     const [events, count24h, releases, impact] = await Promise.all([
       prisma.errorOccurrence.findMany({ where: { error_group_id: group.id }, select: eventSelect, orderBy: [{ created_at: "desc" }, { id: "desc" }], take: 5 }),
@@ -107,7 +107,7 @@ export function buildMcpServer(auth: McpAuth) {
     ]);
     return { ...issueSummary(group), ...impact, occurrences_24h: count24h, releases: releases.map((r) => ({ release: untrustedText(r.release, 120), occurrences: r._count, first_seen: r._min.created_at, last_seen: r._max.created_at })), recent_event_ids: events.map((e) => e.id), latest_event: events[0] ? await eventOutput(group, events[0], args.max_frames) : null };
   }));
-  server.registerTool("get_event", { description: "Read one error occurrence belonging to an authorized issue.", inputSchema: { issue_id: z.string().uuid(), event_id: z.string().uuid(), max_frames: z.number().int().min(1).max(50).default(25) }, annotations }, (args) => run("get_event", async () => {
+  server.registerTool("get_event", { description: "Read one error occurrence belonging to an authorized issue.", inputSchema: { issue_id: z.guid(), event_id: z.guid(), max_frames: z.number().int().min(1).max(50).default(25) }, annotations }, (args) => run("get_event", async () => {
     const group = await loadIssue(args.issue_id);
     const event = await prisma.errorOccurrence.findFirst({ where: { id: args.event_id, error_group_id: group.id }, select: eventSelect });
     if (!event) throw new Error("Event not found");

@@ -12,7 +12,7 @@ import { AUDIT_ACTIONS } from "../lib/audit-log.js";
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  projectIds: z.array(z.string().uuid()).min(1).max(25).optional(),
+  projectIds: z.array(z.guid()).min(1).max(25).optional(),
   expiryDays: z.number().int().min(1).max(365).default(90),
 }).strict();
 const publicSelect = {
