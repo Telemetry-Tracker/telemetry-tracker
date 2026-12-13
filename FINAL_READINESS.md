@@ -1,6 +1,8 @@
 # Telemetry Tracker — Final Integration & Production Readiness
 
-**Status izdaje: GO za preverjeni kandidat.** Lastnik je odobril merge PR #1002 in kontrolirano produkcijsko izdajo. Pred mergeom se ponovno potrdita stanje zaščitenih kontrol in obnovljiv backup baze. Lokalni kandidat je na `audit/security`, izhodišče te faze je `e4fbc276`. Aktualni `origin/main@ac74dbb4` je integriran samo v audit vejo. Primerjava z `origin/develop@8a3e3180` se združi brez konflikta. Dokazi prejšnjih faz so v [performance auditu](PERFORMANCE_AUDIT.md), [security auditu](SECURITY_AUDIT.md), [hardening poročilu](SECURITY_HARDENING.md) in [SBOM](SECURITY_SBOM.cdx.json).
+**Aktualni status: GO.** Produkcijska izdaja `03e12de2` je uspešno prestala CI, Trivy za vse tri slike in produkcijske preizkuse. Opozorili #1003 in #1004 sta odpravljeni. [Rezultati zadnje izdaje](#zaprtje-opozoril-zod-3-in-glob-7--13-december-2026).
+
+**Zgodovinska odločitev za PR #1002.** Lastnik je odobril merge PR #1002 in kontrolirano produkcijsko izdajo. Pred mergeom se ponovno potrdita stanje zaščitenih kontrol in obnovljiv backup baze. Lokalni kandidat je na `audit/security`, izhodišče te faze je `e4fbc276`. Aktualni `origin/main@ac74dbb4` je integriran samo v audit vejo. Primerjava z `origin/develop@8a3e3180` se združi brez konflikta. Dokazi prejšnjih faz so v [performance auditu](PERFORMANCE_AUDIT.md), [security auditu](SECURITY_AUDIT.md), [hardening poročilu](SECURITY_HARDENING.md) in [SBOM](SECURITY_SBOM.cdx.json).
 
 ## Odpravljeno in preverjeno
 
@@ -25,7 +27,7 @@ Za odjemalca, ki potrebuje retry, je primeren največ en poskus za eksplicitno k
 - **Samodejne Stripe spremembe naročnin.** Starejši `subscription.updated` po brisanju konkretne naročnine ne obnovi povezave. Še vedno ni splošnega vrstnega reda za različne `updated` dogodke iste naročnine. CAS na claimu prepreči napačno potrditev, zunanji učinki posameznega handlerja pred iztekom claima pa nimajo splošne transakcijske garancije. Pred produkcijsko razširitvijo billing sprememb zahtevaj preizkus z zakasnelimi dostavami in primerjavo s kanoničnim stanjem Stripe.
 - **Potrditev dejanskega staging okolja.** Lokalna baza in native build ne preverita pravic v gostovani infrastrukturi, konfiguracije CORS/CSP na edgeu, nastavitev produkcijskega poštnega kanala ali vedenja neodvisnih egress pravil.
 
-## Sprejemljiva omejena tveganja in kasnejše naloge
+## Tveganja in kasnejše naloge ob prvotni izdaji
 
 - **Odvisnosti.** Deepmerge-ts 7 je dosežen prek Prisma configa in ni neposredno uvožen v request handlerje. Ugotovitev glob 7 ostaja v tooling poti React Native. Oba nadomestka zahtevata major prehod; ne uvajaj globalnih preusmeritev brez ločenih build testov. Zod 3 je dosegljiv na API vhodih. Ingest ima 200 KiB body limit in prevelika batch polja zavrne varno pred validacijo elementov. Tveganje drugih Zod shem ostaja odprto. Pred izpostavitvijo večjemu neavtenticiranemu prometu preveri obstoječe body limite in ingress. [DeepmergeTS](https://github.com/advisories/GHSA-ggr8-5vv4-36mx), [Zod](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5), [glob](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g).
 - **Password reset.** Velja prej izmerjena razlika p50 0,79 proti 0,35 ms brez poštnega ponudnika, z generičnim odgovorom in redakcijo razvojnega fallback loga. Obravnavaj jo z ločeno odločitvijo o poštnem outboxu ali drugi rešitvi časovnega kanala. Trenutna omejitev prometa ostane.
@@ -102,4 +104,13 @@ Začetni stolpec prikazuje celoten Trivy seštevek po sliki pred deduplikacijo. 
 
 Polni CI s testi, gradnjo in preverjanjem artefaktov ter CodeQL sta uspela na preverjenem kandidatu `b83fdec2`. Docker runtime na sintetičnem PostgreSQL je potrdil migracijo in status sheme, API, obe obliki dashboarda ter štiri workerje. Railway uporablja Dockerfile privzete zagone oziroma neposredne ukaze `node`, ki jih končne slike podpirajo. Iz slike je odstranjen tudi interaktivni shell. [Polni CI](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49040881382) · [CodeQL](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49040881365).
 
-**GO za trenutni enoreplikni kandidat.** Dve ločeni opozorili iz registra npm ostajata dokumentirani zgoraj. Pri Zod še velja omejitev vhodov in avtentikacija; glob 7 ostaja v tooling poti React Native. Obstoječi vrstni red migracije in rollbacka ostaja veljaven. Railway sledi `main`. Posamične zgodovinske kontrole niso več ovira za trenutno izdajo; pogoji za večreplikno širitev ostanejo ločeni.
+**Zgodovinski GO za enoreplikni kandidat PR #1002.** Takrat sta ostali dve opozorili iz registra npm. Pri Zod še velja omejitev vhodov in avtentikacija; glob 7 ostaja v tooling poti React Native. Obstoječi vrstni red migracije in rollbacka ostaja veljaven. Railway sledi `main`. Posamične zgodovinske kontrole niso več ovira za trenutno izdajo; pogoji za večreplikno širitev ostanejo ločeni.
+
+## Zaprtje opozoril Zod 3 in glob 7 · 13. december 2026
+
+[PR #1008](https://github.com/Telemetry-Tracker/telemetry-tracker/pull/1008) je bil po uspešnem [CI](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49095369898) in [Linux validaciji](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49095369847) združen v `main` in objavljen na Railwayu kot `03e12de2`. Rezultati prejšnjih kandidatov zgoraj so zgodovinski.
+
+- **[#1003](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/1003), High, odpravljeno.** API in dashboard uporabljata Zod 4.6.7. Obstoječi MCP SDK podpira Zod 4. Oblike UUID-jev, časovnih žigov UTC in podatkov SDK-ja ostanejo združljive. [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+- **[#1004](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/1004), Moderate, odpravljeno.** Odstranjena je neuporabljena deklaracija peer odvisnosti, ki je v tem repozitoriju samodejno nameščala React Native in dve poti do glob 7. Preostali glob v drevesu je 14.0.6. [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)
+- `pnpm audit` in `pnpm audit --prod` sta se spremenila z 1 High in 1 Moderate na 0. [Ponovljeni Trivy pregled](https://github.com/Telemetry-Tracker/telemetry-tracker/actions/runs/49095369847) je pri API, hosted dashboard in self-hosted dashboard slikah zaznal po 0 High, 0 Critical in 0 skrivnosti.
+- Izolirani produkcijski preizkus je potrdil API, prijavljen Overview, MCP `tools/list` in `list_projects`, zajem dogodkov z objavljenimi Core 1.5.3, Node 1.4.2 in React Native 1.3.2, zajem strežniške napake z Next.js 1.3.3 ter nalaganje source mapa z Vite pluginom 1.1.0. Testna ključa sta preklicana, testni projekt in organizacija arhivirana. SDK izdaja ni bila izvedena.
