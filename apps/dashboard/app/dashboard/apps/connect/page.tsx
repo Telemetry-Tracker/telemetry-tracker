@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { fetchDashboardBootstrap } from "@/lib/dashboard-bootstrap-server";
+import { getDashboardWorkspaceForRequest } from "@/lib/dashboard-workspace-request";
 import { SettingsPageHeader } from "@/app/components/dashboard/settings/SettingsPageHeader";
 import { ErrorState } from "@/app/components/ErrorState";
 import { dashboardApiFetch } from "@/lib/dashboard-api";
@@ -66,7 +69,12 @@ export default async function ConnectApplicationPage({
 }: {
   searchParams: Promise<{ app?: string; view?: string }>;
 }) {
-  const params = await searchParams;
+  const [params, bootstrap, workspace] = await Promise.all([
+    searchParams,
+    fetchDashboardBootstrap(),
+    getDashboardWorkspaceForRequest(),
+  ]);
+  if (bootstrap && !workspace.effectiveProjectId) redirect("/dashboard/settings/organization");
   const resumeApp = typeof params.app === "string" ? params.app.trim() : null;
   const viewOnly = params.view === "1" || params.view === "true";
   const loaded = await load();
