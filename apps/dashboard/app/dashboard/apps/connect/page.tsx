@@ -70,7 +70,7 @@ async function load(): Promise<
 export default async function ConnectApplicationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ app?: string; view?: string }>;
+  searchParams: Promise<{ app?: string; view?: string; onboarding?: string }>;
 }) {
   const [params, bootstrap, workspace] = await Promise.all([
     searchParams,
@@ -103,6 +103,11 @@ export default async function ConnectApplicationPage({
 
   return (
     <>
+      {params.onboarding === "1" && !viewOnly ? (
+        <p aria-label="Setup progress" className="mb-3 text-sm text-muted-foreground">
+          <strong className="text-foreground">Step 3 of 3</strong> · Organization → Project → Connect app
+        </p>
+      ) : null}
       <SettingsPageHeader
         title="Connect application"
         description="Projects hold telemetry. Applications are SDK app labels inside a project. API keys authenticate ingest (optionally scoped to one app)."
@@ -117,7 +122,9 @@ export default async function ConnectApplicationPage({
         </Link>
       </p>
       <ConnectApplicationClient
-        key={JSON.stringify([resumeApp, viewOnly])}
+        key={JSON.stringify([workspace.effectiveProjectId, resumeApp, viewOnly])}
+        projectId={workspace.effectiveProjectId}
+        onboarding={params.onboarding === "1"}
         suggestedName={workspace.projects.find((p) => p.id === workspace.effectiveProjectId)?.name ?? ""}
         initialApps={loaded.apps}
         initialKeys={loaded.keys}

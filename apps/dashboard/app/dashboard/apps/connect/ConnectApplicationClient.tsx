@@ -1,6 +1,6 @@
 "use client";
 
-import { readStoredCookieConsentChoice } from "@/lib/cookie-consent";
+import { COOKIE_CONSENT_CHANGED_EVENT, readStoredCookieConsentChoice } from "@/lib/cookie-consent";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -50,6 +50,8 @@ function compatibleKeysForApp(
 }
 
 export function ConnectApplicationClient({
+  projectId,
+  onboarding,
   suggestedName,
   initialApps,
   initialKeys,
@@ -58,6 +60,8 @@ export function ConnectApplicationClient({
   canCreate,
   ingestUrl,
 }: {
+  projectId: string;
+  onboarding: boolean;
   suggestedName: string;
   initialApps: ProjectAppDto[];
   initialKeys: { publicId: string; name: string | null; allowedApp: string | null; revokedAt: string | null }[];
@@ -119,14 +123,19 @@ export function ConnectApplicationClient({
     void fetch("/api/onboarding-step", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ step: milestone }),
+      body: JSON.stringify({ step: milestone, projectId }),
       keepalive: true,
     }).then((response) => {
       if (!response.ok) measured.current.delete(milestone);
     }).catch(() => { measured.current.delete(milestone); });
-  }, [canCreate, viewOnly]);
+  }, [canCreate, projectId, viewOnly]);
 
-  useEffect(() => { measure("connect_opened"); }, [measure]);
+  useEffect(() => {
+    const onConsentChange = () => measure("connect_opened");
+    onConsentChange();
+    window.addEventListener(COOKIE_CONSENT_CHANGED_EVENT, onConsentChange);
+    return () => window.removeEventListener(COOKIE_CONSENT_CHANGED_EVENT, onConsentChange);
+  }, [measure]);
   useEffect(() => {
     if (step !== "waiting") return;
     if (verifyState === "waiting") measure("verification_started");
@@ -182,8 +191,7 @@ export function ConnectApplicationClient({
       if (hasKey) measure("existing_key_selected");
       setUseExistingKey(hasKey);
       setStep(hasKey ? "install" : "key");
-      router.replace(connectAppHref(result.app.name));
-      router.refresh();
+      router.replace(connectAppHref(result.app.name) + (onboarding ? "&onboarding=1" : ""));
     });
   };
 
@@ -539,8 +547,8 @@ export function ConnectApplicationClient({
             Setting up on another device? Open Connect application on your computer and choose Continue setup. Keep your API key private.
           </p>
           <button type="button" className="mt-4 text-sm text-brand hover:underline"
-            onClick={() => void copyText("Setup instructions", [snippets.install, snippets.env, snippets.init, snippets.verify].join("\n\n"))}>
-            Copy setup
+            onClick={() => void copyText("Setup instructions", [snippets.install, connectAppSnippets(framework || app.framework, { appName: app.name, ingestUrl }).env, snippets.init, snippets.verify].join("\n\n"))}>
+            Copy setup (without API key)
           </button>
 
           {(
