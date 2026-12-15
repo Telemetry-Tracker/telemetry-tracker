@@ -22,6 +22,10 @@
 </p>
 
 <p align="center">
+  <a href="https://telemetry-tracker.com/#product-demo"><strong>Watch the 59-second product demo</strong></a>
+</p>
+
+<p align="center">
   <a href="https://telemetry-tracker.com">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="apps/dashboard/public/screenshot-dashboard-dark.png" />
