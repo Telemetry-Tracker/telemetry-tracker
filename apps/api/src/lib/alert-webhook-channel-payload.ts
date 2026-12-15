@@ -3,6 +3,7 @@
  * Generic HTTPS destinations keep the `alert.fired` JSON from alert-webhook-dispatch (#225).
  */
 import type { AlertRuleType, AlertWebhookProvider, Prisma } from "@prisma/client";
+import { BESEDOLOV_MIGRATION_BACKOFFICE } from "./besedolov-migration-alert.js";
 import { dashboardOriginOrNull } from "./dashboard-origin.js";
 
 export type AlertChannelPayloadInput = {
@@ -269,7 +270,8 @@ export function buildTelegramSendMessageBody(
     `<i>${escapeTelegramHtml(rule)}</i>`,
   ];
   if (href) {
-    parts.push(`<a href="${escapeTelegramAttr(href)}">Open in Telemetry Tracker</a>`);
+    const label = href === BESEDOLOV_MIGRATION_BACKOFFICE ? "Odpri migracijo v Backofficeu" : "Open in Telemetry Tracker";
+    parts.push(`<a href="${escapeTelegramAttr(href)}">${label}</a>`);
   }
   return JSON.stringify({
     chat_id: config.chatId,
