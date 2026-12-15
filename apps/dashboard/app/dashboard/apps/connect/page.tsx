@@ -23,6 +23,8 @@ type KeysResponse = {
     name: string | null;
     allowedApp?: string | null;
     revokedAt: string | null;
+    expiresAt?: string | null;
+    sourceMapUpload?: boolean;
   }[];
 };
 
@@ -58,7 +60,9 @@ async function load(): Promise<
   return {
     ok: true,
     apps: appsData.apps ?? [],
-    keys: (keysData.keys ?? []).map((k) => ({
+    keys: (keysData.keys ?? []).filter((key) =>
+      !key.sourceMapUpload && (!key.expiresAt || Date.parse(key.expiresAt) > Date.now())
+    ).map((k) => ({
       publicId: k.publicId,
       name: k.name,
       allowedApp: k.allowedApp ?? null,
