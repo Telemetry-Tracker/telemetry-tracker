@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { createAlertRule, evaluateAlertRulesForProject } from "./alert-rules.js";
-import { checkoutProductLabel, enqueueInstantEventAlerts, instantTriggerKey, listInstantEventBindings } from "./event-alerts.js";
+import { besedolovOwnerReportText, checkoutProductLabel, enqueueInstantEventAlerts, instantTriggerKey, listInstantEventBindings } from "./event-alerts.js";
 import { prisma } from "./db.js";
 
 describe("event notification bindings", () => {
@@ -155,5 +155,79 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("event notifica
       expect(await prisma.alertWebhookDelivery.count({ where: { project_id: projectId, webhook_id: wh.id } })).toBe(2);
       expect(await prisma.alertWebhookDelivery.count({ where: { project_id: projectId, webhook_id: secondWebhook.id } })).toBe(2);
     } finally { await prisma.organization.delete({ where: { id: org.id } }); }
+  });
+});
+
+describe("private Besedolov owner report", () => {
+  const id = randomUUID();
+  const receipt = "c".repeat(64);
+  const event = { app:"Besedolov", name:"besedolov_owner_report_v1", environment:"production", platform:"server",
+    properties: { version:1, kind:"weekly", from:"2026-12-14", through:"2026-12-20", active:17, d1:18.2,
+      new_players:"private@example.invalid", debug:"never forward" } };
+  it("only formats bounded allowlisted fields of a valid server receipt", () => {
+    const message = besedolovOwnerReportText(event, receipt);
+    expect(message).toContain("tedensko poročilo");
+    expect(message).toContain("Aktivni igralci: 17");
+    expect(message).toContain("18,2 %");
+    expect(message).not.toContain("private@example.invalid");
+    expect(message).not.toContain("debug");
+    expect(besedolovOwnerReportText({...event,platform:"web"},receipt)).toBeNull();
+    expect(besedolovOwnerReportText(event,undefined)).toBeNull();
+    expect(besedolovOwnerReportText({...event,properties:{...event.properties,from:"2026-02-31"}},receipt)).toBeNull();
+  });
+  it("routes only to the explicitly configured active Telegram destination with a receipt-bound rule", async () => {
+    vi.stubEnv("BESED_OWNER_REPORT_TELEGRAM_DESTINATION_ID",id);
+    try {
+      const deliveries=vi.fn();
+      const written: string[]=[];
+      const tx={
+        projectWebhook: {findFirst: vi.fn(async () => ({id})), findMany: vi.fn(async () => [{id}])},
+        alertEvent:{createManyAndReturn:vi.fn(async ({data}:{data:{id:string,body:string}[]}) =>
+          data.map(x => {written.push(x.body);return {id:x.id};}))},
+        alertWebhookDelivery:{createMany:deliveries},
+      };
+      const destination={id,label:"Poročilo",requiresReceipt:true};
+      const emit=(bindings:Parameters<typeof enqueueInstantEventAlerts>[5]) =>
+        enqueueInstantEventAlerts(tx as never,"project",randomUUID(),event,receipt,bindings);
+      expect(await emit([{...destination,requiresReceipt:false},{...destination,id:randomUUID()}])).toEqual([]);
+      expect(deliveries).not.toHaveBeenCalled();
+      expect(await emit([destination,{...destination,id:"project-email"}])).toEqual([]);
+      expect(written).toHaveLength(1);
+      expect(deliveries).toHaveBeenCalledTimes(1);
+      expect(tx.projectWebhook.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({id,provider:"TELEGRAM",enabled:true})
+      }));
+    } finally {vi.unstubAllEnvs();}
+  });
+});
+
+describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("owner report private routing on PostgreSQL", () => {
+  it("writes exactly one delivery to the verified Telegram destination", async () => {
+    const org = await prisma.organization.create({data:{name:"Owner digest isolated fixture"}});
+    try {
+      const projectId = randomUUID();
+      await prisma.project.create({data:{id:projectId,organization_id:org.id,name:projectId,slug:projectId}});
+      const [telegram, generic] = await Promise.all([
+        prisma.projectWebhook.create({data:{project_id:projectId,provider:"TELEGRAM",url:"https://api.telegram.org/bot123:test/sendMessage",config:{chatId:"123"}}}),
+        prisma.projectWebhook.create({data:{project_id:projectId,provider:"GENERIC",url:"https://example.test/no-delivery"}}),
+      ]);
+      const event = {app:"Besedolov",name:"besedolov_owner_report_v1",environment:"production",platform:"server",
+        properties:{version:1,kind:"daily",from:"2026-12-15",through:"2026-12-15",active:17,words:1281}};
+      const receipt = "d".repeat(64);
+      vi.stubEnv("BESED_OWNER_REPORT_TELEGRAM_DESTINATION_ID", telegram.id);
+      const send = async () => prisma.$transaction(tx => enqueueInstantEventAlerts(tx,projectId,randomUUID(),event,receipt,[
+        {id:telegram.id,label:"Besedolov",requiresReceipt:true},
+        {id:generic.id,label:"Do not send",requiresReceipt:true},
+      ]));
+      await Promise.all([send(), send(), send()]);
+      const alerts=await prisma.alertEvent.findMany({where:{project_id:projectId}});
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]?.body).toContain("Aktivni igralci: 17");
+      const deliveries=await prisma.alertWebhookDelivery.findMany({where:{project_id:projectId}});
+      expect(deliveries.map(x=>x.webhook_id)).toEqual([telegram.id]);
+    } finally {
+      vi.unstubAllEnvs();
+      await prisma.organization.delete({where:{id:org.id}});
+    }
   });
 });
