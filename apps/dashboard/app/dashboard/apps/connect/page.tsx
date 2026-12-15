@@ -110,7 +110,9 @@ export default async function ConnectApplicationPage({
       ) : null}
       <SettingsPageHeader
         title="Connect application"
-        description="Projects hold telemetry. Applications are SDK app labels inside a project. API keys authenticate ingest (optionally scoped to one app)."
+        description={params.onboarding === "1"
+          ? "Choose an SDK to send your first event."
+          : "Projects hold telemetry. Applications are SDK app labels inside a project. API keys authenticate ingest (optionally scoped to one app)."}
       />
       <p className="mb-6 -mt-4 text-sm text-muted-foreground">
         <Link href="/dashboard/settings/keys" className="text-brand hover:underline">

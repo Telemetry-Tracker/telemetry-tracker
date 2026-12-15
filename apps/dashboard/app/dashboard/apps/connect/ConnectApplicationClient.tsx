@@ -344,9 +344,7 @@ export function ConnectApplicationClient({
         <section className="rounded-xl border border-border bg-surface/40 p-5">
           <h2 className="text-base font-medium text-foreground">Connect an application</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            An <strong className="font-medium text-foreground">application</strong> is the SDK{" "}
-            <code className="text-foreground">app</code> label. It belongs to the project in the
-            header. Register it here before sending telemetry.
+            Use this name as the SDK <code className="text-foreground">app</code> label.
           </p>
 
           <label className="mt-5 block text-sm font-medium text-foreground">
@@ -368,12 +366,20 @@ export function ConnectApplicationClient({
             />
           </label>
           <p id="connect-app-name-hint" className="mt-1 text-[12px] text-muted-foreground">
-            For example, my-next-app. Use the same string in your SDK <code className="text-foreground">app</code> config.
+            For example, my-next-app.
           </p>
 
           <fieldset className="mt-5" disabled={!canCreate || pending}>
             <legend className="text-sm font-medium text-foreground">Framework</legend>
-            <div className="mt-2 grid grid-cols-2 gap-2">
+            <select aria-label="Framework" value={framework}
+              className="mt-2 w-full rounded-md border border-border bg-background px-3 py-2 text-sm sm:hidden"
+              onChange={(event) => {
+                const selected = CONNECT_APP_FRAMEWORKS.find((item) => item.id === event.target.value);
+                if (selected) setFramework(selected.id);
+              }}>
+              {CONNECT_APP_FRAMEWORKS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+            <div className="mt-2 hidden grid-cols-2 gap-2 sm:grid">
               {CONNECT_APP_FRAMEWORKS.map((f) => (
                 <label
                   key={f.id}
