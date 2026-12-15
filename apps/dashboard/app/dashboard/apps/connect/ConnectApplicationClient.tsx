@@ -1,5 +1,7 @@
 "use client";
 
+import { readStoredCookieConsentChoice } from "@/lib/cookie-consent";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -48,6 +50,7 @@ function compatibleKeysForApp(
 }
 
 export function ConnectApplicationClient({
+  suggestedName,
   initialApps,
   initialKeys,
   resumeApp,
@@ -55,6 +58,7 @@ export function ConnectApplicationClient({
   canCreate,
   ingestUrl,
 }: {
+  suggestedName: string;
   initialApps: ProjectAppDto[];
   initialKeys: { publicId: string; name: string | null; allowedApp: string | null; revokedAt: string | null }[];
   resumeApp: string | null;
@@ -82,7 +86,7 @@ export function ConnectApplicationClient({
     : "details";
 
   const [step, setStep] = useState<Step>(initialStep);
-  const [name, setName] = useState(resumed?.name ?? "");
+  const [name, setName] = useState(resumed?.name ?? suggestedName.trim().slice(0, 128));
   const [framework, setFramework] = useState<ConnectAppFrameworkId | "">(
     (resumed?.framework as ConnectAppFrameworkId) || "nextjs"
   );
@@ -106,6 +110,30 @@ export function ConnectApplicationClient({
       mountedRef.current = false;
     };
   }, []);
+
+  const measured = useRef(new Set<string>());
+  const measure = useCallback((milestone: string) => {
+    if (!canCreate || viewOnly || readStoredCookieConsentChoice() !== "accepted") return;
+    if (measured.current.has(milestone)) return;
+    measured.current.add(milestone);
+    void fetch("/api/onboarding-step", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ step: milestone }),
+      keepalive: true,
+    }).then((response) => {
+      if (!response.ok) measured.current.delete(milestone);
+    }).catch(() => { measured.current.delete(milestone); });
+  }, [canCreate, viewOnly]);
+
+  useEffect(() => { measure("connect_opened"); }, [measure]);
+  useEffect(() => {
+    if (step !== "waiting") return;
+    if (verifyState === "waiting") measure("verification_started");
+    if (verifyState === "timeout") measure("verification_timed_out");
+    if (verifyState === "error") measure("verification_failed");
+    if (verifyState === "success") measure("verification_confirmed");
+  }, [measure, step, verifyState]);
 
   // Keep resume in sync when server props change (e.g. after refresh).
   useEffect(() => {
@@ -151,6 +179,7 @@ export function ConnectApplicationClient({
       }
       setApp(result.app);
       const hasKey = compatibleKeysForApp(activeKeys, result.app.name).length > 0;
+      if (hasKey) measure("existing_key_selected");
       setUseExistingKey(hasKey);
       setStep(hasKey ? "install" : "key");
       router.replace(connectAppHref(result.app.name));
@@ -177,6 +206,7 @@ export function ConnectApplicationClient({
   };
 
   const onSkipKey = () => {
+    measure("existing_key_selected");
     setUseExistingKey(true);
     setApiKey(null);
     setStep("install");
@@ -195,7 +225,7 @@ export function ConnectApplicationClient({
     setVerifyError(null);
     if (result.app.connected) {
       setVerifyState("success");
-      toast.success("First telemetry received — you’re connected.");
+      toast.success("Telemetry received — you’re connected.");
       router.refresh();
     }
   }, [app?.name, router]);
@@ -238,6 +268,7 @@ export function ConnectApplicationClient({
     try {
       await navigator.clipboard.writeText(text);
       toast.success(`${label} copied`);
+      if (label !== "API key") measure("setup_copied");
     } catch {
       toast.error("Could not copy to clipboard.");
     }
@@ -334,7 +365,7 @@ export function ConnectApplicationClient({
 
           <fieldset className="mt-5" disabled={!canCreate || pending}>
             <legend className="text-sm font-medium text-foreground">Framework</legend>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <div className="mt-2 grid grid-cols-2 gap-2">
               {CONNECT_APP_FRAMEWORKS.map((f) => (
                 <label
                   key={f.id}
@@ -453,13 +484,6 @@ export function ConnectApplicationClient({
               Manage keys
             </Link>
           </div>
-          <button
-            type="button"
-            className="mt-4 text-sm text-muted-foreground hover:text-foreground"
-            onClick={() => setStep("install")}
-          >
-            Skip to install instructions →
-          </button>
         </section>
       ) : null}
 
@@ -510,6 +534,14 @@ export function ConnectApplicationClient({
               .
             </p>
           ) : null}
+
+          <p className="mt-4 text-sm text-muted-foreground sm:hidden">
+            Setting up on another device? Open Connect application on your computer and choose Continue setup. Keep your API key private.
+          </p>
+          <button type="button" className="mt-4 text-sm text-brand hover:underline"
+            onClick={() => void copyText("Setup instructions", [snippets.install, snippets.env, snippets.init, snippets.verify].join("\n\n"))}>
+            Copy setup
+          </button>
 
           {(
             [
@@ -621,7 +653,7 @@ export function ConnectApplicationClient({
                 <code className="text-foreground">app={app.name}</code>…
               </p>
               <p className="mt-2">
-                Send <code className="text-foreground">trackEvent(&quot;app_connected&quot;)</code>{" "}
+                Any accepted session, error, or event can confirm that the connection works. To check a specific event, send <code className="text-foreground">trackEvent(&quot;app_connected&quot;)</code>{" "}
                 from your app. You can leave this page and reopen setup anytime — we won’t ask you to
                 create the application again.
               </p>

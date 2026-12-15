@@ -1753,6 +1753,28 @@ export async function projectDashboardRoutes(
     return reply.send({ apps, frameworks: PROJECT_APP_FRAMEWORKS });
   });
 
+  app.post<{ Body: { step: string } }>("/project/onboarding-step", {
+    schema: { body: {
+      type: "object", required: ["step"], additionalProperties: false,
+      properties: { step: { type: "string", enum: [
+        "connect_opened", "existing_key_selected", "setup_copied", "verification_started",
+        "verification_timed_out", "verification_failed", "verification_confirmed",
+      ] } },
+    } },
+  }, async (request, reply) => {
+    const session = await requireSessionUser(request, reply);
+    if (!session) return;
+    const projectId = await resolveReadProjectIdWithSession(request, reply, session);
+    if (projectId === null) return;
+    const role = await getMembershipRoleForProject(session.userId, projectId);
+    if (!canRegisterProjectApp(role)) return reply.status(403).send({ error: "Forbidden" });
+    await prisma.onboardingStep.createMany({
+      data: [{ user_id: session.userId, project_id: projectId, step: request.body.step }],
+      skipDuplicates: true,
+    });
+    return reply.status(204).send();
+  });
+
   app.post("/project/apps", async (request, reply) => {
     const session = await requireSessionUser(request, reply);
     if (!session) return;

@@ -118,6 +118,7 @@ export default async function ConnectApplicationPage({
       </p>
       <ConnectApplicationClient
         key={JSON.stringify([resumeApp, viewOnly])}
+        suggestedName={workspace.projects.find((p) => p.id === workspace.effectiveProjectId)?.name ?? ""}
         initialApps={loaded.apps}
         initialKeys={loaded.keys}
         resumeApp={resumeApp}

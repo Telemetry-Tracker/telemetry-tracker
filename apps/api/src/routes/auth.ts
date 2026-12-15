@@ -143,6 +143,7 @@ export async function authRoutes(
             const u = await tx.user.create({
               data: {
                 ...attribution,
+                signup_invited: true,
                 email,
                 password_hash: passwordHash,
                 display_name: displayName,
@@ -253,6 +254,7 @@ export async function authRoutes(
     const user = await prisma.user.create({
       data: {
         ...attribution,
+        signup_invited: false,
         email,
         password_hash: hashPassword(password),
         display_name: displayName,
