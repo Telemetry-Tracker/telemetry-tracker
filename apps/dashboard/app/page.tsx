@@ -5,6 +5,7 @@ import { SupportedSdks } from "@/app/components/marketing/supported-sdks";
 import { Features } from "@/app/components/marketing/features";
 import { Sdks } from "@/app/components/marketing/sdks";
 import { ProductShots } from "@/app/components/marketing/product-shots";
+import { ProductDemo } from "@/app/components/marketing/product-demo";
 import { Pricing } from "@/app/components/marketing/pricing";
 import { DocsPreview } from "@/app/components/marketing/docs-preview";
 import { Cta } from "@/app/components/marketing/cta";
@@ -49,6 +50,7 @@ export default async function LandingPage() {
       <Features />
       <Sdks />
       <ProductShots />
+      <ProductDemo />
       <Pricing isAuthenticated={isAuthenticated} />
       <DocsPreview />
       <Cta isAuthenticated={isAuthenticated} />

@@ -87,6 +87,15 @@ export function Hero({ isAuthenticated = false }: { isAuthenticated?: boolean })
             </svg>
             Read the docs
           </Link>
+          <a
+            href="#product-demo"
+            className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-5 py-2.5 text-sm text-foreground transition-colors hover:bg-surface-elevated"
+          >
+            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true">
+              <path d="M5 3.2v9.6a.5.5 0 0 0 .76.43l7.2-4.8a.5.5 0 0 0 0-.86l-7.2-4.8A.5.5 0 0 0 5 3.2Z" />
+            </svg>
+            Watch demo
+          </a>
         </div>
 
         <p className="mt-5 text-xs text-muted-foreground">
