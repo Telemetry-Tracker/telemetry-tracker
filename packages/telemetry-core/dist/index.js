@@ -298,6 +298,8 @@ export function init(c) {
     identityUpdatedAt = preservedIdentityTimestamp;
     config = { ...c };
     warnIfMissingApiKey(config);
+    if (c.anonymousId)
+        anonymousId = c.anonymousId;
     getAnonymousId(); // ensure anonymous id exists and is persisted (browser) or set in memory (Node)
     const interval = c.batchInterval ?? DEFAULT_BATCH_INTERVAL;
     if (interval > 0 && typeof setInterval !== "undefined") {

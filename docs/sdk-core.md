@@ -31,6 +31,7 @@ init({
   batchInterval: 5000,                        // optional: ms between flushes (default 5000; 0 = no batching)
   batchSize: 10,                             // optional: flush when queue reaches this size (default 10)
   webVitals: true,                           // optional: capture LCP, INP, CLS, TTFB in browser (default true)
+  anonymousId: "saved-id",                   // optional: your own stored ID, e.g. in a browser extension
   piiScrub: true,                            // optional: client-side PII scrubbing before send (default off)
 });
 ```
@@ -113,6 +114,23 @@ identify(null);  // clear
 ```
 
 **Anonymous ID and SDK version:** On first `init()`, the SDK creates a stable **anonymous ID** (UUID), stored in browser `localStorage` or in memory in Node. Every event, error, and session payload includes `anonymous_id` and `sdk_version`. When you call `identify(userId)`, the same anonymous ID is still sent alongside `user_id`, so the backend can link pre-login activity to the user. The dashboard shows a single **Identity** column (user id when set, otherwise anonymous id).
+
+**Browser extensions:** service workers have no `localStorage`, so the generated ID changes each time the worker restarts. Store one in `chrome.storage.local` (needs the `storage` permission) and pass it to `init()`, in the popup and options pages too:
+
+```js
+async function startTelemetry() {
+  const { telemetryId = crypto.randomUUID() } = await chrome.storage.local.get("telemetryId");
+  await chrome.storage.local.set({ telemetryId });
+  init({
+    ingestUrl: "https://your-api.example.com",
+    app: "my-extension",
+    apiKey: "tt_live_<publicId>_<secret>",
+    anonymousId: telemetryId,
+  });
+}
+```
+
+Wait for `startTelemetry()` before calling `trackEvent()`.
 
 ### `getSessionId()` / `endSession()`
 

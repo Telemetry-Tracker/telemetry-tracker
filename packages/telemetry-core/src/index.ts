@@ -125,6 +125,8 @@ export type TelemetryConfig = {
   batchSize?: number;
   /** Capture Core Web Vitals (LCP, INP, CLS, TTFB) in browser. Default true. */
   webVitals?: boolean;
+  /** Anonymous ID to use instead of the generated one, e.g. where localStorage is missing. */
+  anonymousId?: string;
   /**
    * Optional client-side PII scrubbing before send (default off).
    * Complements server ingest scrubbing — never rely on this alone.
@@ -395,6 +397,7 @@ export function init(c: TelemetryConfig): void {
   
   config = { ...c };
   warnIfMissingApiKey(config);
+  if (c.anonymousId) anonymousId = c.anonymousId;
   getAnonymousId(); // ensure anonymous id exists and is persisted (browser) or set in memory (Node)
   const interval = c.batchInterval ?? DEFAULT_BATCH_INTERVAL;
   if (interval > 0 && typeof setInterval !== "undefined") {

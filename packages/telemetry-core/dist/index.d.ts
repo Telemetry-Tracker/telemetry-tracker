@@ -24,6 +24,8 @@ export type TelemetryConfig = {
     batchSize?: number;
     /** Capture Core Web Vitals (LCP, INP, CLS, TTFB) in browser. Default true. */
     webVitals?: boolean;
+    /** Anonymous ID to use instead of the generated one, e.g. where localStorage is missing. */
+    anonymousId?: string;
     /**
      * Optional client-side PII scrubbing before send (default off).
      * Complements server ingest scrubbing — never rely on this alone.
