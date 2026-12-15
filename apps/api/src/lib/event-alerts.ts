@@ -74,6 +74,50 @@ export function checkoutProductLabel(trigger: Trigger, notificationKey: string |
   return typeof product === "string" ? products.get(product) : undefined;
 }
 
+const BESED_OWNER_EVENT = "besedolov_owner_report_v1";
+
+export function besedolovOwnerReportText(trigger: Trigger, receipt: string | undefined) {
+  if (trigger.app !== "Besedolov" || trigger.name !== BESED_OWNER_EVENT ||
+      trigger.environment !== "production" || trigger.platform !== "server" || !isReceipt(receipt) ||
+      typeof trigger.properties !== "object" || trigger.properties === null) return null;
+  const x = trigger.properties as Record<string, unknown>;
+  function dateFrom(value: unknown) {
+    if (typeof value !== "string" || !/^20\d{2}-\d{2}-\d{2}$/.test(value)) return null;
+    const day = new Date(value + "T12:00:00Z");
+    return Number.isFinite(+day) && day.toISOString().slice(0, 10) === value ? day : null;
+  }
+  const first = dateFrom(x.from);
+  const last = dateFrom(x.through);
+  if (x.version !== 1 || !first || !last || +first > +last || +last - +first > 31 * 86400000) return null;
+  const period = x.kind === "daily" && +first === +last ? "Dnevno"
+    : x.kind === "weekly" && first.getUTCDay() === 1 && +last - +first === 6 * 86400000 ? "Tedensko"
+    : x.kind === "monthly" && first.getUTCDate() === 1 && first.getUTCMonth() === last.getUTCMonth()
+      && new Date(+last + 86400000).getUTCDate() === 1 ? "Mesečno" : null;
+  if (!period) return null;
+  const number = new Intl.NumberFormat("sl-SI", { maximumFractionDigits: 1 });
+  const date = new Intl.DateTimeFormat("sl-SI", { dateStyle: "long", timeZone: "Europe/Ljubljana" });
+  const metrics = [
+    ["active", "Aktivni igralci", false], ["previous_active", "Aktivni dan prej", false],
+    ["new_players", "Prvič igrali", false], ["words", "Potrjene besede", false],
+    ["players_10", (period === "Dnevno" ? "Igralci" : "Igralni dnevi") + " z vsaj 10 besedami", false], ["hints", "Razkriti namigi", false],
+    ["d1", "Vračanje D1", true], ["d7", "Vračanje D7", true], ["d30", "Vračanje D30", true],
+    ["players_50", "Igralni dnevi z vsaj 50 besedami", false],
+    ["players_100", "Igralni dnevi z vsaj 100 besedami", false],
+    ["exploration", "Povprečna raziskanost", true], ["all_goals", "Prevzeti bonusi za vse cilje", false],
+    ["discussion", "Prispevki v Debati", false], ["achievements", "Igralni dnevi z dosežkom", false],
+    ["visits", "Izmerjeni obiski", false], ["entries", "Izmerjeni prehodi v igro", false],
+  ] as const;
+  const lines = metrics.flatMap(([key, label, percent]) => {
+    const n = x[key];
+    return typeof n === "number" && Number.isFinite(n) && n >= 0 &&
+      (percent ? n <= 100 : Number.isSafeInteger(n))
+      ? [label + ": " + number.format(n) + (percent ? " %" : "")] : [];
+  });
+  return ["Besedolov · " + period.toLowerCase() + " poročilo",
+    +first === +last ? date.format(first) : date.format(first) + " – " + date.format(last), ...lines, ...(lines.length ? [] : ["Ni dovolj podatkov."]),
+    "https://admin.besedolov.site/analytics/owner-reports"].join("\n");
+}
+
 type InstantEvent = {
   eventId: string;
   trigger: Trigger;
@@ -93,11 +137,21 @@ export async function enqueueInstantEventAlertsBatch(
 ): Promise<DashboardNotificationItem[]> {
   const candidates = new Map<string, { destination: string; product?: string; alert: Prisma.AlertEventCreateManyInput & { id: string } }>();
   const firedAt = new Date();
+  const configuredOwnerTarget = process.env.BESED_OWNER_REPORT_TELEGRAM_DESTINATION_ID;
+  const ownerTarget = events.some(({ trigger }) => trigger.name === BESED_OWNER_EVENT) &&
+    configuredOwnerTarget && /^[0-9a-f-]{36}$/i.test(configuredOwnerTarget)
+    ? await tx.projectWebhook.findFirst({ where: { id: configuredOwnerTarget, project_id: projectId,
+      provider: "TELEGRAM", enabled: true, deleted_at: null }, select: { id: true } })
+    : null;
   for (const { eventId, trigger, notificationKey, bindings } of events) {
     if (eventIsInternal(trigger.properties)) continue;
-    const body = `Event received: ${trigger.name} (application: ${trigger.app}).`;
+    const ownerDaily = trigger.name === BESED_OWNER_EVENT;
+    const ownerBody = ownerDaily ? besedolovOwnerReportText(trigger, notificationKey) : null;
+    if (ownerDaily && (!ownerBody || !ownerTarget)) continue;
+    const body = ownerBody ?? `Event received: ${trigger.name} (application: ${trigger.app}).`;
     const product = checkoutProductLabel(trigger, notificationKey);
     for (const binding of bindings) {
+      if (ownerDaily && (binding.id !== ownerTarget?.id || !binding.requiresReceipt)) continue;
       if (binding.requiresReceipt && !isReceipt(notificationKey)) continue;
       const hash = createHash("sha256").update(JSON.stringify([
         // The optional receipt deduplicates notifications, never raw analytics.
@@ -109,7 +163,7 @@ export async function enqueueInstantEventAlertsBatch(
         destination: binding.id,
         product,
         alert: { id: randomUUID(), project_id: projectId, rule: "ALERT_RULE",
-          title: binding.label, body, href, dedupe_key: dedupeKey, fired_at: firedAt },
+          title: binding.label, body, href: ownerDaily ? "https://admin.besedolov.site/analytics/owner-reports" : href, dedupe_key: dedupeKey, fired_at: firedAt },
       });
     }
   }
