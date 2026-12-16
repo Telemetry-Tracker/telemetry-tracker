@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createAlertRule, evaluateAlertRulesForProject } from "./alert-rules.js";
 import { besedolovOwnerReportText, checkoutProductLabel, enqueueInstantEventAlerts, instantTriggerKey, listInstantEventBindings } from "./event-alerts.js";
 import { prisma } from "./db.js";
+import { buildTelegramSendMessageBody } from "./alert-webhook-channel-payload.js";
 
 describe("event notification bindings", () => {
   it("only evaluates exact app, event and environment, never internal traffic", async () => {
@@ -174,6 +175,31 @@ describe("private Besedolov owner report", () => {
     expect(besedolovOwnerReportText({...event,platform:"web"},receipt)).toBeNull();
     expect(besedolovOwnerReportText(event,undefined)).toBeNull();
     expect(besedolovOwnerReportText({...event,properties:{...event.properties,from:"2026-02-31"}},receipt)).toBeNull();
+  });
+  it("renders a safe guest/registered pair in the real Telegram payload", () => {
+    const text = (kind: string, from: string, through: string, extra: Record<string, unknown> = {}) => {
+      const body = besedolovOwnerReportText({ ...event,
+        properties: { ...event.properties, kind, from, through, ...extra } }, receipt);
+      expect(body).not.toBeNull();
+      return JSON.parse(buildTelegramSendMessageBody({deliveryId:"fixture-delivery", projectId:"fixture-project", title:"Poročilo", body:body!, rule:"ALERT_RULE", href:null, dedupeKey:"fixture"}, {chatId:"fixture"})).text;
+    };
+    const previous = {previous_active:25, previous_active_guests:15, previous_active_registered:10};
+    const measured = {active_guests:11, active_registered:6, ...previous};
+    const weekly = text("weekly", "2026-12-14", "2026-12-20", measured);
+    expect(weekly).toContain("Gostje / registrirani: 11 / 6");
+    expect(weekly).toContain("Aktivni prejšnji teden: 25");
+    expect(weekly).toContain("Prej – gostje / registrirani: 15 / 10");
+    expect(text("monthly", "2026-12-01", "2026-12-31", measured)).toContain("Aktivni prejšnji mesec: 25");
+    expect(text("daily", "2026-12-15", "2026-12-15", {...measured, active_guests:0, active_registered:17})).toContain("Gostje / registrirani: 0 / 17");
+    expect(text("daily", "2026-12-15", "2026-12-15", measured)).toContain("Aktivni dan prej: 25");
+    for (const unsafe of [{}, {active_guests:11}, {active_guests:null, active_registered:17},
+      {active_guests:2, active_registered:15}, {active_guests:"11", active_registered:6},
+      {active_guests:11, active_registered:9}]) {
+      const rendered = text("weekly", "2026-12-14", "2026-12-20", unsafe);
+      expect(rendered).toContain("Aktivni igralci: 17");
+      expect(rendered).not.toContain("Gostje / registrirani");
+      expect(rendered).not.toContain("Prej – gostje / registrirani");
+    }
   });
   it("routes only to the explicitly configured active Telegram destination with a receipt-bound rule", async () => {
     vi.stubEnv("BESED_OWNER_REPORT_TELEGRAM_DESTINATION_ID",id);
