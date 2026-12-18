@@ -130,7 +130,7 @@ async function startTelemetry() {
 }
 ```
 
-Wait for `startTelemetry()` before calling `trackEvent()`.
+Wait for `startTelemetry()` before calling `trackEvent()`. The override applies only to that initialization, does not overwrite the SDK browser-storage default, and is ignored if blank. Supply a pseudonymous ID, never an email address or other personal identifier. For consistent IDs across concurrently opened extension pages, initialize and persist the value in one owner (for example the service worker), then share the established value with other pages.
 
 ### `getSessionId()` / `endSession()`
 

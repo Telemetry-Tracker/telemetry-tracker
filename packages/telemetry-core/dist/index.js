@@ -44,6 +44,10 @@ function generateUUID() {
     return bytesToUuid(bytes);
 }
 export function getAnonymousId() {
+    // An override belongs to the current initialization, not the persisted fallback.
+    const override = config?.anonymousId;
+    if (typeof override === "string" && override.trim())
+        return override;
     if (anonymousId)
         return anonymousId;
     if (typeof localStorage !== "undefined") {
@@ -298,8 +302,6 @@ export function init(c) {
     identityUpdatedAt = preservedIdentityTimestamp;
     config = { ...c };
     warnIfMissingApiKey(config);
-    if (c.anonymousId)
-        anonymousId = c.anonymousId;
     getAnonymousId(); // ensure anonymous id exists and is persisted (browser) or set in memory (Node)
     const interval = c.batchInterval ?? DEFAULT_BATCH_INTERVAL;
     if (interval > 0 && typeof setInterval !== "undefined") {

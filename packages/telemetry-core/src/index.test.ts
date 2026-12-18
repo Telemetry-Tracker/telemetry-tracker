@@ -197,6 +197,21 @@ describe("init({ anonymousId })", () => {
     core.shutdown();
   });
 
+  it("overrides the stored default without persisting or carrying it to the next init", async () => {
+    const getItem = vi.fn().mockReturnValue("browser-default");
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem, setItem });
+    const core = await import("./index.js");
+    core.init({ ...config, anonymousId: "extension-override" });
+    expect(core.getAnonymousId()).toBe("extension-override");
+    expect(setItem).not.toHaveBeenCalled();
+    core.shutdown();
+    core.init({ ...config, app: "other-test-app", anonymousId: "  " });
+    expect(core.getAnonymousId()).toBe("browser-default");
+    expect(setItem).not.toHaveBeenCalled();
+    core.shutdown();
+  });
+
   it("still generates an ID without it", async () => {
     const core = await import("./index.js");
     core.init(config);

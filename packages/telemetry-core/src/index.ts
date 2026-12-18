@@ -85,6 +85,9 @@ function generateUUID(): string {
 }
 
 export function getAnonymousId(): string {
+  // An override belongs to the current initialization, not the persisted fallback.
+  const override = config?.anonymousId;
+  if (typeof override === "string" && override.trim()) return override;
   if (anonymousId) return anonymousId;
   if (typeof localStorage !== "undefined") {
     try {
@@ -397,7 +400,6 @@ export function init(c: TelemetryConfig): void {
   
   config = { ...c };
   warnIfMissingApiKey(config);
-  if (c.anonymousId) anonymousId = c.anonymousId;
   getAnonymousId(); // ensure anonymous id exists and is persisted (browser) or set in memory (Node)
   const interval = c.batchInterval ?? DEFAULT_BATCH_INTERVAL;
   if (interval > 0 && typeof setInterval !== "undefined") {
