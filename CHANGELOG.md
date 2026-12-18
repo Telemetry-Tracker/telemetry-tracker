@@ -11,6 +11,10 @@ Contributors: add user-facing changes under **[Unreleased]** in your PR to `deve
 
 ## [Unreleased]
 
+### Added
+
+- **Optional `anonymousId` in `init()`** (`@telemetry-tracker/core`): browser extensions can pass their own stored ID, since service workers have no `localStorage` and got a new `anonymous_id` at each restart.
+
 ---
 
 ## [1.22.42] - 2026-12-11

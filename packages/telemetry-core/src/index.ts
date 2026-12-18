@@ -85,6 +85,9 @@ function generateUUID(): string {
 }
 
 export function getAnonymousId(): string {
+  // An override belongs to the current initialization, not the persisted fallback.
+  const override = config?.anonymousId;
+  if (typeof override === "string" && override.trim()) return override;
   if (anonymousId) return anonymousId;
   if (typeof localStorage !== "undefined") {
     try {
@@ -125,6 +128,8 @@ export type TelemetryConfig = {
   batchSize?: number;
   /** Capture Core Web Vitals (LCP, INP, CLS, TTFB) in browser. Default true. */
   webVitals?: boolean;
+  /** Anonymous ID to use instead of the generated one, e.g. where localStorage is missing. */
+  anonymousId?: string;
   /**
    * Optional client-side PII scrubbing before send (default off).
    * Complements server ingest scrubbing — never rely on this alone.

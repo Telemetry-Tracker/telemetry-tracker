@@ -164,6 +164,62 @@ describe("ingest fetch", () => {
   });
 });
 
+describe("init({ anonymousId })", () => {
+  const fetchMock = vi.fn();
+  const config = {
+    ingestUrl: "http://localhost:3001",
+    app: "test-app",
+    apiKey: "tt_live_pub_secret",
+    batchInterval: 0,
+    environment: "test",
+  };
+
+  beforeEach(() => {
+    vi.resetModules();
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue({ ok: true, text: async () => "" });
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("sends the given ID with sessions, events and errors", async () => {
+    const core = await import("./index.js");
+    core.init({ ...config, anonymousId: "saved-id" });
+    core.trackEvent("opened");
+    await core.ingestError(new Error("failed"));
+    const ids = fetchMock.mock.calls.map(
+      (c) => JSON.parse(String((c[1] as RequestInit).body)).anonymous_id
+    );
+    expect(ids).toEqual(["saved-id", "saved-id", "saved-id"]);
+    core.shutdown();
+  });
+
+  it("overrides the stored default without persisting or carrying it to the next init", async () => {
+    const getItem = vi.fn().mockReturnValue("browser-default");
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem, setItem });
+    const core = await import("./index.js");
+    core.init({ ...config, anonymousId: "extension-override" });
+    expect(core.getAnonymousId()).toBe("extension-override");
+    expect(setItem).not.toHaveBeenCalled();
+    core.shutdown();
+    core.init({ ...config, app: "other-test-app", anonymousId: "  " });
+    expect(core.getAnonymousId()).toBe("browser-default");
+    expect(setItem).not.toHaveBeenCalled();
+    core.shutdown();
+  });
+
+  it("still generates an ID without it", async () => {
+    const core = await import("./index.js");
+    core.init(config);
+    expect(core.getAnonymousId()).toMatch(/^[0-9a-f-]{36}$/);
+    core.shutdown();
+  });
+});
+
 describe("flush() (#843)", () => {
   it("sends queued events and resolves after the batch request settles", async () => {
     const core = await import("./index.js");

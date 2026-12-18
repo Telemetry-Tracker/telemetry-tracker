@@ -44,6 +44,10 @@ function generateUUID() {
     return bytesToUuid(bytes);
 }
 export function getAnonymousId() {
+    // An override belongs to the current initialization, not the persisted fallback.
+    const override = config?.anonymousId;
+    if (typeof override === "string" && override.trim())
+        return override;
     if (anonymousId)
         return anonymousId;
     if (typeof localStorage !== "undefined") {
