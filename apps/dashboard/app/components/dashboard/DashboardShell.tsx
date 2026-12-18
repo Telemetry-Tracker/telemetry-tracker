@@ -20,8 +20,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     <>
       <DashboardKeyboardShortcuts />
       <main
-        className="w-full min-w-0 px-4 py-5 sm:px-6 lg:pl-[16.5rem] lg:pr-6"
+        className="w-full min-w-0 scroll-mt-14 px-4 py-5 sm:px-6 lg:pl-[16.5rem] lg:pr-6"
         id="main-content"
+        tabIndex={-1}
       >
         {capabilities?.billingHealth?.billingAlertVariant ? (
           <BillingAlert capabilities={capabilities} />
