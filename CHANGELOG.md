@@ -13,7 +13,7 @@ Contributors: add user-facing changes under **[Unreleased]** in your PR to `deve
 
 ### Changed
 
-- **Session retention**: prune stale open sessions (`ended_at = null`) whose `started_at` is older than `retentionDays + 7` days while retaining active open sessions within the window. ([#69](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/69))
+- **Session retention**: prune stale open sessions (`ended_at = null`) whose session start time (`started_at`, not last activity) is older than `retentionDays + 7` days while retaining open sessions started within the window. ([#69](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/69))
 
 ---
 

@@ -6,7 +6,10 @@ import { effectivePlanTierForLimits } from "../lib/effective-plan-tier.js";
 /** Keyset page size for active projects (`id ASC`, `id > cursor`). */
 export const RETENTION_PROJECT_BATCH_SIZE = 100;
 
-/** Extra days beyond plan `retentionDays` before unclosed (`ended_at = null`) sessions are pruned. */
+/**
+ * Extra days beyond plan `retentionDays` before unclosed (`ended_at = null`)
+ * sessions are pruned based on session start time (`started_at`), not last activity.
+ */
 export const OPEN_SESSION_RETENTION_GRACE_DAYS = 7;
 
 export type RetentionSweepResult = {
@@ -105,6 +108,7 @@ async function retainProject(
       error_group: { project_id: projectId, last_seen: { lt: cutoff } },
     };
     const evWhere = { project_id: projectId, created_at: { lt: cutoff } };
+    // Unclosed sessions are evaluated by session start time (`started_at`), not last activity.
     const sessWhere = {
       project_id: projectId,
       OR: [
