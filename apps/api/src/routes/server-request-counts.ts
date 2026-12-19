@@ -1,4 +1,4 @@
-import { projectEligibleForHourlyAnalytics, readCompletedHourlyReport, shiftUtcHours, utcHour } from "../lib/hourly-analytics.js";
+import { projectEligibleForHourlyAnalytics, readCompletedHourlyReport } from "../lib/hourly-analytics.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { OrgRole } from "@prisma/client";
 import { prisma } from "../lib/db.js";
@@ -89,10 +89,16 @@ export async function serverRequestIntakeRoutes(app: FastifyInstance) {
           ON CONFLICT (project_id, hour, route_id) DO UPDATE
           SET document_requests = "ServerRequestHourly".document_requests + excluded.document_requests
         `;
+        // The first possible full hour follows the earliest stored observation, not receipt time.
+        // The per-project hourly PK provides an indexed first row. Later retention cannot move
+        // coverage forward; a late earlier batch or an old arrival-time baseline can move it back.
         await tx.$executeRaw`
           INSERT INTO "HourlyAnalyticsCoverage" (project_id, source, first_full_hour)
-          VALUES (${credential.projectId}, 'server', CAST(${shiftUtcHours(utcHour(now), 1)} AS TIMESTAMPTZ))
-          ON CONFLICT (project_id, source) DO NOTHING
+          SELECT project_id, 'server', hour + INTERVAL '1 hour'
+          FROM "ServerRequestHourly" WHERE project_id = ${credential.projectId}
+          ORDER BY hour ASC LIMIT 1
+          ON CONFLICT (project_id, source) DO UPDATE SET first_full_hour = excluded.first_full_hour
+          WHERE excluded.first_full_hour < "HourlyAnalyticsCoverage".first_full_hour
         `;
       }
       return 204;
