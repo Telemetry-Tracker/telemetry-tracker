@@ -10,6 +10,7 @@ import { WebAnalyticsSettingsEditor } from "./WebAnalyticsSettingsEditor";
 import { completeAnalyticsDays, parseWebAnalyticsRange, webAnalyticsWindow, type WebAnalyticsReport, type WebAnalyticsSettings } from "./model";
 import { analyticsSettingsValidator } from "./settings-validation";
 
+vi.mock("./daily-unique/load", () => ({ loadDailyUniqueSettings: vi.fn(async () => ({ state: "forbidden" })) }));
 vi.mock("./server", () => ({ loadWebAnalytics: vi.fn() }));
 vi.mock("./server/load", () => ({ loadServerCounts: vi.fn() }));
 vi.mock("./actions", () => ({ saveWebAnalyticsSettings: vi.fn() }));
