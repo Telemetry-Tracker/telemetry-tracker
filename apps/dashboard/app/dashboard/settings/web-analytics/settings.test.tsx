@@ -6,6 +6,11 @@ import { fetchServerCounts } from "../../web-analytics/server/load";
 import { saveServerCountSettings, updateServerCountCredential } from "../../web-analytics/server/actions";
 import { settingsNavGroups } from "@/app/components/dashboard/settings/SettingsNav";
 
+import { loadScopeMappings } from "./scope/load";
+import { fetchDashboardNavScope } from "@/lib/dashboard-workspace-request";
+vi.mock("./scope/load", () => ({ loadScopeMappings: vi.fn() }));
+vi.mock("@/lib/dashboard-workspace-request", () => ({ fetchDashboardNavScope: vi.fn() }));
+
 vi.mock("../../web-analytics/server", () => ({ activeAnalyticsProject: vi.fn(), fetchAnalytics: vi.fn() }));
 vi.mock("../../web-analytics/server/load", () => ({ fetchServerCounts: vi.fn() }));
 vi.mock("../../web-analytics/server/actions", () => ({ saveServerCountSettings: vi.fn(), updateServerCountCredential: vi.fn() }));
@@ -26,6 +31,8 @@ beforeEach(() => {
     close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
   });
   vi.mocked(activeAnalyticsProject).mockResolvedValue(project);
+  vi.mocked(loadScopeMappings).mockResolvedValue({ state: "ready", mappings: { browser: [], server: [] } });
+  vi.mocked(fetchDashboardNavScope).mockResolvedValue({ apps: ["Website"], environments: ["production"] });
   vi.mocked(fetchAnalytics).mockResolvedValue(Response.json(browserConfig));
   vi.mocked(fetchServerCounts).mockResolvedValue(Response.json(serverConfig));
 });
@@ -41,6 +48,14 @@ describe("dedicated Web Analytics settings", () => {
     expect(fetchServerCounts).toHaveBeenCalledExactlyOnceWith(project, "/settings");
     expect(screen.queryByLabelText("New server credential")).toBeNull();
     expect(updateServerCountCredential).not.toHaveBeenCalled();
+  });
+
+  it("shows a harmless notice when the mapping API is not installed yet", async () => {
+    vi.mocked(loadScopeMappings).mockResolvedValue({ state: "unavailable" });
+    await show();
+    expect(screen.getByText("App and Environment mappings aren’t available on this installation yet.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save mappings" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Save server settings" })).toBeTruthy();
   });
 
   it("paginates 111 rows and filters on ID, label and category; edit is staged, ID immutable", async () => {
@@ -96,6 +111,8 @@ describe("dedicated Web Analytics settings", () => {
     expect(screen.queryByRole("button", { name: "Save settings" })).toBeNull();
     expect(screen.queryByRole("button", { name: /credential/i })).toBeNull();
     expect(screen.getByText("Only a project owner can change collection settings.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "App and Environment mappings" })).toBeNull();
+    expect(loadScopeMappings).not.toHaveBeenCalled();
     cleanup();
     vi.clearAllMocks();
     render(await Page({ searchParams: Promise.resolve({ project: project.organizationId }) }));
