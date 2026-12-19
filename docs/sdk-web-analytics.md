@@ -26,6 +26,28 @@ void analytics.recordPageView("home");
 - Network or non-204 results fail silently if the promise is ignored; the client does not retry, replay or queue consent-denied visits. `accepted` indicates an acknowledgement from the collector, not unique visitors or guaranteed inclusion in an aggregate. Your CSP must allow the TT API origin in `connect-src`. The receiver must allow the site's origin, including any loopback preview you intentionally configure.
 - The site's consent/enablement policy is required; the SDK doesn't grant permission or modify the site's existing banner. Don't silently include the pilot in a non-consented analytics lane.
 
+## No-build browser integration
+
+If you do not use a package manager, send the same two-field request from site-owned JavaScript. Call it only after the view is displayed and your site's analytics policy explicitly allows it.
+
+```js
+function reportHomeView(policyAllowsAnalytics) {
+  if (policyAllowsAnalytics !== true) return;
+  return fetch("https://api.example.com/api/v1/web-analytics/collect", {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=UTF-8" },
+    mode: "cors",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    redirect: "error",
+    keepalive: true,
+    body: JSON.stringify({ projectId: "867d65da-f90d-44be-bddb-4efbce8eef14", routeId: "home" }),
+  }).catch(() => undefined);
+}
+```
+
+Replace the example API origin and public project ID. The route ID is the configured logical label, not a path or URL. Use your existing CSP and consent setup; this snippet installs no listeners and does not infer a view from navigation.
+
 ## Opt-in Tacko pilot (sample only)
 
 [The sample](examples/tacko-web-analytics-pilot.mjs) maps six exact public paths to route IDs; nothing is sent for checkout, account, admin, arbitrary guides or query-derived data. Use the existing Tacko analytics consent state and an **independent feature flag, false by default**. Do not add a new banner, move hosts, use a live API key, or modify existing analytics. No production integration has been enabled by this sample.

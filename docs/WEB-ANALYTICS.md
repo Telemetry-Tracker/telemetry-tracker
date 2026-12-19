@@ -10,6 +10,8 @@ Web Analytics is a Telemetry Tracker module for measuring page views on websites
 4. Configure the browser client with the project's visible ID and your Telemetry Tracker API URL. Never supply a private API key. Call it for confirmed page views using the configured route IDs. For client-side navigation, call it once per accepted route transition; do not track prefetches, failed navigations, or repeated component renders.
 5. Enable analytics. Open an allowed page, then check today's count in the dashboard. UTC dates determine the day buckets.
 
+Use the [browser SDK and Tacko.io pilot example](./sdk-web-analytics.md) for copy-ready integration and consent handling.
+
 Signed-in users with project-wide read access can view the totals and top routes. Only the organization owner can enable analytics or change its origins and route list. Report data is not public.
 
 ## What this measures
