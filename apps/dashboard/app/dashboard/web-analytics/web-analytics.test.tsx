@@ -6,6 +6,7 @@ import { loadWebAnalytics } from "./server";
 import { loadServerCounts } from "./server/load";
 import { OverviewWebAnalytics } from "./OverviewWebAnalytics";
 import { saveWebAnalyticsSettings } from "./actions";
+import { WebAnalyticsSettingsEditor } from "./WebAnalyticsSettingsEditor";
 import { completeAnalyticsDays, parseWebAnalyticsRange, webAnalyticsWindow, type WebAnalyticsReport, type WebAnalyticsSettings } from "./model";
 import { analyticsSettingsValidator } from "./settings-validation";
 
@@ -30,7 +31,7 @@ const report: WebAnalyticsReport = {
 
 async function show(value: Awaited<ReturnType<typeof loadWebAnalytics>>, days?: string) {
   vi.mocked(loadWebAnalytics).mockResolvedValue(value);
-  vi.mocked(loadServerCounts).mockResolvedValue({ state: value.state === "forbidden" ? "forbidden" : "failure" });
+  vi.mocked(loadServerCounts).mockResolvedValue(value.state === "forbidden" ? { state: "forbidden", project } : { state: "failure" });
   return render(await Page({ searchParams: Promise.resolve({ days }) }));
 }
 
@@ -46,14 +47,15 @@ describe("Web Analytics report", () => {
     expect(webAnalyticsWindow(7, new Date("2026-03-01T22:00:00-03:00"))).toEqual({ from: "2026-02-24", to: "2026-03-02" });
   });
 
-  it("shows pageviews, ordered allowlisted routes, daily values and owner controls", async () => {
+  it("shows pageviews, ordered allowlisted routes, daily values and a settings link", async () => {
     await show({ state: "ready", project, settings: config, report }, "7");
     expect(loadWebAnalytics).toHaveBeenLastCalledWith(7, { from: expect.any(String), to: expect.any(String) });
     expect(screen.getByText("127")).toBeTruthy();
     expect(screen.getByRole("link", { name: "7 days" }).getAttribute("aria-current")).toBe("page");
     expect(within(screen.getByRole("region", { name: "Top routes" })).getAllByRole("listitem").map((item) => item.textContent?.split(/\d/)[0])).toEqual(["HomepageWebsite", "LearnGuides"]);
     expect(screen.getByText("Daily values")).toBeTruthy();
-    expect(screen.getByText("Collection settings")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Collection settings" }).getAttribute("href")).toBe(`/dashboard/settings/web-analytics?project=${project.id}#browser-collection`);
+    expect(screen.queryByRole("button", { name: "Save settings" })).toBeNull();
     expect(screen.queryByText("Not visited")).toBeNull();
     expect(screen.queryByText("Unique visitors")).toBeNull();
   });
@@ -91,16 +93,13 @@ describe("Web Analytics report", () => {
 
   it("submits only editable settings with the active project, and announces the result", async () => {
     vi.mocked(saveWebAnalyticsSettings).mockResolvedValue({ ok: true, settings: config });
-    await show({ state: "disabled", project, settings: { ...config, enabled: false } });
-    const details = screen.getByText("Collection settings").closest("details")!;
-    expect(details.open).toBe(false);
-    fireEvent.click(details.querySelector("summary")!);
+    render(<WebAnalyticsSettingsEditor projectId={project.id} settings={{ ...config, enabled: false }} />);
     fireEvent.click(screen.getByRole("checkbox", { name: /Enable collection/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Settings saved."));
+    await waitFor(() => expect(screen.getByText("Settings saved.")).toBeTruthy());
     expect(saveWebAnalyticsSettings).toHaveBeenCalledWith(project.id, {
       enabled: true, allowedOrigins: config.allowedOrigins, routes: config.routes,
-    });
+    }, { enabled: false, allowedOrigins: config.allowedOrigins, routes: config.routes });
   });
 });
 

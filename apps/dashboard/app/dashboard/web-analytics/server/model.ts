@@ -3,12 +3,12 @@ import { z } from "zod";
 export const SERVER_COUNTS_PATH = "/dashboard/web-analytics/server";
 export const MAX_SERVER_ROUTES = 160;
 const displayText = (limit: number) => z.string().min(1).max(limit).regex(/^[\p{L}\p{M}\p{N} _&-]+$/u);
-const routeSchema = z.object({
+export const serverCountRouteValidator = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
   label: displayText(64),
   category: displayText(32),
 }).strict();
-const routes = z.array(routeSchema).max(MAX_SERVER_ROUTES);
+const routes = z.array(serverCountRouteValidator).max(MAX_SERVER_ROUTES);
 export const settingsInputSchema = z.object({ enabled: z.boolean(), routes }).strict().superRefine((data, ctx) => {
   if (new Set(data.routes.map((route) => route.id)).size !== data.routes.length)
     ctx.addIssue({ code: "custom", path: ["routes"], message: "Route IDs must be unique." });
@@ -28,7 +28,7 @@ export const reportSchema = z.object({
   from: date, to: date, totals: z.object({ documentRequests }),
   daily: z.array(z.object({ day: date, documentRequests })).max(90),
   // Retained historical routes may coexist with the current 160 entries. Do not truncate.
-  routes: z.array(routeSchema.extend({ documentRequests })),
+  routes: z.array(serverCountRouteValidator.extend({ documentRequests })),
   retentionDays: z.literal(90),
 });
 export const credentialSchema = z.object({

@@ -4,6 +4,7 @@ import Page from "./page";
 import { loadServerCounts } from "./load";
 import { loadWebAnalytics } from "../server";
 import { saveServerCountSettings, updateServerCountCredential } from "./actions";
+import { ServerCountSettingsEditor } from "./Settings";
 import { reportSchema, settingsInputSchema, settingsSchema, type ServerCountSettings, type ServerCountReport } from "./model";
 
 vi.mock("../server", () => ({ loadWebAnalytics: vi.fn() }));
@@ -41,6 +42,8 @@ it("renders an isolated server report with UTC dates and distinct source navigat
   expect(screen.getByText(/These are separate measurements, never added together/)).toBeTruthy();
   expect(screen.getAllByText("126")).toHaveLength(3);
   expect(screen.queryByText("Total pageviews")).toBeNull();
+  expect(screen.getByRole("link", { name: "Collection settings" }).getAttribute("href")).toBe(`/dashboard/settings/web-analytics?project=${project.id}#server-collection`);
+  expect(screen.queryByRole("button", { name: /credential/i })).toBeNull();
 });
 
 it("does not give a non-owner controls, and shows retained counts while paused", async () => {
@@ -60,8 +63,7 @@ it("keeps unavailable measurements distinct from zero", async () => {
 it("confirms rotation and revocation, then removes the one-time token when dismissed", async () => {
   const token = `TTDOC1.${project.id}.${"x".repeat(43)}`;
   vi.mocked(updateServerCountCredential).mockResolvedValueOnce({ ok: true, token }).mockResolvedValueOnce({ ok: true });
-  await show({ state: "ready", project, settings: config, report });
-  fireEvent.click(screen.getByText("Server collection settings", { selector: "summary" }));
+  render(<ServerCountSettingsEditor projectId={project.id} settings={config} />);
   fireEvent.click(screen.getByRole("button", { name: "Rotate credential" }));
   expect(updateServerCountCredential).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Confirm rotation" }));
@@ -80,19 +82,19 @@ it("confirms rotation and revocation, then removes the one-time token when dismi
 it("writes only the server enablement and fixed routes", async () => {
   const paused = { ...config, enabled: false };
   vi.mocked(saveServerCountSettings).mockResolvedValue({ ok: true, settings: config });
-  await show({ state: "ready", project, settings: paused, report });
-  fireEvent.click(screen.getByText("Server collection settings", { selector: "summary" }));
+  render(<ServerCountSettingsEditor projectId={project.id} settings={paused} />);
   fireEvent.click(screen.getByRole("checkbox", { name: /Enable server document collection/ }));
   fireEvent.click(screen.getByRole("button", { name: "Save server settings" }));
   await waitFor(() => expect(screen.getByText("Server collection settings saved.")).toBeTruthy());
-  expect(saveServerCountSettings).toHaveBeenCalledWith(project.id, { enabled: true, routes: config.routes });
+  expect(saveServerCountSettings).toHaveBeenCalledWith(project.id, { enabled: true, routes: config.routes }, { enabled: false, routes: config.routes });
 });
 
 
 it("separates the installation switch and permits revocation without enabling or rotating", async () => {
   await show({ state: "ready", project, settings: { ...config, available: false, enabled: false }, report });
   expect(screen.getByText("Retained counts · intake unavailable")).toBeTruthy();
-  fireEvent.click(screen.getByText("Server collection settings", { selector: "summary" }));
+  cleanup();
+  render(<ServerCountSettingsEditor projectId={project.id} settings={{ ...config, available: false, enabled: false }} />);
   expect((screen.getByRole("checkbox", { name: /Enable server document collection/ }) as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByRole("button", { name: "Rotate credential" }) as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByRole("button", { name: "Revoke credential" }) as HTMLButtonElement).disabled).toBe(false);
@@ -113,6 +115,7 @@ it("supports 160 allowed route IDs and renders retained historical routes withou
   expect(result.getAllByRole("listitem")).toHaveLength(161);
   expect(result.getByText("Page 160")).toBeTruthy();
   expect(result.getByText("Old page")).toBeTruthy();
-  fireEvent.click(screen.getByText("Server collection settings", { selector: "summary" }));
+  cleanup();
+  render(<ServerCountSettingsEditor projectId={project.id} settings={settings} />);
   expect((screen.getByRole("button", { name: "Add route" }) as HTMLButtonElement).disabled).toBe(true);
 });
