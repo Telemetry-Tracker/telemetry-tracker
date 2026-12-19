@@ -24,6 +24,23 @@ export function serverRequestInstallBatchLimit(raw = process.env.TT_SERVER_REQUE
   return limit <= 120 ? limit : null;
 }
 
+const canonicalProjectId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+type ProjectScope = "all" | ReadonlySet<string> | null;
+
+/** Unset deliberately opens installation eligibility; any invalid explicit setting closes it. */
+export function serverRequestInstallProjectScope(raw = process.env.TT_SERVER_REQUEST_COUNTS_ALLOWED_PROJECT_IDS): ProjectScope {
+  if (raw === undefined) return "all";
+  // At most eight 36-character IDs plus seven separators.
+  if (!raw || raw.length > 295) return null;
+  const ids = raw.split(",");
+  if (ids.length > 8 || ids.some(id => !canonicalProjectId.test(id)) || new Set(ids).size !== ids.length) return null;
+  return new Set(ids);
+}
+
+export function projectEligibleForServerRequests(scope: ProjectScope, projectId: string): boolean {
+  return scope === "all" || (scope?.has(projectId.toLowerCase()) ?? false);
+}
+
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 export function issueServerRequestCredential(projectId: string): { token: string; digest: string } {
   const token = `TTDOC1.${projectId.toLowerCase()}.${randomBytes(32).toString("base64url")}`;
