@@ -1,10 +1,13 @@
 import { ChartNoAxesColumn, LockKeyhole, ShieldCheck } from "lucide-react";
 import { PageTitle } from "@/app/components/PageTitle";
 import { isAllProjects } from "@/lib/dashboard-project-scope";
+import { HourlyWebAnalyticsDashboard } from "./HourlyWebAnalyticsDashboard";
+import { AnalyticsPeriodNav } from "./AnalyticsPeriodNav";
+import { HOURLY_PERIOD } from "./hourly-model";
 import { WorkspaceWebAnalyticsDashboard } from "./WorkspaceWebAnalyticsDashboard";
 import { Button } from "@/app/components/ui/shadcn/button";
 import {
-  explicitAnalyticsDays, parseWebAnalyticsRange, webAnalyticsRanges, webAnalyticsWindow, type AnalyticsQuery,
+  explicitAnalyticsDays, parseWebAnalyticsRange, webAnalyticsWindow, type AnalyticsQuery,
 } from "./model";
 import { loadWebAnalytics } from "./server";
 import { loadServerCounts } from "./server/load";
@@ -17,6 +20,7 @@ export default async function WebAnalyticsDashboard({ query, initialSource }: {
   query: AnalyticsQuery; initialSource?: Measurement;
 }) {
   if (isAllProjects(query.projectScope)) return WorkspaceWebAnalyticsDashboard({ query, initialSource });
+  if (query.period === HOURLY_PERIOD) return HourlyWebAnalyticsDashboard({ query, initialSource });
   const range = parseWebAnalyticsRange(query.days);
   const window = explicitAnalyticsDays(query);
   const reportWindow = window ?? webAnalyticsWindow(range);
@@ -42,15 +46,7 @@ export default async function WebAnalyticsDashboard({ query, initialSource }: {
   return (
     <div className="space-y-4 pb-8">
       <PageTitle title="Web Analytics" context={project ? `${project.name} · All websites configured for this project` : "Project-wide website measurement"} actions={
-        project && !forbidden ? <nav aria-label="Web Analytics date range" className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1">
-          {webAnalyticsRanges.map((item) => (
-            <a key={item} href={`${measurements[source].href}?days=${item}${source === "browser" ? "&source=browser" : ""}`}
-              aria-current={!window && range === item ? "page" : undefined}
-              className={`rounded-md px-2.5 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${!window && range === item ? "bg-brand-soft text-brand" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
-              {item} days
-            </a>
-          ))}
-        </nav> : undefined
+        project && !forbidden ? <AnalyticsPeriodNav source={source} current={window ? undefined : range} /> : undefined
       } />
       {!noProject && !forbidden && <>
         {window && <p className="pl-1 text-xs text-muted-foreground">Overview range: {window.from} to {window.to} (UTC)</p>}
