@@ -49,8 +49,8 @@ export function isExactWebAnalyticsOrigin(raw: string): boolean {
 export const routeId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/).refine((value) => value === value.trim());
 const plainLabel = (max: number) => z.string().min(1).max(max)
   .refine((value) => value === value.trim() && /^[\p{L}\p{M}\p{N} _&-]+$/u.test(value));
-const route = z.object({ id: routeId, label: plainLabel(64), category: plainLabel(32) }).strict();
-export const routes = z.array(route).max(WEB_ANALYTICS_MAX_ROUTES);
+export const webAnalyticsRoute = z.object({ id: routeId, label: plainLabel(64), category: plainLabel(32) }).strict();
+export const routes = z.array(webAnalyticsRoute).max(WEB_ANALYTICS_MAX_ROUTES);
 const origins = z.array(z.string().refine(isExactWebAnalyticsOrigin)).max(WEB_ANALYTICS_MAX_ORIGINS);
 
 export const webAnalyticsSettingsInput = z.object({ enabled: z.boolean(), allowedOrigins: origins, routes }).strict()
@@ -58,7 +58,7 @@ export const webAnalyticsSettingsInput = z.object({ enabled: z.boolean(), allowe
     new Set(s.routes.map((r) => r.id)).size === s.routes.length &&
     (!s.enabled || (s.allowedOrigins.length > 0 && s.routes.length > 0)));
 export const webAnalyticsCollectInput = z.object({ projectId: z.string().uuid(), routeId }).strict();
-export type WebAnalyticsRoute = z.infer<typeof route>;
+export type WebAnalyticsRoute = z.infer<typeof webAnalyticsRoute>;
 
 export function parseWebAnalyticsRoutes(value: unknown): WebAnalyticsRoute[] {
   const parsed = routes.safeParse(value);

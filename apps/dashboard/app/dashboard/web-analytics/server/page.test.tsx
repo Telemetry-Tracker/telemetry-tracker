@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import Page from "./page";
 import { loadServerCounts } from "./load";
 import { saveServerCountSettings, updateServerCountCredential } from "./actions";
-import type { ServerCountSettings, ServerCountReport } from "./model";
+import { reportSchema, settingsInputSchema, settingsSchema, type ServerCountSettings, type ServerCountReport } from "./model";
 
 vi.mock("./load", () => ({ loadServerCounts: vi.fn() }));
 vi.mock("./actions", () => ({ saveServerCountSettings: vi.fn(), updateServerCountCredential: vi.fn() }));
@@ -93,4 +93,23 @@ it("separates the installation switch and permits revocation without enabling or
   expect((screen.getByRole("checkbox", { name: /Enable server document collection/ }) as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByRole("button", { name: "Rotate credential" }) as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByRole("button", { name: "Revoke credential" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("supports 160 allowed route IDs and renders retained historical routes without truncation", async () => {
+  const routes = Array.from({ length: 160 }, (_, i) => ({ id: `page_${i + 1}`, label: `Page ${i + 1}`, category: "Website" }));
+  const settings = { ...config, routes };
+  const fullReport = { ...report, routes: [
+    ...routes.map(route => ({ ...route, documentRequests: 1 })),
+    { id: "old_page", label: "Old page", category: "Other", documentRequests: 1 },
+  ] };
+  expect(settingsSchema.parse(settings).routes).toHaveLength(160);
+  expect(settingsInputSchema.safeParse({ enabled: true, routes: [...routes, config.routes[0]] }).success).toBe(false);
+  expect(reportSchema.parse(fullReport).routes).toHaveLength(161);
+  await show({ state: "ready", project, settings, report: fullReport });
+  const result = within(screen.getByRole("region", { name: "HTTP document requests" }));
+  expect(result.getAllByRole("listitem")).toHaveLength(161);
+  expect(result.getByText("Page 160")).toBeTruthy();
+  expect(result.getByText("Old page")).toBeTruthy();
+  fireEvent.click(screen.getByText("Server collection settings", { selector: "summary" }));
+  expect((screen.getByRole("button", { name: "Add route" }) as HTMLButtonElement).disabled).toBe(true);
 });
