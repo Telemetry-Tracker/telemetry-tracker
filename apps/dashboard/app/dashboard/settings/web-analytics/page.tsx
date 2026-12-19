@@ -1,3 +1,5 @@
+import { loadDailyUniqueSettings } from "../../web-analytics/daily-unique-pilot/load";
+import { DailyUniqueSettingsStatus } from "../../web-analytics/daily-unique-pilot/Settings";
 import { ScopeSettingsPanel } from "./scope/Panel";
 import type { Metadata } from "next";
 import { PageTitle } from "@/app/components/PageTitle";
@@ -32,9 +34,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
   const { project: expected } = await searchParams;
   const project = await activeAnalyticsProject().catch(() => null);
   const mismatch = expected !== undefined && expected !== project?.id;
-  const [browser, server] = project && !mismatch ? await Promise.all([
+  const [browser, server, pilot] = project && !mismatch ? await Promise.all([
     readSettings(() => fetchAnalytics(project, "settings"), browserSchema),
     readSettings(() => fetchServerCounts(project, "/settings"), serverSchema),
+    loadDailyUniqueSettings(project),
   ]) : [];
   return <div className="space-y-4 pb-8">
     <PageTitle title="Web Analytics collection settings" context={project && !mismatch ? project.name : undefined}
@@ -44,6 +47,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
     </p> : <>
       <p className="text-sm text-muted-foreground">Browser pageviews and server document requests have separate collection settings and route allowlists.</p>
       {await ScopeSettingsPanel({ project, browser, server })}
+      {pilot?.state === "ready" && <DailyUniqueSettingsStatus settings={pilot.settings} projectId={project.id} />}
       {browser?.state === "ready" && browser.settings.canManageSettings
         ? <WebAnalyticsSettingsEditor key={`browser-${project.id}`} projectId={project.id} settings={browser.settings} />
         : <Unavailable id="browser-collection" title="Browser collection settings" state={browser?.state ?? "failure"} />}
