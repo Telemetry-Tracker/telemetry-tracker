@@ -1,3 +1,5 @@
+import { ScopedAnalyticsDashboard } from "./ScopedAnalyticsDashboard";
+import { analyticsScopeQuery } from "./scope-model";
 import { ChartNoAxesColumn, LockKeyhole, ShieldCheck } from "lucide-react";
 import { PageTitle } from "@/app/components/PageTitle";
 import { isAllProjects } from "@/lib/dashboard-project-scope";
@@ -19,6 +21,22 @@ import { browserReading, measurements, serverChart, serverReading, type Measurem
 export default async function WebAnalyticsDashboard({ query, initialSource }: {
   query: AnalyticsQuery; initialSource?: Measurement;
 }) {
+  const scoped = analyticsScopeQuery(query);
+  if (scoped.state !== "all" && (scoped.state === "invalid" || isAllProjects(query.projectScope))) {
+    const source = initialSource ?? "browser";
+    const params = new URLSearchParams();
+    if (isAllProjects(query.projectScope)) params.set("projectScope", "all");
+    if (query.period === HOURLY_PERIOD) params.set("period", HOURLY_PERIOD);
+    else if (typeof query.days === "string") params.set("days", query.days);
+    return <div className="space-y-4">
+      <PageTitle title="Web Analytics" />
+      <section role="alert" className="rounded-xl border border-border bg-card p-5">
+        <p>{scoped.state === "invalid" ? "App or Env filter is invalid." : "App and Env filters require a single project."} No project-wide totals are shown in place of a filtered report.</p>
+        <a className="mt-2 inline-block text-sm text-brand hover:underline" href={`${measurements[source].href}?${params}`}>Clear App and Env filters</a>
+      </section>
+    </div>;
+  }
+  if (scoped.state === "scoped") return ScopedAnalyticsDashboard({ query, selectors:scoped.selectors, initialSource });
   if (isAllProjects(query.projectScope)) return WorkspaceWebAnalyticsDashboard({ query, initialSource });
   if (query.period === HOURLY_PERIOD) return HourlyWebAnalyticsDashboard({ query, initialSource });
   const range = parseWebAnalyticsRange(query.days);
