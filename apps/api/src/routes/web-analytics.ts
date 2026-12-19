@@ -1,3 +1,4 @@
+import { readScopedDailyAnalytics, readScopedHourlyAnalytics, splitAnalyticsScopeQuery } from "../lib/analytics-source-scope.js";
 import { Prisma } from "@prisma/client";
 import { projectEligibleForHourlyAnalytics, readCompletedHourlyReport, shiftUtcHours, utcHour } from "../lib/hourly-analytics.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -102,6 +103,20 @@ export async function webAnalyticsCollectorRoutes(app: FastifyInstance) {
         SELECT project_id, 'browser', CAST(${shiftUtcHours(hour, 1)} AS TIMESTAMPTZ) FROM counted_hour
         ON CONFLICT (project_id, source) DO NOTHING
       )` : Prisma.empty}
+      , scopes AS (
+        SELECT daily.project_id, m.app, m.environment FROM daily
+        JOIN "AnalyticsScopeMapping" m ON m.project_id = daily.project_id AND m.source = 'browser'
+          AND m.source_key = ${origin} AND m.starts_at <= CAST(${now} AS TIMESTAMPTZ)
+      ), scoped_units AS (
+        SELECT 'day' AS unit, CAST(${day} || 'T00:00:00Z' AS TIMESTAMPTZ) AS bucket
+        ${hourly ? Prisma.sql`UNION ALL SELECT 'hour', CAST(${hour} AS TIMESTAMPTZ)` : Prisma.empty}
+      ), attributed AS (
+        INSERT INTO "AnalyticsScopeBucket" (project_id, source, unit, bucket, app, environment, route_id, count)
+        SELECT project_id, 'browser', unit, bucket, app, environment, ${routeId}, 1 FROM scopes CROSS JOIN scoped_units
+        ORDER BY unit, bucket, app, environment
+        ON CONFLICT (project_id, source, unit, bucket, app, environment, route_id) DO UPDATE
+        SET count = "AnalyticsScopeBucket".count + 1
+      )
       SELECT project_id FROM daily
     `;
     if (!affected.length) return reply.code(403).send({ error: "Collection not allowed" });
@@ -148,6 +163,11 @@ export async function webAnalyticsManagementRoutes(app: FastifyInstance) {
     reply.header("Cache-Control", "private, no-store");
     const access = await requireProjectAccess(request, reply);
     if (!access) return;
+    const query = splitAnalyticsScopeQuery(request.query);
+    if (!query || (query.scope && Object.keys(query.unscoped).length)) return reply.code(400).send({ error: "Invalid hourly App or Env scope" });
+    if (query.scope) return reply.send(await readScopedHourlyAnalytics(
+      access.projectId, "browser", query.scope, projectEligibleForHourlyAnalytics(access.projectId),
+    ));
     return reply.send(await readCompletedHourlyReport(access.projectId, "browser"));
   });
 
@@ -178,8 +198,11 @@ export async function webAnalyticsManagementRoutes(app: FastifyInstance) {
     reply.header("Cache-Control", "private, no-store");
     const access = await requireProjectAccess(request, reply);
     if (!access) return;
-    const range = webAnalyticsReportRange(request.query, new Date());
+    const query = splitAnalyticsScopeQuery(request.query);
+    if (!query) return reply.code(400).send({ error: "Invalid App or Env scope" });
+    const range = webAnalyticsReportRange(query.unscoped, new Date());
     if (!range) return reply.code(400).send({ error: `Select a valid UTC date range within the latest ${WEB_ANALYTICS_RETENTION_DAYS} days` });
+    if (query.scope) return reply.send(await readScopedDailyAnalytics(access.projectId, "browser", query.scope, range));
     const where = { project_id: access.projectId, day: { gte: range.from, lte: range.to } };
     // One snapshot: a concurrent collection cannot make the daily and route totals disagree.
     const [dayRows, routeRows, settings] = await prisma.$transaction([

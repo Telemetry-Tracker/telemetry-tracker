@@ -15,6 +15,7 @@ export function CollectionStatus({ projectId, source, browser, server }: { proje
         <span aria-hidden> · </span>
         Server collection: {server?.available ? server.enabled ? "on" : "off" : "unavailable"}
       </p>
+      {collectionSource && <p className="mt-1 text-xs text-muted-foreground">Map App and Env in collection settings to filter newly tagged counts.</p>}
     </div>
     {collectionSource && <Button asChild size="sm" variant="outline"><a href={collectionSettingsHref(projectId, collectionSource)}>Collection settings</a></Button>}
   </section>;

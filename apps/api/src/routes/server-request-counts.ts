@@ -1,3 +1,4 @@
+import { readScopedDailyAnalytics, readScopedHourlyAnalytics, scopedServerCountSql, splitAnalyticsScopeQuery } from "../lib/analytics-source-scope.js";
 import { projectEligibleForHourlyAnalytics, readCompletedHourlyReport } from "../lib/hourly-analytics.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { OrgRole } from "@prisma/client";
@@ -81,7 +82,8 @@ export async function serverRequestIntakeRoutes(app: FastifyInstance) {
         ON CONFLICT (project_id, day, route_id) DO UPDATE
         SET document_requests = "ServerRequestDaily".document_requests + excluded.document_requests
       `;
-      if (batch.hourDate && projectEligibleForHourlyAnalytics(credential.projectId)) {
+      const hourly = projectEligibleForHourlyAnalytics(credential.projectId);
+      if (batch.hourDate && hourly) {
         await tx.$executeRaw`
           INSERT INTO "ServerRequestHourly" (project_id, hour, route_id, document_requests)
           SELECT ${credential.projectId}, CAST(${batch.hourDate} AS TIMESTAMPTZ), r."routeId", r.count
@@ -101,6 +103,7 @@ export async function serverRequestIntakeRoutes(app: FastifyInstance) {
           WHERE excluded.first_full_hour < "HourlyAnalyticsCoverage".first_full_hour
         `;
       }
+      await tx.$executeRaw(scopedServerCountSql(credential.projectId, batch.date, batch.hourDate, batch.counts, hourly));
       return 204;
     });
     if (status === 204) return reply.code(204).send();
@@ -136,6 +139,11 @@ export async function serverRequestManagementRoutes(app: FastifyInstance) {
     reply.header("Cache-Control", "private, no-store");
     const access = await requireProjectAccess(request, reply);
     if (!access) return;
+    const query = splitAnalyticsScopeQuery(request.query);
+    if (!query || (query.scope && Object.keys(query.unscoped).length)) return reply.code(400).send({ error: "Invalid hourly App or Env scope" });
+    if (query.scope) return reply.send(await readScopedHourlyAnalytics(
+      access.projectId, "server", query.scope, projectEligibleForHourlyAnalytics(access.projectId),
+    ));
     return reply.send(await readCompletedHourlyReport(access.projectId, "server"));
   });
 
@@ -186,8 +194,11 @@ export async function serverRequestManagementRoutes(app: FastifyInstance) {
     reply.header("Cache-Control", "private, no-store");
     const access = await requireProjectAccess(request, reply);
     if (!access) return;
-    const range = webAnalyticsReportRange(request.query, new Date());
+    const query = splitAnalyticsScopeQuery(request.query);
+    if (!query) return reply.code(400).send({ error: "Invalid App or Env scope" });
+    const range = webAnalyticsReportRange(query.unscoped, new Date());
     if (!range) return reply.code(400).send({ error: "Invalid UTC document count report range" });
+    if (query.scope) return reply.send(await readScopedDailyAnalytics(access.projectId, "server", query.scope, range));
     const where = { project_id: access.projectId, day: { gte: range.from, lte: range.to } };
     const [dayRows, routeRows, settings] = await prisma.$transaction([
       prisma.serverRequestDaily.groupBy({ by: ["day"], where, orderBy: { day: "asc" }, _sum: { document_requests: true } }),

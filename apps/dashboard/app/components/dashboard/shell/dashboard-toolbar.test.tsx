@@ -65,10 +65,15 @@ it.each([
   ["/dashboard/alerts", ""],
   ["/dashboard/notifications", ""],
   ["/dashboard/events/fixed-event", ""],
-])("keeps the same header and bell without irrelevant filters on %s", (path, query) => {
+])("keeps visible but inactive App/Env and the bell when filters do not apply on %s", (path, query) => {
   const toolbar = shell(path, query);
   expect(toolbar.getByRole("button", {name:"Notifications"})).toBeTruthy();
-  expect(toolbar.queryByRole("button", {name:/^App$|Environment|Project/})).toBeNull();
+  expect((toolbar.getByRole("button", {name:"App"}) as HTMLButtonElement).disabled).toBe(true);
+  expect((toolbar.getByRole("button", {name:"Environment"}) as HTMLButtonElement).disabled).toBe(true);
+  expect(toolbar.queryByRole("button", {name:/Project/})).toBeNull();
+  const status = query === "projectScope=all" ? "Workspace-wide" : path.includes("/dashboard/web-analytics") ? "Project-wide" : "Not used here";
+  expect(toolbar.getByText(status)).toBeTruthy();
+  expect(toolbar.getByRole("button", {name:"App"}).getAttribute("aria-describedby")).toBeTruthy();
   if (query === "projectScope=all") {
     fireEvent.click(toolbar.getByRole("button", {name:"Open navigation"}));
     expect(within(screen.getByRole("complementary")).queryByRole("button", {name:"Create"})).toBeNull();
