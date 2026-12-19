@@ -5,9 +5,9 @@ import { dailyUniqueReportSchema, dailyUniqueSettingsSchema } from "./model";
 
 type Project = NonNullable<Awaited<ReturnType<typeof activeAnalyticsProject>>>;
 
-export function fetchDailyUnique(project: Project, query: "settings" | URLSearchParams, init?: RequestInit) {
+function fetchDailyUnique(project: Project, query: "settings" | URLSearchParams) {
   const suffix = query === "settings" ? "/settings" : `?${query.toString()}`;
-  return dashboardApiFetch(`/api/v1/projects/${project.id}/daily-unique-visitors${suffix}`, init, {
+  return dashboardApiFetch(`/api/v1/projects/${project.id}/daily-unique-visitors${suffix}`, undefined, {
     projectIdOverride: project.id, organizationIdOverride: project.organizationId,
   });
 }
@@ -18,7 +18,10 @@ export async function loadDailyUniqueSettings(project: Project) {
     if (response.status === 401 || response.status === 403) return { state: "forbidden" } as const;
     if (response.status === 404) return { state: "unavailable" } as const;
     if (!response.ok) return { state: "error" } as const;
-    return { state: "ready", settings: dailyUniqueSettingsSchema.parse(await response.json()) } as const;
+    const settings = dailyUniqueSettingsSchema.parse(await response.json());
+    // Modern GET is owner-only and explicitly read-only. Do not treat a legacy non-owner shape as authorized.
+    if (!settings.canManageSettings && settings.readiness === undefined) return { state: "forbidden" } as const;
+    return { state: "ready", settings } as const;
   } catch { return { state: "error" } as const; }
 }
 

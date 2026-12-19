@@ -25,12 +25,36 @@ export const dailyUniqueReportSchema = z.object({
     ctx.addIssue({ code: "custom", path: ["days"], message: "Unexpected finalized UTC days." });
   }
 });
-export const dailyUniqueSettingsSchema = z.object({ available: z.boolean(), enabled: z.boolean(), canManageSettings: z.boolean() });
-export const dailyUniqueSettingsInputSchema = z.object({ enabled: z.boolean() }).strict();
+// Older servers have no authoritative readiness information. Keep that status distinct from active collection.
+export const dailyUniqueSettingsSchema = z.object({
+  available: z.boolean(),
+  enabled: z.boolean(),
+  canManageSettings: z.boolean(),
+  active: z.boolean().optional(),
+  readiness: z.enum(["ready", "pending", "unapproved"]).optional(),
+  firstEligibleDay: daySchema.nullable().optional(),
+});
 export type DailyUniqueSettings = z.infer<typeof dailyUniqueSettingsSchema>;
 export type DailyUniqueReport = z.infer<typeof dailyUniqueReportSchema>;
 export type DailyUniqueDay = z.infer<typeof entrySchema>;
-export type DailyUniqueSaveResult = { ok: true; settings: DailyUniqueSettings } | { ok: false; message: string };
+
+export function dailyUniqueIsActive(settings: DailyUniqueSettings) {
+  return settings.enabled && settings.active === true && settings.available && settings.readiness === "ready";
+}
+
+export function dailyUniqueCollectionStatus(settings: DailyUniqueSettings) {
+  if (dailyUniqueIsActive(settings)) return "on";
+  if (settings.readiness === "unapproved" || !settings.enabled || settings.readiness === "pending") return "off";
+  if (settings.active === false && settings.readiness === "ready" && settings.available && settings.firstEligibleDay) return "scheduled";
+  return "not confirmed";
+}
+
+export function dailyUniqueReadinessCopy(settings: DailyUniqueSettings) {
+  if (settings.readiness === "unapproved") return "Waiting for approval. Collection cannot start until approval is recorded.";
+  if (settings.readiness === "pending") return "Waiting for the hosting connection to confirm it is ready.";
+  if (settings.readiness === "ready" && settings.available && !settings.enabled) return "The hosting connection is ready. Collection is still off.";
+  return "Readiness has not been confirmed.";
+}
 
 export function finalizedUniqueWindow(range: WebAnalyticsRange, selected?: AnalyticsWindow | null, now = new Date()): AnalyticsWindow | null {
   const today = Date.parse(`${isoDay(now.getTime())}T00:00:00.000Z`);

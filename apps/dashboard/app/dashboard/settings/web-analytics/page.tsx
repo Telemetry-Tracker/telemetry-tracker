@@ -7,7 +7,7 @@ import { WEB_ANALYTICS_PATH, settingsSchema as browserSchema } from "../../web-a
 import { settingsSchema as serverSchema } from "../../web-analytics/server/model";
 import { WebAnalyticsSettingsEditor } from "../../web-analytics/WebAnalyticsSettingsEditor";
 import { ServerCountSettingsEditor } from "../../web-analytics/server/Settings";
-import { DailyUniqueSettingsEditor } from "../../web-analytics/daily-unique/Settings";
+import { DailyUniqueSettingsStatus } from "../../web-analytics/daily-unique/Settings";
 import { loadDailyUniqueSettings } from "../../web-analytics/daily-unique/load";
 
 export const dynamic = "force-dynamic";
@@ -50,8 +50,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
       {server?.state === "ready" && server.settings.canManageSettings
         ? <ServerCountSettingsEditor key={`server-${project.id}`} projectId={project.id} settings={server.settings} />
         : <Unavailable id="server-collection" title="Server collection settings" state={server?.state ?? "failure"} />}
-      {dailyUnique?.state === "ready" && dailyUnique.settings.canManageSettings &&
-        <DailyUniqueSettingsEditor key={`daily-unique-${project.id}`} projectId={project.id} settings={dailyUnique.settings} />}
+      {dailyUnique?.state === "ready" &&
+        <DailyUniqueSettingsStatus key={`daily-unique-${project.id}`} settings={dailyUnique.settings} />}
     </>}
   </div>;
 }
