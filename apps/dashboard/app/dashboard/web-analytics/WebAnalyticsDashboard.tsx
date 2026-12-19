@@ -9,8 +9,7 @@ import {
 import { loadWebAnalytics } from "./server";
 import { loadServerCounts } from "./server/load";
 import { WebAnalyticsReport } from "./WebAnalyticsReport";
-import { WebAnalyticsSettingsEditor } from "./WebAnalyticsSettingsEditor";
-import { ServerCountSettingsEditor } from "./server/Settings";
+import { CollectionStatus } from "./CollectionStatus";
 import { MeasurementCards } from "./MeasurementCards";
 import { browserReading, measurements, serverChart, serverReading, type Measurement } from "./measurement";
 
@@ -92,8 +91,7 @@ export default async function WebAnalyticsDashboard({ query, initialSource }: {
           <p>These are separate measurements, never added together. Neither counts people, sessions, or unique visitors. Daily aggregates are retained for 90 days.</p>
         </div>
       </details>
-      {project && browserSettings?.canManageSettings && <WebAnalyticsSettingsEditor key={`browser-${project.id}`} projectId={project.id} settings={browserSettings} />}
-      {project && serverSettings?.canManageSettings && <ServerCountSettingsEditor key={`server-${project.id}`} projectId={project.id} settings={serverSettings} />}
+      {project && !forbidden && <CollectionStatus projectId={project.id} source={source} browser={browserSettings} server={serverSettings} />}
     </div>
   );
 }
