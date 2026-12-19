@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { dashboardApiFetch } from "@/lib/dashboard-api";
 import { GET as scopeOptions } from "@/app/api/web-analytics/scope-options/route";
@@ -55,6 +55,8 @@ it("binds browser and server scoped daily requests to the same project and prese
   expect(clear).toContain(`from=${today()}&to=${today()}`);
   expect(clear).not.toContain("app=");
   expect(within(screen.getByRole("region",{name:"Top tagged routes"})).getByText("Home")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /UTC · 7 pageviews/ }), { detail: 1 });
+  expect(within(screen.getByRole("status")).getByText("7 pageviews")).toBeTruthy();
 });
 
 it("does not display unscoped data for filtered requests, even if an old API responds 200", async () => {
