@@ -9,6 +9,7 @@ import { DashboardEnvSelector } from "./DashboardEnvSelector";
 import type { OrgOption, ProjectOption } from "@/lib/dashboard-workspace-types";
 import type { AppNavSummary } from "@/lib/app-nav-summary-types";
 import type { ProjectNavSummary } from "@/lib/project-nav-summary-types";
+import { WebAnalyticsScopePickers, useWebAnalyticsScopeOptions } from "./WebAnalyticsScopePickers";
 
 export function NavScopePickers({
   organizations,
@@ -34,6 +35,11 @@ export function NavScopePickers({
   const pathname = usePathname() ?? "";
   const search = useSearchParams();
   const workspaceName = organizations.find(org => org.id === currentOrganizationId)?.name;
+  const analyticsOptions = useWebAnalyticsScopeOptions(pathname, search, currentProjectId, variant === "header");
+  if (analyticsOptions && (analyticsOptions.browser.length || analyticsOptions.server.length)) {
+    return <WebAnalyticsScopePickers path={pathname} search={search} options={analyticsOptions} />;
+  }
+
   if (variant === "sidebar") {
     return (
       <div className="flex flex-col gap-1.5">

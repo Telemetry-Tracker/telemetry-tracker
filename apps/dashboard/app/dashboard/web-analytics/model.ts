@@ -57,7 +57,7 @@ export function completeAnalyticsDays(from: string, to: string, now = new Date()
   return start <= end ? { from: dateOnly(start), to: dateOnly(end) } : null;
 }
 
-export type AnalyticsQuery = { period?: string | string[]; projectScope?: string | string[]; days?: string | string[]; source?: string | string[]; from?: string | string[]; to?: string | string[] };
+export type AnalyticsQuery = { app?: string | string[]; environment?: string | string[]; period?: string | string[]; projectScope?: string | string[]; days?: string | string[]; source?: string | string[]; from?: string | string[]; to?: string | string[] };
 export function explicitAnalyticsDays(query: AnalyticsQuery, now = new Date()): AnalyticsWindow | null {
   const { from, to } = query;
   if (typeof from !== "string" || typeof to !== "string" || !date.safeParse(from).success || !date.safeParse(to).success) return null;
