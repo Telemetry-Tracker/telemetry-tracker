@@ -4,11 +4,11 @@ import { prisma } from "../lib/db.js";
 import { canManageMembers } from "../lib/org-permissions.js";
 import { requireProjectAccess } from "./web-analytics.js";
 import {
-  createWebAnalyticsLimiter, parseWebAnalyticsRoutes, shiftUtcDays, utcDayString,
+  createWebAnalyticsLimiter, shiftUtcDays, utcDayString,
   SERVER_REQUEST_COUNTS_BATCH_PATH, WEB_ANALYTICS_RETENTION_DAYS, webAnalyticsReportRange,
 } from "../lib/web-analytics-config.js";
 import {
-  issueServerRequestCredential, parseServerRequestBatch, readServerRequestCredential, serverRequestDigestMatches,
+  issueServerRequestCredential, parseServerRequestBatch, parseServerRequestRoutes, readServerRequestCredential, serverRequestDigestMatches,
   projectEligibleForServerRequests, serverRequestInstallBatchLimit, serverRequestInstallProjectScope,
   serverRequestIntakeEnabled, serverRequestSettingsInput,
 } from "../lib/server-request-counts.js";
@@ -67,7 +67,7 @@ export async function serverRequestIntakeRoutes(app: FastifyInstance) {
         select: { batch_digest: true },
       });
       if (prior) return prior.batch_digest === batch.digest ? 204 : 409;
-      const labels = new Set(parseWebAnalyticsRoutes(settings.routes).map(entry => entry.id));
+      const labels = new Set(parseServerRequestRoutes(settings.routes).map(entry => entry.id));
       if (batch.counts.some(r => !labels.has(r.routeId))) return 403;
       await tx.serverRequestBatchReceipt.create({
         data: { project_id: credential.projectId, flush_id: batch.batchId, day: batch.date, batch_digest: batch.digest },
@@ -95,7 +95,7 @@ export async function serverRequestIntakeRoutes(app: FastifyInstance) {
 
 function settingsView(settings: { enabled: boolean; routes: unknown; token_digest: string | null } | null, role: OrgRole, available: boolean) {
   return {
-    enabled: settings?.enabled ?? false, routes: parseWebAnalyticsRoutes(settings?.routes),
+    enabled: settings?.enabled ?? false, routes: parseServerRequestRoutes(settings?.routes),
     tokenConfigured: !!settings?.token_digest, canManageSettings: canManageMembers(role), available,
   };
 }
@@ -120,7 +120,8 @@ export async function serverRequestManagementRoutes(app: FastifyInstance) {
     if (!access) return;
     return reply.send(settingsView(await prisma.serverRequestSettings.findUnique({ where: { project_id: access.projectId } }), access.role, available(access.projectId)));
   });
-  app.put<{ Params: { projectId: string } }>(`${MANAGED_PATH}/settings`, { bodyLimit: 16 * 1024 }, async (request, reply) => {
+  // 160 rows with the longest valid UTF-8 labels/categories fit within this settings-only cap.
+  app.put<{ Params: { projectId: string } }>(`${MANAGED_PATH}/settings`, { bodyLimit: 64 * 1024 }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const access = await requireOwner(request, reply);
     if (!access) return;
@@ -170,7 +171,7 @@ export async function serverRequestManagementRoutes(app: FastifyInstance) {
       const day = utcDayString(d);
       daily.push({ day, documentRequests: days.get(day) ?? 0 });
     }
-    const labels = new Map(parseWebAnalyticsRoutes(settings?.routes).map(r => [r.id, { ...r, documentRequests: 0 }]));
+    const labels = new Map(parseServerRequestRoutes(settings?.routes).map(r => [r.id, { ...r, documentRequests: 0 }]));
     for (const row of routeRows) {
       const id = row.route_id;
       const route = labels.get(id) ?? { id, label: id, category: "Other", documentRequests: 0 };

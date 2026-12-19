@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SERVER_COUNTS_PATH = "/dashboard/web-analytics/server";
-export const MAX_SERVER_ROUTES = 50;
+export const MAX_SERVER_ROUTES = 160;
 const displayText = (limit: number) => z.string().min(1).max(limit).regex(/^[\p{L}\p{M}\p{N} _&-]+$/u);
 const routeSchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
@@ -27,6 +27,7 @@ const documentRequests = z.number().int().nonnegative().safe();
 export const reportSchema = z.object({
   from: date, to: date, totals: z.object({ documentRequests }),
   daily: z.array(z.object({ day: date, documentRequests })).max(90),
+  // Retained historical routes may coexist with the current 160 entries. Do not truncate.
   routes: z.array(routeSchema.extend({ documentRequests })),
   retentionDays: z.literal(90),
 });

@@ -1,16 +1,25 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { routeId, routes, shiftUtcDays, utcDay, utcDayString, WEB_ANALYTICS_MAX_ROUTES } from "./web-analytics-config.js";
+import { routeId, shiftUtcDays, utcDay, utcDayString, webAnalyticsRoute, type WebAnalyticsRoute } from "./web-analytics-config.js";
+
+export const SERVER_REQUEST_MAX_ROUTES = 160;
+const SERVER_REQUEST_MAX_BATCH_ROUTES = 50;
+const serverRequestRoutes = z.array(webAnalyticsRoute).max(SERVER_REQUEST_MAX_ROUTES);
+
+export function parseServerRequestRoutes(value: unknown): WebAnalyticsRoute[] {
+  const parsed = serverRequestRoutes.safeParse(value);
+  return parsed.success ? parsed.data : [];
+}
 
 const tokenPattern = /^TTDOC1\.([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.([A-Za-z0-9_-]{43})$/;
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const input = z.object({
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   batchId: z.string().regex(uuidV4),
-  counts: z.array(z.object({ routeId, count: z.number().int().min(1).max(100_000) }).strict()).min(1).max(WEB_ANALYTICS_MAX_ROUTES),
+  counts: z.array(z.object({ routeId, count: z.number().int().min(1).max(100_000) }).strict()).min(1).max(SERVER_REQUEST_MAX_BATCH_ROUTES),
 }).strict().refine(value => new Set(value.counts.map(row => row.routeId)).size === value.counts.length);
 
-export const serverRequestSettingsInput = z.object({ enabled: z.boolean(), routes }).strict().refine(
+export const serverRequestSettingsInput = z.object({ enabled: z.boolean(), routes: serverRequestRoutes }).strict().refine(
   data => new Set(data.routes.map(r => r.id)).size === data.routes.length && (!data.enabled || data.routes.length > 0),
 );
 

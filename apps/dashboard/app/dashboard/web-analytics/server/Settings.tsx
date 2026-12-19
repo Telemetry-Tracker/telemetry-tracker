@@ -78,7 +78,7 @@ export function ServerCountSettingsEditor({ settings, projectId }: { settings: S
               <span>Enable server document collection<span className="block text-xs font-normal text-muted-foreground">Off by default. Configure and review your server counting setup before turning this on.</span></span>
             </label>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div><h3 className="text-sm font-medium">Allowed server route IDs</h3><p className="mt-1 text-xs text-muted-foreground">Use the same fixed IDs in your server allowlist. Do not enter URLs or user data.</p></div>
+              <div><h3 className="text-sm font-medium">Allowed server route IDs</h3><p className="mt-1 text-xs text-muted-foreground">Use the same fixed IDs in your server allowlist (up to {MAX_SERVER_ROUTES}). Do not enter URLs or user data.</p></div>
               <Button type="button" variant="outline" size="sm" disabled={rows.length >= MAX_SERVER_ROUTES}
                 onClick={() => setRows((before) => [...before, { key: nextRow.current++, id: "", label: "", category: "" }])}>Add route</Button>
             </div>

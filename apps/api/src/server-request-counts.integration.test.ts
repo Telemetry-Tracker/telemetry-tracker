@@ -8,9 +8,9 @@ import { prisma } from "./lib/db.js";
 import { hashPassword } from "./lib/password.js";
 import {
   analyticsIntakePath, oldestWebAnalyticsDay, redactCollectorNotFoundLog,
-  SERVER_REQUEST_COUNTS_BATCH_PATH, shiftUtcDays, utcDay, utcDayString,
+  SERVER_REQUEST_COUNTS_BATCH_PATH, shiftUtcDays, utcDay, utcDayString, webAnalyticsSettingsInput,
 } from "./lib/web-analytics-config.js";
-import { issueServerRequestCredential, parseServerRequestBatch, readServerRequestCredential } from "./lib/server-request-counts.js";
+import { issueServerRequestCredential, parseServerRequestBatch, parseServerRequestRoutes, readServerRequestCredential, serverRequestSettingsInput } from "./lib/server-request-counts.js";
 
 it("does not accept raw dimensions, altered windows or browser credentials", () => {
   const now = new Date("2026-12-19T23:59:58Z");
@@ -31,6 +31,26 @@ it("does not accept raw dimensions, altered windows or browser credentials", () 
   expect(analyticsIntakePath(`${SERVER_REQUEST_COUNTS_BATCH_PATH}?private=not-logged`)).toBe(SERVER_REQUEST_COUNTS_BATCH_PATH);
   expect(redactCollectorNotFoundLog(JSON.stringify({msg:`Route OPTIONS:${SERVER_REQUEST_COUNTS_BATCH_PATH}?private=not-logged not found`}) + "\n"))
     .not.toContain("private=");
+});
+
+const expandedRoutes = Array.from({ length: 161 }, (_, i) => ({
+  id: `page_${String(i + 1).padStart(3, "0")}`.padEnd(64, "x"),
+  label: "站".repeat(64), category: "頁".repeat(32),
+}));
+const fullAllowlist = expandedRoutes.slice(0, 160);
+const asCount = ({ id }: { id: string }) => ({ routeId: id, count: 1 });
+
+it("allows 160 server settings routes without widening browser settings or the 50-entry server batch", () => {
+  expect(serverRequestSettingsInput.safeParse({ enabled: true, routes: fullAllowlist }).success).toBe(true);
+  expect(serverRequestSettingsInput.safeParse({ enabled: true, routes: expandedRoutes }).success).toBe(false);
+  expect(serverRequestSettingsInput.safeParse({ enabled: true, routes: [...fullAllowlist.slice(1), fullAllowlist[1]] }).success).toBe(false);
+  expect(parseServerRequestRoutes(fullAllowlist)).toEqual(fullAllowlist);
+  expect(parseServerRequestRoutes(expandedRoutes)).toEqual([]);
+  expect(webAnalyticsSettingsInput.safeParse({ enabled: true, allowedOrigins: ["https://example.test"], routes: fullAllowlist }).success).toBe(false);
+  const now = new Date("2026-12-19T23:59:58Z");
+  const batch = { day: "2026-12-19", batchId: randomUUID(), counts: fullAllowlist.slice(0, 50).map(asCount) };
+  expect(parseServerRequestBatch(batch, now)?.counts).toHaveLength(50);
+  expect(parseServerRequestBatch({ ...batch, counts: fullAllowlist.slice(0, 51).map(asCount) }, now)).toBeNull();
 });
 
 describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("Server document counts through HTTP and PostgreSQL", () => {
@@ -150,6 +170,30 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("Server documen
     expect((await prisma.serverRequestSettings.findUniqueOrThrow({where:{project_id:otherProject}})).token_digest).toBeNull();
     await prisma.serverRequestDaily.deleteMany({where:{project_id:otherProject}});
   });
+
+  it("saves the full UTF-8 allowlist, accepts chunked counted routes, and retains all reported routes", async () => {
+    // Fresh app/limiter so prior scopes and rate-limit assertions remain independent.
+    await app.close();
+    app = await createApp();
+    const settings = { enabled: true, routes: fullAllowlist };
+    expect(Buffer.byteLength(JSON.stringify(settings))).toBeGreaterThan(16 * 1024);
+    expect((await request("PUT", `${base}/settings`, ownerId, { ...settings, routes: expandedRoutes })).statusCode).toBe(400);
+    expect((await request("PUT", `${base}/settings`, ownerId, settings)).statusCode).toBe(200);
+    expect((await request("GET", `${base}/settings`, viewerId)).json().routes).toEqual(fullAllowlist);
+    const { token } = (await request("POST", `${base}/credential`, ownerId)).json<{token:string}>();
+    expect((await collect(token, { day, batchId: randomUUID(), counts: fullAllowlist.slice(0,51).map(asCount) })).statusCode).toBe(400);
+    for (let cursor = 0; cursor < fullAllowlist.length; cursor += 50) {
+      expect((await collect(token, { day, batchId: randomUUID(), counts: fullAllowlist.slice(cursor, cursor + 50).map(asCount) })).statusCode).toBe(204);
+    }
+    expect((await collect(token, { day, batchId: randomUUID(), counts: [asCount(expandedRoutes[160])] })).statusCode).toBe(403);
+    const report = await request("GET", `${base}/report?from=${day}&to=${day}`, viewerId);
+    expect(report.statusCode).toBe(200);
+    const payload = report.json();
+    expect(payload.routes).toHaveLength(162); // Includes the two previously counted routes.
+    expect(payload.routes).toContainEqual({ ...fullAllowlist[159], documentRequests: 1 });
+    expect(payload.routes).toContainEqual({ id: "home", label: "home", category: "Other", documentRequests: 22 });
+    expect(payload.totals).toEqual({ documentRequests: 187 });
+  }, 30_000);
 
   it("holds only recent receipt IDs and deletes aged independent document rows", async () => {
     const oldest=oldestWebAnalyticsDay(today);
