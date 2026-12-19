@@ -288,6 +288,9 @@ model Project {
   web_analytics_daily WebAnalyticsDaily[]
   server_request_settings ServerRequestSettings?
   server_request_daily ServerRequestDaily[]
+  hourly_analytics_coverage HourlyAnalyticsCoverage[]
+  web_analytics_hourly WebAnalyticsHourly[]
+  server_request_hourly ServerRequestHourly[]
   server_request_batch_receipts ServerRequestBatchReceipt[]
 
   @@unique([organization_id, slug])
@@ -1110,4 +1113,38 @@ model McpRateBucket {
   key String @id
   window_start DateTime
   count Int
+}
+
+/// One UTC hour aggregate per project and configured logical route; no raw requests.
+model WebAnalyticsHourly {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  hour       DateTime @db.Timestamptz(0)
+  route_id   String   @db.VarChar(64)
+  pageviews BigInt
+
+  @@id([project_id, hour, route_id])
+  @@index([hour, project_id, route_id])
+}
+
+/// One UTC hour aggregate per project and configured logical route; no raw requests.
+model ServerRequestHourly {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  hour       DateTime @db.Timestamptz(0)
+  route_id   String   @db.VarChar(64)
+  document_requests BigInt
+
+  @@id([project_id, hour, route_id])
+  @@index([hour, project_id, route_id])
+}
+
+/// First fully observable UTC-hour boundary per source; no event timestamps.
+model HourlyAnalyticsCoverage {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  source     String   @db.VarChar(7)
+  first_full_hour DateTime @db.Timestamptz(0)
+
+  @@id([project_id, source])
 }

@@ -1,3 +1,4 @@
+import { parseServerRequestHour } from "./hourly-analytics.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { routeId, shiftUtcDays, utcDay, utcDayString, webAnalyticsRoute, type WebAnalyticsRoute } from "./web-analytics-config.js";
@@ -15,6 +16,7 @@ const tokenPattern = /^TTDOC1\.([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.([
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const input = z.object({
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  hour: z.string().optional(),
   batchId: z.string().regex(uuidV4),
   counts: z.array(z.object({ routeId, count: z.number().int().min(1).max(100_000) }).strict()).min(1).max(SERVER_REQUEST_MAX_BATCH_ROUTES),
 }).strict().refine(value => new Set(value.counts.map(row => row.routeId)).size === value.counts.length);
@@ -67,9 +69,13 @@ export function serverRequestDigestMatches(provided: string, stored: string | nu
 export function parseServerRequestBatch(body: unknown, now: Date) {
   const result = input.safeParse(body);
   if (!result.success) return null;
-  const { day, counts, batchId } = result.data;
+  const { day, hour, counts, batchId } = result.data;
   const date = new Date(`${day}T00:00:00Z`);
   if (!Number.isFinite(date.getTime()) || utcDayString(date) !== day || date > utcDay(now) || date < shiftUtcDays(utcDay(now), -2)) return null;
+  const hourDate = hour === undefined ? null : parseServerRequestHour(hour, day, now);
+  if (hour !== undefined && !hourDate) return null;
   const normalized = [...counts].sort((a,b) => a.routeId.localeCompare(b.routeId));
-  return { day, date, batchId, counts: normalized, digest: hash(JSON.stringify([day, normalized])) };
+  // Preserve the historical digest exactly for existing retries without an hour.
+  return { day, date, hourDate, batchId, counts: normalized,
+    digest: hash(JSON.stringify(hourDate ? [day, normalized, hour] : [day, normalized])) };
 }

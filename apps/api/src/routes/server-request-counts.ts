@@ -1,3 +1,4 @@
+import { projectEligibleForHourlyAnalytics, readCompletedHourlyReport, shiftUtcHours, utcHour } from "../lib/hourly-analytics.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { OrgRole } from "@prisma/client";
 import { prisma } from "../lib/db.js";
@@ -47,7 +48,8 @@ export async function serverRequestIntakeRoutes(app: FastifyInstance) {
     },
   }, async (request, reply) => {
     const credential = readServerRequestCredential(request.headers.authorization)!;
-    const batch = parseServerRequestBatch(request.body, new Date());
+    const now = new Date();
+    const batch = parseServerRequestBatch(request.body, now);
     if (!batch) return reply.code(400).send({ error: "Invalid document count batch" });
     const status = await prisma.$transaction(async tx => {
       // Serialize admission per project and guard against concurrent rotation or disables.
@@ -79,6 +81,20 @@ export async function serverRequestIntakeRoutes(app: FastifyInstance) {
         ON CONFLICT (project_id, day, route_id) DO UPDATE
         SET document_requests = "ServerRequestDaily".document_requests + excluded.document_requests
       `;
+      if (batch.hourDate && projectEligibleForHourlyAnalytics(credential.projectId)) {
+        await tx.$executeRaw`
+          INSERT INTO "ServerRequestHourly" (project_id, hour, route_id, document_requests)
+          SELECT ${credential.projectId}, CAST(${batch.hourDate} AS TIMESTAMPTZ), r."routeId", r.count
+          FROM jsonb_to_recordset(CAST(${JSON.stringify(batch.counts)} AS JSONB)) AS r("routeId" VARCHAR(64), count BIGINT)
+          ON CONFLICT (project_id, hour, route_id) DO UPDATE
+          SET document_requests = "ServerRequestHourly".document_requests + excluded.document_requests
+        `;
+        await tx.$executeRaw`
+          INSERT INTO "HourlyAnalyticsCoverage" (project_id, source, first_full_hour)
+          VALUES (${credential.projectId}, 'server', CAST(${shiftUtcHours(utcHour(now), 1)} AS TIMESTAMPTZ))
+          ON CONFLICT (project_id, source) DO NOTHING
+        `;
+      }
       return 204;
     });
     if (status === 204) return reply.code(204).send();
@@ -110,6 +126,13 @@ async function requireOwner(
 }
 
 export async function serverRequestManagementRoutes(app: FastifyInstance) {
+  app.get<{ Params: { projectId: string } }>(`${MANAGED_PATH}/hourly`, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const access = await requireProjectAccess(request, reply);
+    if (!access) return;
+    return reply.send(await readCompletedHourlyReport(access.projectId, "server"));
+  });
+
   const installLimit = serverRequestInstallBatchLimit();
   const scope = serverRequestInstallProjectScope();
   const available = (projectId: string) => installLimit !== null && serverRequestIntakeEnabled() &&
