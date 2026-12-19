@@ -34,7 +34,8 @@ import { registerStripeWebhookIfConfigured } from "./routes/stripe-webhook.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { mcpTokenRoutes } from "./routes/mcp-tokens.js";
 import { webAnalyticsCollectorRoutes, webAnalyticsManagementRoutes } from "./routes/web-analytics.js";
-import { isWebAnalyticsCollectorPath, redactCollectorNotFoundLog, WEB_ANALYTICS_COLLECT_PATH } from "./lib/web-analytics-config.js";
+import { analyticsIntakePath, redactCollectorNotFoundLog, SERVER_REQUEST_COUNTS_BATCH_PATH } from "./lib/web-analytics-config.js";
+import { serverRequestIntakeRoutes, serverRequestManagementRoutes } from "./routes/server-request-counts.js";
 
 const PAYLOAD_LIMIT = 200 * 1024; // 200 KB
 
@@ -47,7 +48,7 @@ export async function createApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: isTest ? false : {
       serializers: {
-        req(request) { return { method: request.method, url: isWebAnalyticsCollectorPath(request.url) ? WEB_ANALYTICS_COLLECT_PATH : redactCheckInSecrets(request.url ?? ""), id: request.id }; },
+        req(request) { return { method: request.method, url: analyticsIntakePath(request.url) ?? redactCheckInSecrets(request.url ?? ""), id: request.id }; },
         err(error) { return { type: error.name, message: redactCheckInSecrets(error.message ?? ""), stack: redactCheckInSecrets(error.stack ?? "") }; },
       },
       // Filter the serialized line too, including arbitrary log fields/messages.
@@ -62,6 +63,9 @@ export async function createApp(): Promise<FastifyInstance> {
   registerSecurityHeaders(app);
   // Dedicated read credentials never fall through to legacy unauthenticated reads.
   app.addHook("onRequest", async (request, reply) => {
+    if (/^Bearer\s+TTDOC1\./i.test(request.headers.authorization ?? "") && analyticsIntakePath(request.url) !== SERVER_REQUEST_COUNTS_BATCH_PATH) {
+      return reply.code(401).send({ error: "Document count credentials are accepted only on document count intake" });
+    }
     if (/^Bearer\s+tt_read_/i.test(request.headers.authorization ?? "") && request.url.split("?")[0] !== "/mcp") {
       return reply.code(401).send({ error: "Read tokens are accepted only on /mcp" });
     }
@@ -84,6 +88,7 @@ export async function createApp(): Promise<FastifyInstance> {
   });
   await app.register(signupStatsRoutes);
   await app.register(webAnalyticsCollectorRoutes);
+  await app.register(serverRequestIntakeRoutes);
 
   await app.register(
     async function publicSurface(f) {
@@ -157,6 +162,7 @@ export async function createApp(): Promise<FastifyInstance> {
       await f.register(apiRoutes);
       await f.register(projectDashboardRoutes);
       await f.register(webAnalyticsManagementRoutes);
+      await f.register(serverRequestManagementRoutes);
       await f.register(checkInManagementRoutes);
       await f.register(briefRoutes);
       await f.register(mcpTokenRoutes);
