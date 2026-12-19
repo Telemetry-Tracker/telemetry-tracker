@@ -1,3 +1,4 @@
+import { AnalyticsChartBars } from "./AnalyticsChartBars";
 import { ChartNoAxesColumn } from "lucide-react";
 import { countPartialHours, isPartialHourlyPoint, type HourlyReport } from "./hourly-model";
 import { measurements, type Measurement } from "./measurement";
@@ -23,29 +24,30 @@ export function HourlyReportChart({ report, source }: { report: HourlyReport; so
       </div>
       <p className="mt-2 text-xs text-muted-foreground">{showHour(report.from)} to {showHour(report.toExclusive)} UTC · Current hour excluded</p>
       {known < 24 && <p className="mt-2 text-sm text-muted-foreground">{known === 0 ? "No hourly measurements are available in this window." : `Partial coverage: ${known} of 24 completed hours have measurements.`}</p>}
-      <div className="mt-6 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2" aria-hidden="true">
+      <div className="mt-6 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
         <div className="flex h-44 flex-col justify-between pb-0.5 text-right text-xs tabular-nums text-muted-foreground">
           {Array.from(new Set([max, Math.floor(max / 2), 0])).map(tick => <span key={tick}>{number.format(tick)}</span>)}
         </div>
-        <div className="relative flex h-44 items-end gap-[2px] sm:gap-1">
-          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
-            {Array.from({ length: 5 }, (_, i) => <div key={i} className="border-t border-border" />)}
-          </div>
-          {report.points.map(point => {
-            const isPartial = isPartialHourlyPoint(point, report.availableFrom);
-            return <div key={point.hour} data-hour-state={point.count === null ? "unknown" : isPartial ? "partial" : point.count === 0 ? "zero" : "observed"}
-              title={`${showHour(point.hour)} UTC · ${point.count === null ? "No hourly data" : `${number.format(point.count)} ${measure}${isPartial ? " · Partially measured hour" : ""}`}`}
-              className={`relative z-10 min-w-0 flex-1 ${point.count === null ? "h-full border-b border-dashed border-muted-foreground/40" : "min-h-0.5 rounded-t"} ${isPartial ? "border border-dashed border-brand" : ""}`}
-              style={point.count === null
-                ? { backgroundImage: "repeating-linear-gradient(135deg, transparent, transparent 4px, color-mix(in srgb, var(--muted-foreground) 18%, transparent) 5px, transparent 6px)" }
-                : {
-                  height: `${100 * point.count / max}%`,
-                  backgroundImage: isPartial
-                    ? "repeating-linear-gradient(135deg, color-mix(in srgb, var(--brand) 64%, transparent), color-mix(in srgb, var(--brand) 64%, transparent) 3px, color-mix(in srgb, var(--brand) 28%, transparent) 3px, color-mix(in srgb, var(--brand) 28%, transparent) 6px)"
-                    : "linear-gradient(to top, color-mix(in srgb, var(--brand) 48%, transparent), var(--brand))",
-                }} />;
-          })}
-        </div>
+        <AnalyticsChartBars points={report.points.map(point => {
+          const isPartial = isPartialHourlyPoint(point, report.availableFrom);
+          return {
+            key: point.hour,
+            kind: "hour",
+            variant: point.count === null ? "unknown" : isPartial ? "partial" : point.count === 0 ? "zero" : "observed",
+            label: `${showHour(point.hour)} UTC`,
+            value: point.count === null ? "No hourly data" : `${number.format(point.count)} ${measure}`,
+            status: isPartial ? "Partially measured hour" : undefined,
+            className: `${point.count === null ? "h-full border-b border-dashed border-muted-foreground/40" : "min-h-0.5 rounded-t"} ${isPartial ? "border border-dashed border-brand" : ""}`,
+            style: point.count === null
+              ? { backgroundImage: "repeating-linear-gradient(135deg, transparent, transparent 4px, color-mix(in srgb, var(--muted-foreground) 18%, transparent) 5px, transparent 6px)" }
+              : {
+                height: `${100 * point.count / max}%`,
+                backgroundImage: isPartial
+                  ? "repeating-linear-gradient(135deg, color-mix(in srgb, var(--brand) 64%, transparent), color-mix(in srgb, var(--brand) 64%, transparent) 3px, color-mix(in srgb, var(--brand) 28%, transparent) 3px, color-mix(in srgb, var(--brand) 28%, transparent) 6px)"
+                  : "linear-gradient(to top, color-mix(in srgb, var(--brand) 48%, transparent), var(--brand))",
+              },
+          };
+        })} />
         <div className="col-start-2 flex justify-between gap-1 text-2xs tabular-nums text-muted-foreground">
           {tickSlots.map(index => <span key={index}>{time.format(Date.parse(report.points[index]!.hour))}</span>)}
         </div>

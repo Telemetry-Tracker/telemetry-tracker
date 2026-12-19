@@ -1,3 +1,4 @@
+import { AnalyticsChartBars } from "./AnalyticsChartBars";
 import { PageTitle } from "@/app/components/PageTitle";
 import { AnalyticsPeriodNav } from "./AnalyticsPeriodNav";
 import { HOURLY_PERIOD, countPartialHours } from "./hourly-model";
@@ -22,21 +23,21 @@ function ScopedDailyChart({ report, source }: { report: Daily; source: Measureme
     <section aria-label={`Tagged ${measurements[source].label.toLowerCase()} by day`} className="min-w-0 rounded-xl border border-border bg-card p-5">
       <h2 className="text-sm font-medium">{measurements[source].label} by day · Tagged only</h2>
       <p className="mt-1 text-xs text-muted-foreground">{shortDate(report.from)} to {shortDate(report.to)} (UTC)</p>
-      <div className="mt-6 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2" aria-hidden="true">
+      <div className="mt-6 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
         <div className="flex h-44 flex-col justify-between pb-0.5 text-right text-xs tabular-nums text-muted-foreground">
           {[...new Set([max, Math.floor(max / 2), 0])].map(tick => <span key={tick}>{number.format(tick)}</span>)}
         </div>
-        <div className="relative flex h-44 items-end gap-[2px] sm:gap-1">
-          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
-            {Array.from({ length: 5 }, (_, i) => <div key={i} className="border-t border-border" />)}
-          </div>
-          {report.points.map(point => <div key={point.date} data-day-state={point.count === null ? "unknown" : "observed"}
-            title={`${shortDate(point.date)} UTC · ${point.count === null ? "No tagged data" : number.format(point.count)}`}
-            className={`relative z-10 min-w-0 flex-1 ${point.count === null ? "h-full border-b border-dashed border-muted-foreground/40" : "min-h-0.5 rounded-t"}`}
-            style={point.count === null
-              ? { backgroundImage:"repeating-linear-gradient(135deg, transparent, transparent 4px, color-mix(in srgb, var(--muted-foreground) 18%, transparent) 5px, transparent 6px)" }
-              : { height:`${100 * point.count / max}%`, backgroundImage:"linear-gradient(to top, color-mix(in srgb, var(--brand) 48%, transparent), var(--brand))" }} />)}
-        </div>
+        <AnalyticsChartBars points={report.points.map(point => ({
+          key: point.date,
+          kind: "day",
+          variant: point.count === null ? "unknown" : "observed",
+          label: `${shortDate(point.date)} UTC`,
+          value: point.count === null ? "No tagged data" : `${number.format(point.count)} ${source === "browser" ? "pageviews" : "document requests"}`,
+          className: point.count === null ? "h-full border-b border-dashed border-muted-foreground/40" : "min-h-0.5 rounded-t",
+          style: point.count === null
+            ? { backgroundImage:"repeating-linear-gradient(135deg, transparent, transparent 4px, color-mix(in srgb, var(--muted-foreground) 18%, transparent) 5px, transparent 6px)" }
+            : { height:`${100 * point.count / max}%`, backgroundImage:"linear-gradient(to top, color-mix(in srgb, var(--brand) 48%, transparent), var(--brand))" },
+        }))} />
         <div className="col-start-2 flex justify-between gap-1 text-xs tabular-nums text-muted-foreground">
           {x.map(i => report.points[i] && <span key={i}>{shortDate(report.points[i].date)}</span>)}
         </div>
