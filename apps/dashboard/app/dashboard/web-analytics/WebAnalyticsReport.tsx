@@ -1,3 +1,4 @@
+import { AnalyticsChartBars } from "./AnalyticsChartBars";
 import { ChartNoAxesColumn, Route } from "lucide-react";
 import { highestRoutes, type WebAnalyticsReport as Report } from "./model";
 
@@ -38,20 +39,17 @@ export function WebAnalyticsReport({ report, server = false, workspace = false }
           </div>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">{shortDate(report.from)} to {shortDate(report.to)}</p>
-        <div className="mt-7 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2" aria-hidden="true">
+        <div className="mt-7 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
           <div className="flex h-52 flex-col justify-between pb-0.5 text-right text-xs tabular-nums text-muted-foreground">
             {[ceiling, Math.round(ceiling / 2), 0].map((tick, index) => <span key={index}>{number.format(tick)}</span>)}
           </div>
-          <div className="relative flex h-52 items-end gap-[2px] sm:gap-1">
-            <div className="pointer-events-none absolute inset-0 flex flex-col justify-between" aria-hidden="true">
-              {Array.from({ length: 5 }, (_, index) => <div key={index} className="border-t border-border" />)}
-            </div>
-            {report.days.map((item) => (
-              <div key={item.date} title={`${shortDate(item.date)} UTC · ${number.format(item.pageviews)} ${metric}`}
-                className="relative z-10 min-w-0 flex-1 rounded-t [min-height:1px]"
-                style={{ backgroundImage: "linear-gradient(to top, color-mix(in srgb, var(--brand) 48%, transparent), var(--brand))", height: `${100 * item.pageviews / ceiling}%` }} />
-            ))}
-          </div>
+          <AnalyticsChartBars tall points={report.days.map((item) => ({
+            key: item.date,
+            label: `${shortDate(item.date)} UTC`,
+            value: `${number.format(item.pageviews)} ${metric}`,
+            className: "min-h-px rounded-t",
+            style: { backgroundImage: "linear-gradient(to top, color-mix(in srgb, var(--brand) 48%, transparent), var(--brand))", height: `${100 * item.pageviews / ceiling}%` },
+          }))} />
           <div className="col-start-2 flex justify-between gap-1 text-2xs tabular-nums text-muted-foreground sm:text-xs">
             {dateLabels.map((i) => <span key={i}>{shortDate(report.days[i]!.date)}</span>)}
           </div>
