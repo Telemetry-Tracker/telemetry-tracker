@@ -1,5 +1,7 @@
 import { ChartNoAxesColumn, LockKeyhole, ShieldCheck } from "lucide-react";
 import { PageTitle } from "@/app/components/PageTitle";
+import { isAllProjects } from "@/lib/dashboard-project-scope";
+import { WorkspaceWebAnalyticsDashboard } from "./WorkspaceWebAnalyticsDashboard";
 import { Button } from "@/app/components/ui/shadcn/button";
 import {
   explicitAnalyticsDays, parseWebAnalyticsRange, webAnalyticsRanges, webAnalyticsWindow, type AnalyticsQuery,
@@ -15,6 +17,7 @@ import { browserReading, measurements, serverChart, serverReading, type Measurem
 export default async function WebAnalyticsDashboard({ query, initialSource }: {
   query: AnalyticsQuery; initialSource?: Measurement;
 }) {
+  if (isAllProjects(query.projectScope)) return WorkspaceWebAnalyticsDashboard({ query, initialSource });
   const range = parseWebAnalyticsRange(query.days);
   const window = explicitAnalyticsDays(query);
   const reportWindow = window ?? webAnalyticsWindow(range);

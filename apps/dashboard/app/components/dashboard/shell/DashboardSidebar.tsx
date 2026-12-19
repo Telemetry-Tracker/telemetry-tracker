@@ -8,6 +8,7 @@ import { ComingSoonBadge } from "@/app/components/dashboard/coming-soon-ui";
 import { useDashboardCapabilities } from "@/app/components/dashboard/DashboardCapabilitiesContext";
 import { Logo } from "@/app/components/marketing/logo";
 import { formatCompact } from "@/lib/overview-format";
+import { hasAllProjectsQuery, projectScopeHref, showsProjectScope } from "@/lib/dashboard-project-scope";
 import { buildDashboardNavTabHref } from "@/lib/overview-scope-url";
 import { useDashboardNavLinkProps } from "@/lib/use-dashboard-navigation";
 import {
@@ -34,7 +35,10 @@ function SidebarNavLink({
   const Icon = NAV_ICONS[item.icon];
   const active = isNavItemActive(pathname, item.href);
   const comingSoon = Boolean(item.comingSoon);
-  const href = buildDashboardNavTabHref(item.href, searchParams);
+  const tabHref = buildDashboardNavTabHref(item.href, searchParams);
+  const query = new URL(tabHref, "https://dashboard.invalid").searchParams;
+  const href = hasAllProjectsQuery(pathname, searchParams)
+    ? projectScopeHref(item.href, query, showsProjectScope(item.href)) : tabHref;
   const linkProps = useDashboardNavLinkProps(href, { onNavigate });
 
   if (comingSoon) {

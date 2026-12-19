@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { hasAllProjectsQuery } from "@/lib/dashboard-project-scope";
 import { useBodyScrollLock } from "@/lib/body-scroll-lock";
 import { DashboardNavigationScopeAck } from "@/lib/use-dashboard-navigation";
 import type { DashboardUser } from "@/lib/dashboard-user";
 import { DashboardMobileMenuButton, DashboardSidebar } from "./DashboardSidebar";
 import { DashboardTopNavActions } from "./DashboardTopNavActions";
-import { isNavItemActive } from "./dashboard-nav";
 
 export function DashboardChrome({
   currentOrganizationId,
@@ -27,7 +27,8 @@ export function DashboardChrome({
   notificationsSlot: ReactNode;
 }) {
   const pathname = usePathname();
-  const projectWideAnalytics = isNavItemActive(pathname ?? "", "/dashboard/web-analytics");
+  const query = useSearchParams();
+  const allProjects = hasAllProjectsQuery(pathname ?? "", query);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
@@ -52,15 +53,14 @@ export function DashboardChrome({
         <div className="flex h-12 items-center gap-2 px-3 sm:px-6">
           <DashboardMobileMenuButton onClick={() => setMobileOpen(true)} />
           <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain scrollbar-hide">
-            {projectWideAnalytics ? (
-              <span className="text-xs font-medium text-muted-foreground">Project-wide report</span>
-            ) : headerScope}
+            {headerScope}
           </div>
           <DashboardTopNavActions
             className="relative z-[60]"
             user={user}
             commandPaletteEnabled={commandPaletteEnabled}
             showUserMenu={false}
+            showQuickActions={!allProjects}
             notificationsSlot={notificationsSlot}
           />
         </div>

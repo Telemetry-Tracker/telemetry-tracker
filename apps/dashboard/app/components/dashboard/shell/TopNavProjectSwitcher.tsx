@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, Pin, Plus, Search } from "lucide-react";
-import { setDashboardProjectId } from "@/app/dashboard/actions";
+import { Check, ChevronDown, Layers, Pin, Plus, Search } from "lucide-react";
+import { setDashboardProjectId, setDashboardProjectIdForWorkspace } from "@/app/dashboard/actions";
+import { hasAllProjectsQuery, projectScopeHref, showsProjectScope } from "@/lib/dashboard-project-scope";
 import { hrefWithoutAppSearchParam } from "@/lib/dashboard-app-href";
 import type { ProjectNavSummary } from "@/lib/project-nav-summary-types";
 import {
@@ -40,15 +41,21 @@ export function TopNavProjectSwitcher({
   currentProjectId,
   projectNavSummaries,
   triggerClassName,
+  showLabel = false,
+  workspaceName,
 }: {
   projects: ProjectOption[];
   currentOrganizationId: string | null;
   currentProjectId: string;
   projectNavSummaries: Record<string, ProjectNavSummary>;
   triggerClassName?: string;
+  showLabel?: boolean;
+  workspaceName?: string;
 }) {
   const pathname = usePathname() ?? "/";
   const searchParams = useSearchParams();
+  const supported = showsProjectScope(pathname);
+  const all = hasAllProjectsQuery(pathname, searchParams);
   const { replaceAndRefresh, runPending, isPending: pending } =
     useDashboardNavigation();
   const [value, setValue] = useState(currentProjectId);
@@ -66,7 +73,7 @@ export function TopNavProjectSwitcher({
       setQuery("");
       return;
     }
-    searchRef.current?.focus();
+    if (window.matchMedia("(pointer: fine)").matches) searchRef.current?.focus();
   }, [open]);
 
   useEffect(() => {
@@ -94,15 +101,20 @@ export function TopNavProjectSwitcher({
 
   const selectProject = useCallback(
     (projectId: string, close: () => void) => {
-      if (projectId === value) {
+      if (projectId === value && !all) {
         close();
         return;
       }
       setValue(projectId);
       void runPending(async () => {
-        const r = await setDashboardProjectId(projectId);
+        const r = supported ? (currentOrganizationId ? await setDashboardProjectIdForWorkspace(projectId, currentOrganizationId) : { ok: false }) : await setDashboardProjectId(projectId);
         if (r.ok) {
           setPrefs({ ...prefs, recent: recordRecentProject(projectId) });
+          if (all) {
+            close();
+            window.location.assign(projectScopeHref(pathname, searchParams, false));
+            return;
+          }
           await replaceAndRefresh(hrefWithoutAppSearchParam(pathname, searchParams), {
             organizationId: currentOrganizationId,
             projectId,
@@ -114,6 +126,8 @@ export function TopNavProjectSwitcher({
       });
     },
     [
+      all,
+      supported,
       currentOrganizationId,
       currentProjectId,
       pathname,
@@ -136,7 +150,7 @@ export function TopNavProjectSwitcher({
   );
 
   if (projects.length === 0) {
-    return <EmptyProjectCreateLink />;
+    return all ? <span className="text-xs text-muted-foreground">All projects</span> : <EmptyProjectCreateLink />;
   }
 
   const current = projects.find((p) => p.id === value) ?? projects[0]!;
@@ -152,17 +166,24 @@ export function TopNavProjectSwitcher({
           onClick={toggle}
           disabled={pending}
           aria-expanded={isOpen}
-          aria-label="Project"
+          aria-label={`Project: ${all ? "All projects" : displayName}${workspaceName ? ` · ${workspaceName}` : ""}`}
           className={triggerClassName}
         >
-          <ProjectStatusDot status={currentSummary.status} />
-          <span className="truncate">{displayName}</span>
+          {all ? <Layers aria-hidden className="size-3 shrink-0" /> : <ProjectStatusDot status={currentSummary.status} />}
+          <span className="min-w-0 flex-1 truncate">
+            {showLabel && <span className="block truncate text-[10px] leading-3 text-muted-foreground">Project{workspaceName ? ` · ${workspaceName}` : ""}</span>}
+            <span className="block truncate leading-4">{all ? "All projects" : displayName}</span>
+          </span>
           <ChevronDown className="ml-auto h-3 w-3 shrink-0 text-muted-foreground" />
         </NavPickerTrigger>
       )}
     >
       {(close) => (
         <div>
+          {workspaceName && <div className="space-y-0.5 px-3 pt-2 text-xs text-muted-foreground">
+            <p className="truncate">Workspace: {workspaceName}</p>
+            {supported && <p>Only projects in this workspace are listed. For another workspace, use the workspace selector in the sidebar.</p>}
+          </div>}
           <div className="flex items-center gap-2 border-b border-border px-3 py-2">
             <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             <input
@@ -176,13 +197,19 @@ export function TopNavProjectSwitcher({
           </div>
 
           <div className="max-h-80 overflow-y-auto">
+            {supported && currentOrganizationId && (!query || "all projects".includes(query.trim().toLowerCase())) &&
+              <a href={projectScopeHref(pathname, searchParams, true)} aria-current={all ? "true" : undefined}
+                onClick={close} className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm hover:bg-muted">
+                <Layers aria-hidden className="size-4 shrink-0" /><span>All projects</span>
+                {all && <Check aria-hidden className="ml-auto size-4 text-brand" />}
+              </a>}
             {sections.pinned.length > 0 ? (
               <NavPickerSection title="Pinned">
                 {sections.pinned.map((id) => (
                   <ProjectPickerRow
                     key={`pinned-${id}`}
                     project={projects.find((p) => p.id === id)!}
-                    active={id === value}
+                    active={!all && id === value}
                     pinned
                     pending={pending}
                     summary={summaryFor(id)}
@@ -199,7 +226,7 @@ export function TopNavProjectSwitcher({
                   <ProjectPickerRow
                     key={`recent-${id}`}
                     project={projects.find((p) => p.id === id)!}
-                    active={id === value}
+                    active={!all && id === value}
                     pinned={prefs.pinned.includes(id)}
                     pending={pending}
                     summary={summaryFor(id)}
@@ -211,12 +238,12 @@ export function TopNavProjectSwitcher({
             ) : null}
 
             {sections.all.length > 0 ? (
-              <NavPickerSection title="All projects">
+              <NavPickerSection title={supported ? "Projects" : "All projects"}>
                 {sections.all.map((id) => (
                   <ProjectPickerRow
                     key={`all-${id}`}
                     project={projects.find((p) => p.id === id)!}
-                    active={id === value}
+                    active={!all && id === value}
                     pinned={prefs.pinned.includes(id)}
                     pending={pending}
                     summary={summaryFor(id)}
@@ -235,7 +262,7 @@ export function TopNavProjectSwitcher({
               </p>
             ) : null}
 
-            <p className="px-4 pb-2 text-[12px] text-muted-foreground">
+            {!all && <p className="px-4 pb-2 text-[12px] text-muted-foreground">
               <Link
                 href={`${ORGANIZATION_SETTINGS_PATH}#rename-project-${current.id}`}
                 onClick={() => {
@@ -249,10 +276,10 @@ export function TopNavProjectSwitcher({
               >
                 Rename this project
               </Link>
-            </p>
+            </p>}
           </div>
 
-          <div className="border-t border-border p-1.5">
+          {!all && <div className="border-t border-border p-1.5">
             <ProjectSettingsLink
               href={ORGANIZATION_SETTINGS_NEW_PROJECT_URL}
               onNavigate={close}
@@ -261,7 +288,7 @@ export function TopNavProjectSwitcher({
               <Plus className="h-3.5 w-3.5" />
               Create new project
             </ProjectSettingsLink>
-          </div>
+          </div>}
         </div>
       )}
     </DashboardPopover>

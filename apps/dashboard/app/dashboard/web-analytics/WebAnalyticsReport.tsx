@@ -10,7 +10,7 @@ function chartCeiling(peak: number) {
   return Math.ceil(peak / step) * step;
 }
 
-export function WebAnalyticsReport({ report, server = false }: { report: Report; server?: boolean }) {
+export function WebAnalyticsReport({ report, server = false, workspace = false }: { report: Report; server?: boolean; workspace?: boolean }) {
   const metric = server ? "document requests" : "pageviews";
   const label = server ? "Server document requests" : "Consented browser pageviews";
   const rows = highestRoutes(report.routes);
@@ -66,7 +66,7 @@ export function WebAnalyticsReport({ report, server = false }: { report: Report;
       </section>
       <section className="min-w-0 rounded-xl border border-border bg-card p-5 sm:p-6" aria-labelledby="top-routes-title">
         <h2 className="flex items-center gap-2 text-base font-semibold" id="top-routes-title"><Route aria-hidden className="size-4 text-brand" /> Top routes</h2>
-        <p className="mt-1 text-xs text-muted-foreground">{server ? "Measured routes for this source, including retained historical routes." : "Only routes on this project’s allowlist."}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{workspace ? "Up to 25 observed routes, separated by project. Totals include all accessible projects." : server ? "Measured routes for this source, including retained historical routes." : "Only routes on this project’s allowlist."}</p>
         {rows.length ? (
           <ol className="mt-4 space-y-3">
             {rows.map((row) => (
