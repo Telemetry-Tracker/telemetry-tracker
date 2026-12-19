@@ -1,12 +1,22 @@
 import { PageTitle } from "@/app/components/PageTitle";
 import { ALL_PROJECTS, PROJECT_SCOPE_QUERY } from "@/lib/dashboard-project-scope";
-import { explicitAnalyticsDays, parseWebAnalyticsRange, webAnalyticsRanges, webAnalyticsWindow, type AnalyticsQuery } from "./model";
-import { loadWorkspaceWebAnalytics, workspaceChart } from "./workspace";
+import { explicitAnalyticsDays, parseWebAnalyticsRange, webAnalyticsWindow, type AnalyticsQuery } from "./model";
+import { activeAnalyticsWorkspace, loadWorkspaceWebAnalytics, workspaceChart } from "./workspace";
 import { WebAnalyticsReport } from "./WebAnalyticsReport";
 import { MeasurementCards } from "./MeasurementCards";
-import { measurements, type Measurement } from "./measurement";
+import { AnalyticsPeriodNav } from "./AnalyticsPeriodNav";
+import { HOURLY_PERIOD } from "./hourly-model";
+import { type Measurement } from "./measurement";
 
 export async function WorkspaceWebAnalyticsDashboard({ query, initialSource }: { query: AnalyticsQuery; initialSource?: Measurement }) {
+  if (query.period === HOURLY_PERIOD) {
+    const workspace = await activeAnalyticsWorkspace().catch(() => null);
+    return <div className="space-y-4 pb-8">
+      <PageTitle title="Web Analytics" context={workspace ? `${workspace.name} · All projects` : "All projects in this workspace"}
+        actions={<AnalyticsPeriodNav source={initialSource ?? "browser"} current={HOURLY_PERIOD} workspace />} />
+      <p className="rounded-xl border border-border bg-card p-5">Hourly Web Analytics is not available for All projects. Select a single project to see its last 24 completed hours, or choose a daily range for workspace totals.</p>
+    </div>;
+  }
   const range = parseWebAnalyticsRange(query.days);
   const explicit = explicitAnalyticsDays(query);
   const result = await loadWorkspaceWebAnalytics(explicit ?? webAnalyticsWindow(range));
@@ -19,14 +29,7 @@ export async function WorkspaceWebAnalyticsDashboard({ query, initialSource }: {
 
   return <div className="space-y-4 pb-8">
     <PageTitle title="Web Analytics" context={workspace ? `${workspace.name} · All projects` : "All projects in this workspace"} actions={
-      workspace && <nav aria-label="Web Analytics date range" className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1">
-        {webAnalyticsRanges.map(item => <a key={item}
-          href={`${measurements[source].href}?days=${item}&projectScope=all${source === "browser" ? "&source=browser" : ""}`}
-          aria-current={!explicit && range === item ? "page" : undefined}
-          className={`rounded-md px-2.5 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${!explicit && range === item ? "bg-brand-soft text-brand" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
-          {item} days
-        </a>)}
-      </nav>
+      workspace && <AnalyticsPeriodNav source={source} current={explicit ? undefined : range} workspace />
     } />
     {result.state === "noWorkspace" && <p className="rounded-xl border border-border bg-card p-5">Select a workspace to see its projects.</p>}
     {result.state === "forbidden" && <p className="rounded-xl border border-border bg-card p-5">Workspace Web Analytics access required.</p>}
