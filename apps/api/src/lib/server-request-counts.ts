@@ -15,6 +15,15 @@ export const serverRequestSettingsInput = z.object({ enabled: z.boolean(), route
 );
 
 export const serverRequestIntakeEnabled = () => process.env.TT_SERVER_REQUEST_COUNTS_ENABLED === "true";
+// This cap is snapped once when the Fastify plugin registers. Missing is
+// the safe default; an explicit typo, zero or overflow disables collection.
+export function serverRequestInstallBatchLimit(raw = process.env.TT_SERVER_REQUEST_COUNTS_MAX_BATCHES_PER_MINUTE): number | null {
+  if (raw === undefined) return 12;
+  if (!/^[1-9][0-9]{0,2}$/.test(raw)) return null;
+  const limit = Number(raw);
+  return limit <= 120 ? limit : null;
+}
+
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 export function issueServerRequestCredential(projectId: string): { token: string; digest: string } {
   const token = `TTDOC1.${projectId.toLowerCase()}.${randomBytes(32).toString("base64url")}`;

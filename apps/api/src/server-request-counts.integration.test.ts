@@ -52,6 +52,7 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("Server documen
 
   beforeAll(async () => {
     vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ENABLED","false");
+    vi.stubEnv("TT_SERVER_REQUEST_COUNTS_MAX_BATCHES_PER_MINUTE","120");
     await prisma.organization.createMany({data:[{id:orgId,name:"Document counts synthetic"},{id:otherOrg,name:"Outsider synthetic"}]});
     await prisma.project.createMany({data:[
       {id:projectId,name:"Origin synthetic",slug:"docs-test",organization_id:orgId},

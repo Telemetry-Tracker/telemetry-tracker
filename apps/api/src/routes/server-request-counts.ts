@@ -9,13 +9,14 @@ import {
 } from "../lib/web-analytics-config.js";
 import {
   issueServerRequestCredential, parseServerRequestBatch, readServerRequestCredential, serverRequestDigestMatches,
-  serverRequestIntakeEnabled, serverRequestSettingsInput,
+  serverRequestInstallBatchLimit, serverRequestIntakeEnabled, serverRequestSettingsInput,
 } from "../lib/server-request-counts.js";
 
 const MANAGED_PATH = "/v1/projects/:projectId/server-request-counts";
 
 export async function serverRequestIntakeRoutes(app: FastifyInstance) {
-  const limiter = createWebAnalyticsLimiter({ globalMax: 120, projectMax: 12 });
+  const installLimit = serverRequestInstallBatchLimit();
+  const limiter = createWebAnalyticsLimiter({ globalMax: installLimit ?? 1, projectMax: 12 });
   app.setErrorHandler((error, _request, reply) => {
     const status = typeof error === "object" && error !== null && "statusCode" in error &&
       typeof error.statusCode === "number" ? error.statusCode : undefined;
@@ -28,7 +29,7 @@ export async function serverRequestIntakeRoutes(app: FastifyInstance) {
     bodyLimit: 8192, logLevel: "silent",
     onRequest: async (req, reply) => {
       reply.header("Cache-Control", "no-store");
-      if (!serverRequestIntakeEnabled()) return reply.code(404).send({ error: "Not available" });
+      if (installLimit === null || !serverRequestIntakeEnabled()) return reply.code(404).send({ error: "Not available" });
       if (!limiter.allowGlobal(Date.now())) return reply.header("Retry-After", "60").code(429).send({ error: "Document count intake limit" });
       if (req.url !== SERVER_REQUEST_COUNTS_BATCH_PATH || req.headers.origin !== undefined ||
           req.headers.cookie !== undefined || req.headers.referer !== undefined) {
@@ -87,10 +88,10 @@ export async function serverRequestIntakeRoutes(app: FastifyInstance) {
   });
 }
 
-function settingsView(settings: { enabled: boolean; routes: unknown; token_digest: string | null } | null, role: OrgRole) {
+function settingsView(settings: { enabled: boolean; routes: unknown; token_digest: string | null } | null, role: OrgRole, available: boolean) {
   return {
     enabled: settings?.enabled ?? false, routes: parseWebAnalyticsRoutes(settings?.routes),
-    tokenConfigured: !!settings?.token_digest, canManageSettings: canManageMembers(role), available: serverRequestIntakeEnabled(),
+    tokenConfigured: !!settings?.token_digest, canManageSettings: canManageMembers(role), available,
   };
 }
 
@@ -104,11 +105,13 @@ async function requireOwner(
 }
 
 export async function serverRequestManagementRoutes(app: FastifyInstance) {
+  const installLimit = serverRequestInstallBatchLimit();
+  const available = () => installLimit !== null && serverRequestIntakeEnabled();
   app.get<{ Params: { projectId: string } }>(`${MANAGED_PATH}/settings`, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const access = await requireProjectAccess(request, reply);
     if (!access) return;
-    return reply.send(settingsView(await prisma.serverRequestSettings.findUnique({ where: { project_id: access.projectId } }), access.role));
+    return reply.send(settingsView(await prisma.serverRequestSettings.findUnique({ where: { project_id: access.projectId } }), access.role, available()));
   });
   app.put<{ Params: { projectId: string } }>(`${MANAGED_PATH}/settings`, { bodyLimit: 16 * 1024 }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
@@ -116,17 +119,17 @@ export async function serverRequestManagementRoutes(app: FastifyInstance) {
     if (!access) return;
     const result = serverRequestSettingsInput.safeParse(request.body);
     if (!result.success) return reply.code(400).send({ error: "Invalid server document count settings" });
-    if (result.data.enabled && !serverRequestIntakeEnabled()) return reply.code(409).send({ error: "Server document count collection is not enabled on this installation" });
+    if (result.data.enabled && !available()) return reply.code(409).send({ error: "Server document count collection is not enabled on this installation" });
     return reply.send(settingsView(await prisma.serverRequestSettings.upsert({
       where: { project_id: access.projectId },
       create: { project_id: access.projectId, ...result.data }, update: result.data,
-    }), access.role));
+    }), access.role, available()));
   });
   app.post<{ Params: { projectId: string } }>(`${MANAGED_PATH}/credential`, { bodyLimit: 256 }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const access = await requireOwner(request, reply);
     if (!access) return;
-    if (!serverRequestIntakeEnabled()) return reply.code(409).send({ error: "Server document count collection is not enabled on this installation" });
+    if (!available()) return reply.code(409).send({ error: "Server document count collection is not enabled on this installation" });
     const { token, digest } = issueServerRequestCredential(access.projectId);
     await prisma.serverRequestSettings.upsert({
       where: { project_id: access.projectId },
