@@ -89,7 +89,7 @@ export default async function OrganizationSettingsPage({
       ? (organizations.find((o) => o.id === effectiveOrgId)?.name ?? "Selected organization")
       : null;
 
-  const onboarding = !paidPlan && !effectiveProjectId && organizations.length <= 1;
+  const onboarding = !paidPlan && !effectiveProjectId && organizations.length <= 1 && (!effectiveOrgId || canCreateProject);
   const createOrganizationFields = <CreateOrganizationForm planIntent={paidPlan} />;
 
   return (
@@ -104,6 +104,12 @@ export default async function OrganizationSettingsPage({
           ? "Create your project, connect an application, and send your first event."
           : "An organization is the top-level workspace: members, billing, and projects. Switch organizations from the header. Add projects here or create another organization when you need a separate workspace."}
       />
+
+      {onboarding ? (
+        <p data-first-workspace aria-label="Setup progress" className="mb-4 text-sm text-muted-foreground">
+          <strong className="text-foreground">Step {effectiveOrgId ? 2 : 1} of 3</strong> · Organization → Project → Connect app
+        </p>
+      ) : null}
 
       {permissionsUnknown ? (
         <p
