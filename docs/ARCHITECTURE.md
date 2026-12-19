@@ -165,7 +165,7 @@ Framework packages add ergonomics (Next.js provider, Node process handlers, RN s
 | Alert webhook worker | `node dist/jobs/run-alert-webhook-worker.js` | Deliver queued `AlertWebhookDelivery` rows (always-on poll loop) |
 | Builtin alert-rules backfill | `node dist/jobs/run-builtin-alert-rules-backfill.js` | Idempotent SYSTEM spike/quota AlertRule rows from `alert_settings` (#535) |
 
-Implementation: `apps/api/src/jobs/retention.ts`, `apps/api/src/jobs/alert-rules-evaluator.ts`. Open sessions without `ended_at` are not pruned until closed (known limitation).
+Implementation: `apps/api/src/jobs/retention.ts`, `apps/api/src/jobs/alert-rules-evaluator.ts`. Open sessions without `ended_at` are pruned after a 7-day grace period past `retentionDays` (`started_at < cutoff - 7d`).
 
 ---
 

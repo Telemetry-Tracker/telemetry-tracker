@@ -6,6 +6,9 @@ import { effectivePlanTierForLimits } from "../lib/effective-plan-tier.js";
 /** Keyset page size for active projects (`id ASC`, `id > cursor`). */
 export const RETENTION_PROJECT_BATCH_SIZE = 100;
 
+/** Extra days beyond plan `retentionDays` before unclosed (`ended_at = null`) sessions are pruned. */
+export const OPEN_SESSION_RETENTION_GRACE_DAYS = 7;
+
 export type RetentionSweepResult = {
   projectsProcessed: number;
   projectsFailed: number;
@@ -87,6 +90,9 @@ async function retainProject(
   );
   const days = limitsForPlan(effectiveTier).retentionDays;
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const openSessionCutoff = new Date(
+    cutoff.getTime() - OPEN_SESSION_RETENTION_GRACE_DAYS * 24 * 60 * 60 * 1000
+  );
   const projectId = project.id;
 
   return prisma.$transaction(async (tx) => {
@@ -99,7 +105,13 @@ async function retainProject(
       error_group: { project_id: projectId, last_seen: { lt: cutoff } },
     };
     const evWhere = { project_id: projectId, created_at: { lt: cutoff } };
-    const sessWhere = { project_id: projectId, ended_at: { lt: cutoff } };
+    const sessWhere = {
+      project_id: projectId,
+      OR: [
+        { ended_at: { lt: cutoff } },
+        { ended_at: null, started_at: { lt: openSessionCutoff } },
+      ],
+    };
     const egWhere = { project_id: projectId, last_seen: { lt: cutoff } };
 
     const occOld = dryRun
