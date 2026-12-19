@@ -1,3 +1,4 @@
+import { ScopeSettingsPanel } from "./scope/Panel";
 import type { Metadata } from "next";
 import { PageTitle } from "@/app/components/PageTitle";
 import { Button } from "@/app/components/ui/shadcn/button";
@@ -7,6 +8,7 @@ import { WEB_ANALYTICS_PATH, settingsSchema as browserSchema } from "../../web-a
 import { settingsSchema as serverSchema } from "../../web-analytics/server/model";
 import { WebAnalyticsSettingsEditor } from "../../web-analytics/WebAnalyticsSettingsEditor";
 import { ServerCountSettingsEditor } from "../../web-analytics/server/Settings";
+
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Web Analytics collection settings" };
@@ -41,6 +43,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
       {mismatch ? "The selected project changed. Open settings again from the correct project’s Web Analytics report." : "Choose an accessible project in the workspace picker to manage collection."}
     </p> : <>
       <p className="text-sm text-muted-foreground">Browser pageviews and server document requests have separate collection settings and route allowlists.</p>
+      {await ScopeSettingsPanel({ project, browser, server })}
       {browser?.state === "ready" && browser.settings.canManageSettings
         ? <WebAnalyticsSettingsEditor key={`browser-${project.id}`} projectId={project.id} settings={browser.settings} />
         : <Unavailable id="browser-collection" title="Browser collection settings" state={browser?.state ?? "failure"} />}
