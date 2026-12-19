@@ -13,8 +13,8 @@ CREATE TABLE "DailyUniqueVisitorEstimate" (
   "estimate" INTEGER,
   PRIMARY KEY ("project_id", "day"),
   CONSTRAINT "DailyUniqueVisitorEstimate_minimized_payload" CHECK (
-    ("status" = 'available' AND "estimate" IS NOT NULL AND "estimate" BETWEEN 10 AND 1000000000)
-    OR ("status" IN ('suppressed', 'incomplete') AND "estimate" IS NULL)
+    ("status" = 'available' AND "estimate" IS NOT NULL AND "estimate" BETWEEN 0 AND 1000000000)
+    OR ("status" = 'incomplete' AND "estimate" IS NULL)
   )
 );
 CREATE INDEX "DailyUniqueVisitorEstimate_day_project_id_idx" ON "DailyUniqueVisitorEstimate" ("day", "project_id");

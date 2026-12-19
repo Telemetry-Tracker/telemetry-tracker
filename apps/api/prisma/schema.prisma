@@ -1160,7 +1160,7 @@ model DailyUniqueVisitorSettings {
   first_eligible_day DateTime? @db.Date
 }
 
-/// One finalized, thresholded scalar or an explicit null state. No visitor identifiers.
+/// One finalized nonnegative scalar or an explicit incomplete state. No visitor identifiers.
 model DailyUniqueVisitorEstimate {
   project_id String
   project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)

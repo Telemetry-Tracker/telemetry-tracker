@@ -3,7 +3,6 @@ import { shiftUtcDays, utcDay, utcDayString } from "./web-analytics-config.js";
 
 const PROJECT_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const MIN_ESTIMATE = 10;
 const MAX_ESTIMATE = 1_000_000_000;
 export const DAILY_UNIQUE_RETENTION_DAYS = 90;
 
@@ -21,7 +20,7 @@ export const dailyUniqueFinalizedInput = z.object({
   completeness: z.enum(["complete", "incomplete"]),
 }).strict();
 
-type StoredStatus = "available" | "suppressed" | "incomplete";
+type StoredStatus = "available" | "incomplete";
 export type DailyUniqueStatus = StoredStatus | "no_data";
 
 export function parseDailyUniqueFinalized(payload: unknown, now: Date):
@@ -34,9 +33,7 @@ export function parseDailyUniqueFinalized(payload: unknown, now: Date):
   if (completeness === "incomplete") {
     return estimate === null ? { day: yesterday, estimate: null, status: "incomplete" } : null;
   }
-  // An upstream producer can send null for a sub-threshold day without transmitting even its count.
-  if (estimate === null || estimate < MIN_ESTIMATE) return { day: yesterday, estimate: null, status: "suppressed" };
-  return { day: yesterday, estimate, status: "available" };
+  return estimate === null ? null : { day: yesterday, estimate, status: "available" };
 }
 
 export const oldestDailyUniqueDay = (now: Date) => shiftUtcDays(utcDay(now), -DAILY_UNIQUE_RETENTION_DAYS);

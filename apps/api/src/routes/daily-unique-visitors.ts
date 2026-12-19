@@ -112,7 +112,8 @@ export async function dailyUniqueManagementRoutes(app: FastifyInstance) {
     reply.header("Cache-Control", "private, no-store");
     const access = await requireProjectAccess(request, reply);
     if (!access) return;
-    const canManageSettings = canManageMembers(access.role);
+    if (!canManageMembers(access.role)) return reply.code(403).send({ error: "Only an organization owner can access private daily estimates" });
+    const canManageSettings = true;
     if (!await installationReady(access.projectId)) return reply.send({ available: false, enabled: false, canManageSettings });
     const setting = await prisma.dailyUniqueVisitorSettings.findUnique({
       where: { project_id: access.projectId }, select: { enabled: true },
@@ -149,6 +150,7 @@ export async function dailyUniqueManagementRoutes(app: FastifyInstance) {
     reply.header("Cache-Control", "private, no-store");
     const access = await requireProjectAccess(request, reply);
     if (!access) return;
+    if (!canManageMembers(access.role)) return reply.code(403).send({ error: "Only an organization owner can access private daily estimates" });
     const range = parseDailyUniqueReportRange(request.query, new Date());
     if (!range) return reply.code(400).send({ error: "Choose finalized UTC dates within the last 90 days" });
     const { from, to } = range;
