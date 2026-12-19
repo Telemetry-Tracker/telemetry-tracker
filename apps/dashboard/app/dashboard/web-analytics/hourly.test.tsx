@@ -112,7 +112,7 @@ it("reports completed partial buckets without replacing null hours or mixing the
   const serverCard = screen.getByRole("link",{name:/Server document requests 27/});
   expect(within(browserCard).getByText(/Includes a partially measured hour/)).toBeTruthy();
   expect(within(serverCard).getByText(/Includes 2 partially measured hours/)).toBeTruthy();
-  expect(view.container.querySelector('[data-hour-state="partial"]')?.getAttribute("title")).toContain("8 pageviews");
+  expect(view.container.querySelector('[data-hour-state="partial"]')?.closest("button")?.getAttribute("aria-label")).toContain("8 pageviews");
   expect(view.container.querySelectorAll('[data-hour-state="unknown"]')).toHaveLength(22);
   expect(screen.getByText("(partial)")).toBeTruthy();
   expect(screen.getByText(/Striped blue bars are partially measured hours/)).toBeTruthy();
