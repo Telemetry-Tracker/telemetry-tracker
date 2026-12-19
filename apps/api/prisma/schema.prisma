@@ -293,6 +293,9 @@ model Project {
   server_request_hourly ServerRequestHourly[]
   server_request_batch_receipts ServerRequestBatchReceipt[]
 
+  daily_unique_visitor_settings DailyUniqueVisitorSettings?
+  daily_unique_visitor_estimates DailyUniqueVisitorEstimate[]
+
   @@unique([organization_id, slug])
   @@index([organization_id])
   @@index([deleted_at])
@@ -1147,4 +1150,24 @@ model HourlyAnalyticsCoverage {
   first_full_hour DateTime @db.Timestamptz(0)
 
   @@id([project_id, source])
+}
+
+/// Disabled by default; separate from existing ordinary server or browser collection.
+model DailyUniqueVisitorSettings {
+  project_id String  @id
+  project    Project @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  enabled    Boolean @default(false)
+  first_eligible_day DateTime? @db.Date
+}
+
+/// One finalized, thresholded scalar or an explicit null state. No visitor identifiers.
+model DailyUniqueVisitorEstimate {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  day        DateTime @db.Date
+  status     String @db.VarChar(10)
+  estimate   Int?
+
+  @@id([project_id, day])
+  @@index([day, project_id])
 }

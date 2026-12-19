@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const WEB_ANALYTICS_COLLECT_PATH = "/api/v1/web-analytics/collect";
 export const SERVER_REQUEST_COUNTS_BATCH_PATH = "/api/v1/server-request-counts/batch";
+export const DAILY_UNIQUE_VISITORS_FINALIZED_PATH = "/api/v1/daily-unique-visitors/finalized";
 export const WEB_ANALYTICS_RETENTION_DAYS = 90;
 export const WEB_ANALYTICS_MAX_ORIGINS = 16;
 export const WEB_ANALYTICS_MAX_ROUTES = 50;
@@ -15,12 +16,16 @@ export function isWebAnalyticsCollectorPath(raw?: string): boolean {
 export function analyticsIntakePath(raw?: string): string | undefined {
   if (isWebAnalyticsCollectorPath(raw)) return WEB_ANALYTICS_COLLECT_PATH;
   const path = raw?.split("?", 1)[0];
+  if (path === DAILY_UNIQUE_VISITORS_FINALIZED_PATH || path === `${DAILY_UNIQUE_VISITORS_FINALIZED_PATH}/`) {
+    return DAILY_UNIQUE_VISITORS_FINALIZED_PATH;
+  }
   return path === SERVER_REQUEST_COUNTS_BATCH_PATH || path === `${SERVER_REQUEST_COUNTS_BATCH_PATH}/` ? SERVER_REQUEST_COUNTS_BATCH_PATH : undefined;
 }
 
 /** Fastify's default 404 message embeds the raw URL outside its request serializer. */
 export function redactCollectorNotFoundLog(line: string): string {
-  if (!line.includes(WEB_ANALYTICS_COLLECT_PATH) && !line.includes(SERVER_REQUEST_COUNTS_BATCH_PATH)) return line;
+  if (!line.includes(WEB_ANALYTICS_COLLECT_PATH) && !line.includes(SERVER_REQUEST_COUNTS_BATCH_PATH) &&
+    !line.includes(DAILY_UNIQUE_VISITORS_FINALIZED_PATH)) return line;
   try {
     const record = JSON.parse(line) as { msg?: unknown };
     if (typeof record.msg === "string" && record.msg.startsWith("Route ") &&
