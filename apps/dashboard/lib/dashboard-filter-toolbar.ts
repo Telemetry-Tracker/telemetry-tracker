@@ -5,7 +5,7 @@ const filterablePaths = new Set([
   "/dashboard/sessions", "/dashboard/visits", "/dashboard/performance", "/dashboard/releases",
 ]);
 
-/** Display only where an App/Env choice is consumed by the page's query. */
+/** Enable App/Env only where the page consumes those query filters. */
 export function showsDashboardAppEnv(path: string, search: { toString(): string }) {
   const cleanPath = path.replace(/\/$/, "");
   return (filterablePaths.has(cleanPath) || /^\/dashboard\/errors\/[^/]+$/.test(cleanPath)) &&
