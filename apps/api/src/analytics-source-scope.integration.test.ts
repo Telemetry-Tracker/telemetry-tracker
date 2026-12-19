@@ -155,4 +155,33 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("project-scoped
     expect(await prisma.webAnalyticsDaily.count({ where: { project_id: projectId } })).toBeGreaterThan(0);
     expect(await prisma.serverRequestDaily.count({ where: { project_id: projectId } })).toBeGreaterThan(0);
   });
+  it("keeps retained tagged App/Env options after rename/removal without listing untagged, expired or foreign data", async () => {
+    const day = utcDay(measurement);
+    await prisma.analyticsScopeBucket.createMany({ data: [
+      { project_id: projectId, source: "browser", unit: "day", bucket: shiftUtcDays(day, -90),
+        app: "Expired App", environment: "old", route_id: "home", count: 1n },
+      { project_id: foreignProject, source: "server", unit: "day", bucket: day,
+        app: "Foreign App", environment: "production", route_id: "home", count: 1n },
+    ] });
+    expect((await authRequest(ownerMaps, "owner", {
+      browser: [{ ...browser[0], app: "New App" }], server: [],
+    })).statusCode).toBe(200);
+    expect((await authRequest(b + "/scope-options", "viewer")).json()).toEqual({
+      browser: [
+        { app: "New App", environment: "production" },
+        { app: "Other App", environment: "preview" },
+        { app: "Tacko Tools", environment: "production" },
+      ],
+      server: [{ app: "Tacko Tools", environment: "production" }],
+    });
+    const date = utcDayString(day), range = `?from=${date}&to=${date}&app=Tacko%20Tools`;
+    expect((await authRequest(b + range, "viewer")).json()).toMatchObject({
+      scope: { configured: false, observed: true }, totalPageviews: 1,
+    });
+    expect((await authRequest(s + "/report" + range, "viewer")).json()).toMatchObject({
+      scope: { configured: false, observed: true }, totals: { documentRequests: 13 },
+    });
+    expect((await authRequest(b + "/scope-options", "foreign")).statusCode).toBe(403);
+  });
+
 });

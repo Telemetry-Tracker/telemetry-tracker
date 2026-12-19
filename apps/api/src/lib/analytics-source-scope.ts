@@ -4,7 +4,7 @@ import { prisma } from "./db.js";
 import { shiftUtcHours, utcHour, utcHourString } from "./hourly-analytics.js";
 import { parseServerRequestRoutes } from "./server-request-counts.js";
 import {
-  isExactWebAnalyticsOrigin, parseWebAnalyticsRoutes, routeId, shiftUtcDays, utcDayString, WEB_ANALYTICS_RETENTION_DAYS,
+  isExactWebAnalyticsOrigin, oldestWebAnalyticsDay, parseWebAnalyticsRoutes, routeId, shiftUtcDays, utcDay, utcDayString, WEB_ANALYTICS_RETENTION_DAYS,
 } from "./web-analytics-config.js";
 
 const appLabel = z.string().regex(/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._&-]{0,63}$/u).refine(value => value.trim() === value);
@@ -42,11 +42,23 @@ export async function readAnalyticsMappings(projectId: string): Promise<Analytic
   };
 }
 
-export async function readAnalyticsScopeOptions(projectId: string) {
-  const rows = await prisma.analyticsScopeMapping.findMany({
-    where: { project_id: projectId }, distinct: ["source", "app", "environment"],
-    select: { source: true, app: true, environment: true }, orderBy: [{ app: "asc" }, { environment: "asc" }],
-  });
+export async function readAnalyticsScopeOptions(projectId: string, now = new Date()) {
+  // Existing writes always add a matching same-source daily bucket when adding an hourly
+  // bucket. Only read tagged daily buckets: the project/source/unit/bucket PK prefix lets
+  // each source scan its 90-day range without reading hourly rows or other tenants.
+  const oldest = oldestWebAnalyticsDay(now), today = utcDay(now);
+  const rows = await prisma.$queryRaw<{ source: AnalyticsSource; app: string; environment: string }[]>`
+    SELECT source, app, environment FROM "AnalyticsScopeMapping" WHERE project_id = ${projectId}
+    UNION
+    SELECT scoped.source, observed.app, observed.environment
+      FROM (VALUES ('browser'), ('server')) AS scoped(source)
+      CROSS JOIN LATERAL (
+        SELECT DISTINCT app, environment FROM "AnalyticsScopeBucket"
+        WHERE project_id = ${projectId} AND source = scoped.source AND unit = 'day'
+          AND bucket BETWEEN CAST(${oldest} AS TIMESTAMPTZ) AND CAST(${today} AS TIMESTAMPTZ)
+      ) observed
+    ORDER BY app, environment
+  `;
   return {
     browser: rows.filter(row => row.source === "browser").map(({ app, environment }) => ({ app, environment })),
     server: rows.filter(row => row.source === "server").map(({ app, environment }) => ({ app, environment })),
