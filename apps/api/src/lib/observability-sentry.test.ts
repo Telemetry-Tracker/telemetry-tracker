@@ -40,7 +40,13 @@ describe("initSentryIfConfigured privacy wiring", () => {
 
     const defaults = [{ name: "InboundFilters" }, { name: "Http" }, { name: "Console" }];
     const replaced = options.integrations(defaults);
-    expect(httpIntegration).toHaveBeenCalledWith({ maxIncomingRequestBodySize: "none" });
+    expect(httpIntegration).toHaveBeenCalledWith({
+      maxIncomingRequestBodySize: "none",
+      ignoreIncomingRequests: expect.any(Function),
+    });
+    const httpOptions = httpIntegration.mock.calls[0]?.[0] as { ignoreIncomingRequests: (path: string) => boolean };
+    expect(httpOptions.ignoreIncomingRequests("/api/v1/web-analytics/collect?never-log-this")).toBe(true);
+    expect(httpOptions.ignoreIncomingRequests("/ingest/event")).toBe(false);
     expect(replaced.map((integration) => integration.name)).toEqual([
       "InboundFilters",
       "Http",

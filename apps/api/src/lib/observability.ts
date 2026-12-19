@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { safeSanitizeSentryEvent, sanitizeSentryBreadcrumb } from "./sentry-privacy.js";
 import { sentryPrivacyOptions } from "./sentry-policy.js";
+import { isWebAnalyticsCollectorPath } from "./web-analytics-config.js";
 
 let sentryInitialized = false;
 
@@ -27,7 +28,7 @@ export async function initSentryIfConfigured(): Promise<void> {
     integrations(integrations) {
       return integrations.filter((integration) => !integration.name.startsWith("Replay")).map((integration) =>
         integration.name === "Http"
-          ? Sentry.httpIntegration({ maxIncomingRequestBodySize: "none" })
+          ? Sentry.httpIntegration({ maxIncomingRequestBodySize: "none", ignoreIncomingRequests: (path) => isWebAnalyticsCollectorPath(path) })
           : integration
       );
     },
@@ -38,6 +39,7 @@ export async function initSentryIfConfigured(): Promise<void> {
 /** Request id + error logging + optional Sentry capture on `onError`. */
 export function registerObservabilityHooks(app: FastifyInstance): void {
   app.addHook("onError", async (request, _reply, error) => {
+    if (isWebAnalyticsCollectorPath(request.url)) return;
     request.log.error(
       { err: error, reqId: request.id, url: redactCheckInSecrets(request.url), method: request.method },
       redactCheckInSecrets(error.message)

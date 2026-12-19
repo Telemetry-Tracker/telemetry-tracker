@@ -36,3 +36,9 @@ installVueErrorHandler(app); // Nuxt: installVueErrorHandler(nuxtApp.vueApp)
 Full guide: [sdk-core.md](https://github.com/Telemetry-Tracker/telemetry-tracker/blob/main/docs/sdk-core.md)
 
 License: see the [repository](https://github.com/Telemetry-Tracker/telemetry-tracker).
+
+### Browser page counts
+
+If you only need anonymous aggregate page counts, use the isolated
+[`@telemetry-tracker/core/web-analytics` entry point](../../docs/sdk-web-analytics.md).
+It does not initialize the event, error, device, or session SDK.

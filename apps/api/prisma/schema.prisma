@@ -284,9 +284,33 @@ model Project {
   source_map_artifacts SourceMapArtifact[]
   brief_acknowledgements BriefAcknowledgement[]
 
+  web_analytics_settings WebAnalyticsSettings?
+  web_analytics_daily WebAnalyticsDaily[]
+
   @@unique([organization_id, slug])
   @@index([organization_id])
   @@index([deleted_at])
+}
+
+/// Explicit project opt-in. Dimensions are operator-defined labels, not observed page data.
+model WebAnalyticsSettings {
+  project_id      String   @id
+  project         Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  enabled         Boolean  @default(false)
+  allowed_origins String[] @default([])
+  routes          Json     @default("[]")
+}
+
+/// One aggregate per UTC day and configured logical route. Never a raw visit record.
+model WebAnalyticsDaily {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  day        DateTime @db.Date
+  route_id   String   @db.VarChar(64)
+  pageviews  BigInt   @default(0)
+
+  @@id([project_id, day, route_id])
+  @@index([day, project_id, route_id])
 }
 
 /// Registered SDK application for a project (connect-before-telemetry).

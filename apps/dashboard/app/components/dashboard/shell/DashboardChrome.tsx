@@ -7,6 +7,7 @@ import { DashboardNavigationScopeAck } from "@/lib/use-dashboard-navigation";
 import type { DashboardUser } from "@/lib/dashboard-user";
 import { DashboardMobileMenuButton, DashboardSidebar } from "./DashboardSidebar";
 import { DashboardTopNavActions } from "./DashboardTopNavActions";
+import { isNavItemActive } from "./dashboard-nav";
 
 export function DashboardChrome({
   currentOrganizationId,
@@ -26,6 +27,7 @@ export function DashboardChrome({
   notificationsSlot: ReactNode;
 }) {
   const pathname = usePathname();
+  const projectWideAnalytics = isNavItemActive(pathname ?? "", "/dashboard/web-analytics");
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
@@ -50,7 +52,9 @@ export function DashboardChrome({
         <div className="flex h-12 items-center gap-2 px-3 sm:px-6">
           <DashboardMobileMenuButton onClick={() => setMobileOpen(true)} />
           <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain scrollbar-hide">
-            {headerScope}
+            {projectWideAnalytics ? (
+              <span className="text-xs font-medium text-muted-foreground">Project-wide report</span>
+            ) : headerScope}
           </div>
           <DashboardTopNavActions
             className="relative z-[60]"
