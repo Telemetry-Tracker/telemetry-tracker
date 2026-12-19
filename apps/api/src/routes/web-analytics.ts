@@ -90,7 +90,7 @@ export async function webAnalyticsCollectorRoutes(app: FastifyInstance) {
   });
 }
 
-async function requireProjectAccess(
+export async function requireProjectAccess(
   request: FastifyRequest<{ Params: { projectId: string } }>, reply: FastifyReply,
 ): Promise<{ projectId: string; role: OrgRole } | null> {
   const session = await requireSessionUser(request, reply);

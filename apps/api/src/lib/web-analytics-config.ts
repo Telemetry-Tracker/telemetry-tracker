@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const WEB_ANALYTICS_COLLECT_PATH = "/api/v1/web-analytics/collect";
+export const SERVER_REQUEST_COUNTS_BATCH_PATH = "/api/v1/server-request-counts/batch";
 export const WEB_ANALYTICS_RETENTION_DAYS = 90;
 export const WEB_ANALYTICS_MAX_ORIGINS = 16;
 export const WEB_ANALYTICS_MAX_ROUTES = 50;
@@ -11,13 +12,19 @@ export function isWebAnalyticsCollectorPath(raw?: string): boolean {
   return path === WEB_ANALYTICS_COLLECT_PATH || path === `${WEB_ANALYTICS_COLLECT_PATH}/`;
 }
 
+export function analyticsIntakePath(raw?: string): string | undefined {
+  if (isWebAnalyticsCollectorPath(raw)) return WEB_ANALYTICS_COLLECT_PATH;
+  const path = raw?.split("?", 1)[0];
+  return path === SERVER_REQUEST_COUNTS_BATCH_PATH || path === `${SERVER_REQUEST_COUNTS_BATCH_PATH}/` ? SERVER_REQUEST_COUNTS_BATCH_PATH : undefined;
+}
+
 /** Fastify's default 404 message embeds the raw URL outside its request serializer. */
 export function redactCollectorNotFoundLog(line: string): string {
-  if (!line.includes(WEB_ANALYTICS_COLLECT_PATH)) return line;
+  if (!line.includes(WEB_ANALYTICS_COLLECT_PATH) && !line.includes(SERVER_REQUEST_COUNTS_BATCH_PATH)) return line;
   try {
     const record = JSON.parse(line) as { msg?: unknown };
     if (typeof record.msg === "string" && record.msg.startsWith("Route ") &&
-      isWebAnalyticsCollectorPath(record.msg.slice(record.msg.indexOf(":") + 1, -" not found".length))) {
+      analyticsIntakePath(record.msg.slice(record.msg.indexOf(":") + 1, -" not found".length))) {
       record.msg = "Unsupported web analytics collector method";
       return `${JSON.stringify(record)}\n`;
     }
@@ -39,11 +46,11 @@ export function isExactWebAnalyticsOrigin(raw: string): boolean {
   }
 }
 
-const routeId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/).refine((value) => value === value.trim());
+export const routeId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/).refine((value) => value === value.trim());
 const plainLabel = (max: number) => z.string().min(1).max(max)
   .refine((value) => value === value.trim() && /^[\p{L}\p{M}\p{N} _&-]+$/u.test(value));
 const route = z.object({ id: routeId, label: plainLabel(64), category: plainLabel(32) }).strict();
-const routes = z.array(route).max(WEB_ANALYTICS_MAX_ROUTES);
+export const routes = z.array(route).max(WEB_ANALYTICS_MAX_ROUTES);
 const origins = z.array(z.string().refine(isExactWebAnalyticsOrigin)).max(WEB_ANALYTICS_MAX_ORIGINS);
 
 export const webAnalyticsSettingsInput = z.object({ enabled: z.boolean(), allowedOrigins: origins, routes }).strict()

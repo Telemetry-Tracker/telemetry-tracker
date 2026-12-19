@@ -286,6 +286,9 @@ model Project {
 
   web_analytics_settings WebAnalyticsSettings?
   web_analytics_daily WebAnalyticsDaily[]
+  server_request_settings ServerRequestSettings?
+  server_request_daily ServerRequestDaily[]
+  server_request_batch_receipts ServerRequestBatchReceipt[]
 
   @@unique([organization_id, slug])
   @@index([organization_id])
@@ -311,6 +314,40 @@ model WebAnalyticsDaily {
 
   @@id([project_id, day, route_id])
   @@index([day, project_id, route_id])
+}
+
+/// Independent project opt-in for authenticated server aggregate ingestion.
+model ServerRequestSettings {
+  project_id String  @id
+  project    Project @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  enabled    Boolean @default(false)
+  routes     Json    @default("[]")
+  // Digest only. The dedicated machine secret is displayed once when issued.
+  token_digest String? @db.VarChar(64)
+}
+
+/// No individual request or visitor rows, and no joins to browser pageviews.
+model ServerRequestDaily {
+  project_id String
+  project    Project @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  day        DateTime @db.Date
+  route_id   String @db.VarChar(64)
+  document_requests BigInt @default(0)
+
+  @@id([project_id, day, route_id])
+  @@index([day, project_id, route_id])
+}
+
+/// One receipt per aggregate flush, never a request, browser, or visitor ID.
+model ServerRequestBatchReceipt {
+  project_id String
+  project    Project @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  flush_id   String @db.Uuid
+  day        DateTime @db.Date
+  batch_digest String @db.VarChar(64)
+
+  @@id([project_id, flush_id])
+  @@index([day, project_id, flush_id])
 }
 
 /// Registered SDK application for a project (connect-before-telemetry).

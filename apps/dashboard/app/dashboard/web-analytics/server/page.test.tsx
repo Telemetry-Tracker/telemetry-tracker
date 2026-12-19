@@ -1,0 +1,96 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import Page from "./page";
+import { loadServerCounts } from "./load";
+import { saveServerCountSettings, updateServerCountCredential } from "./actions";
+import type { ServerCountSettings, ServerCountReport } from "./model";
+
+vi.mock("./load", () => ({ loadServerCounts: vi.fn() }));
+vi.mock("./actions", () => ({ saveServerCountSettings: vi.fn(), updateServerCountCredential: vi.fn() }));
+
+const project = { id: "00000000-0000-4000-8000-000000000001", name: "Synthetic fixture", organizationId: "00000000-0000-4000-8000-000000000002" };
+const config: ServerCountSettings = {
+  available: true, enabled: true, tokenConfigured: true, canManageSettings: true,
+  routes: [{ id: "home", label: "Homepage", category: "Website" }],
+};
+const report: ServerCountReport = {
+  retentionDays: 90, from: "2026-07-01", to: "2026-07-07", totals: { documentRequests: 126 },
+  daily: [{ day: "2026-07-01", documentRequests: 126 }],
+  routes: [{ id: "home", label: "Homepage", category: "Website", documentRequests: 126 }],
+};
+
+async function show(value: Awaited<ReturnType<typeof loadServerCounts>>) {
+  vi.mocked(loadServerCounts).mockResolvedValue(value);
+  render(await Page({ searchParams: Promise.resolve({ days: "7" }) }));
+}
+
+afterEach(() => {
+  cleanup(); vi.resetAllMocks();
+});
+
+it("renders an isolated server report with UTC dates and distinct source navigation", async () => {
+  await show({ state: "ready", project, settings: config, report });
+  expect(loadServerCounts).toHaveBeenLastCalledWith(7);
+  expect(screen.getByRole("link", { name: "Server document requests" }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("link", { name: "Browser pageviews" }).getAttribute("href")).toBe("/dashboard/web-analytics");
+  expect(screen.getByRole("link", { name: "7 days" }).getAttribute("aria-current")).toBe("page");
+  expect(within(screen.getByRole("region", { name: "HTTP document requests" })).getByText("2026-07-01 to 2026-07-07 (UTC)")).toBeTruthy();
+  expect(screen.getByText(/not browser pageviews, users, sessions, events, or unique visitors/)).toBeTruthy();
+  expect(screen.getAllByText("126")).toHaveLength(3);
+  expect(screen.queryByText("Total pageviews")).toBeNull();
+});
+
+it("does not give a non-owner controls, and shows retained counts while paused", async () => {
+  await show({ state: "ready", project, settings: { ...config, enabled: false, canManageSettings: false }, report });
+  expect(screen.getByText("Server collection is off")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "HTTP document requests" })).toBeTruthy();
+  expect(screen.queryByText("Server collection settings")).toBeNull();
+  expect(screen.queryByRole("button", { name: /credential/i })).toBeNull();
+});
+
+it("keeps unavailable measurements distinct from zero", async () => {
+  await show({ state: "reportFailure", project, settings: config });
+  expect(screen.getByRole("alert").textContent).toContain("Unable to load server document requests");
+  expect(screen.queryByText("No server document requests measured in this range.")).toBeNull();
+});
+
+it("confirms rotation and revocation, then removes the one-time token when dismissed", async () => {
+  const token = `TTDOC1.${project.id}.${"x".repeat(43)}`;
+  vi.mocked(updateServerCountCredential).mockResolvedValueOnce({ ok: true, token }).mockResolvedValueOnce({ ok: true });
+  await show({ state: "ready", project, settings: config, report });
+  fireEvent.click(screen.getByText("Server collection settings", { selector: "summary" }));
+  fireEvent.click(screen.getByRole("button", { name: "Rotate credential" }));
+  expect(updateServerCountCredential).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm rotation" }));
+  await waitFor(() => expect((screen.getByLabelText("New server credential") as HTMLInputElement).value).toBe(token));
+  expect(updateServerCountCredential).toHaveBeenLastCalledWith(project.id, "rotate");
+  fireEvent.click(screen.getByRole("button", { name: "Hide credential" }));
+  expect(screen.queryByLabelText("New server credential")).toBeNull();
+  expect(document.body.innerHTML.includes(token)).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Revoke credential" }));
+  expect(updateServerCountCredential).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm revocation" }));
+  await waitFor(() => expect(screen.getByText("Credential revoked.")).toBeTruthy());
+  expect(updateServerCountCredential).toHaveBeenLastCalledWith(project.id, "revoke");
+});
+
+it("writes only the server enablement and fixed routes", async () => {
+  const paused = { ...config, enabled: false };
+  vi.mocked(saveServerCountSettings).mockResolvedValue({ ok: true, settings: config });
+  await show({ state: "ready", project, settings: paused, report });
+  fireEvent.click(screen.getByText("Server collection settings", { selector: "summary" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Enable server document collection/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Save server settings" }));
+  await waitFor(() => expect(screen.getByText("Server collection settings saved.")).toBeTruthy());
+  expect(saveServerCountSettings).toHaveBeenCalledWith(project.id, { enabled: true, routes: config.routes });
+});
+
+
+it("separates the installation switch and permits revocation without enabling or rotating", async () => {
+  await show({ state: "ready", project, settings: { ...config, available: false, enabled: false }, report });
+  expect(screen.getByText("Server collection unavailable on this installation")).toBeTruthy();
+  fireEvent.click(screen.getByText("Server collection settings", { selector: "summary" }));
+  expect((screen.getByRole("checkbox", { name: /Enable server document collection/ }) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Rotate credential" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Revoke credential" }) as HTMLButtonElement).disabled).toBe(false);
+});

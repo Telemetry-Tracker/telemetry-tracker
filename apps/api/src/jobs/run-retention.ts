@@ -4,6 +4,7 @@
  */
 import { prisma } from "../lib/db.js";
 import { runRetentionSweep } from "./retention.js";
+import { pruneServerRequests } from "./server-request-retention.js";
 import { pruneWebAnalytics } from "./web-analytics-retention.js";
 
 const DRY_RUN = process.argv.includes("--dry-run");
@@ -23,9 +24,10 @@ Production cron (after build): node dist/jobs/run-retention.js
 async function main(): Promise<void> {
   const result = await runRetentionSweep(prisma, { dryRun: DRY_RUN });
   const webAnalyticsDeleted = await pruneWebAnalytics(prisma, { dryRun: DRY_RUN });
+  const serverRequestCountsDeleted = await pruneServerRequests(prisma, { dryRun: DRY_RUN });
   const ok = result.projectsFailed === 0;
   console.log(
-    JSON.stringify({ ok, dryRun: DRY_RUN, ...result, webAnalyticsDeleted, at: new Date().toISOString() })
+    JSON.stringify({ ok, dryRun: DRY_RUN, ...result, webAnalyticsDeleted, serverRequestCountsDeleted, at: new Date().toISOString() })
   );
   await prisma.$disconnect();
   if (!ok) process.exit(1);
