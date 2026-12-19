@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Menu, X } from "lucide-react";
+import { BookOpen, Menu, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { ComingSoonBadge } from "@/app/components/dashboard/coming-soon-ui";
 import { useDashboardCapabilities } from "@/app/components/dashboard/DashboardCapabilitiesContext";
@@ -18,6 +18,8 @@ import {
   isNavItemActive,
   type SidebarNavItem,
 } from "./dashboard-nav";
+import { DashboardCommandPalette } from "./DashboardCommandPalette";
+import { DashboardQuickActions } from "./DashboardQuickActions";
 import { DashboardUserMenu } from "./DashboardUserMenu";
 import type { DashboardUser } from "@/lib/dashboard-user";
 
@@ -117,16 +119,19 @@ function SidebarUsage() {
 export function DashboardSidebar({
   user,
   workspaceSlot,
+  commandPaletteEnabled,
   mobileOpen,
   onClose,
 }: {
   user: DashboardUser | null;
   workspaceSlot: ReactNode;
+  commandPaletteEnabled: boolean;
   mobileOpen: boolean;
   onClose: () => void;
 }) {
   const pathname = usePathname() ?? "/";
   const searchParams = useSearchParams();
+  const allProjects = hasAllProjectsQuery(pathname, searchParams);
   const primary = DASHBOARD_NAV.filter((item) => !item.comingSoon);
   const soon = DASHBOARD_NAV.filter((item) => item.comingSoon);
 
@@ -140,9 +145,9 @@ export function DashboardSidebar({
           onClick={onClose}
         />
       ) : null}
-      <aside
+      <aside id="dashboard-sidebar"
         className={`fixed inset-y-0 left-0 z-50 flex w-60 flex-col border-r border-border/70 bg-background transition-transform duration-200 lg:translate-x-0 ${
-          mobileOpen ? "translate-x-0" : "-translate-x-full"
+          mobileOpen ? "visible translate-x-0" : "invisible -translate-x-full lg:visible"
         }`}
       >
         <div className="flex h-full min-h-0 flex-col">
@@ -203,6 +208,14 @@ export function DashboardSidebar({
 
           <div className="mt-auto space-y-3 border-t border-border/60 px-3 py-3">
             <SidebarUsage />
+            <div className="flex flex-wrap items-center gap-1" aria-label="Dashboard tools">
+              {commandPaletteEnabled && <DashboardCommandPalette />}
+              {!allProjects && <DashboardQuickActions />}
+              <Link href="/docs" aria-label="Documentation" onClick={onClose}
+                className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-surface/60 hover:text-foreground">
+                <BookOpen className="size-4" aria-hidden />
+              </Link>
+            </div>
             <DashboardUserMenu user={user} variant="sidebar" />
           </div>
         </div>
@@ -211,13 +224,15 @@ export function DashboardSidebar({
   );
 }
 
-export function DashboardMobileMenuButton({ onClick }: { onClick: () => void }) {
+export function DashboardMobileMenuButton({ onClick, expanded }: { onClick: () => void; expanded: boolean }) {
   return (
     <button
       type="button"
       className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
       onClick={onClick}
       aria-label="Open navigation"
+      aria-controls="dashboard-sidebar"
+      aria-expanded={expanded}
     >
       <Menu className="size-4" />
     </button>

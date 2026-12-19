@@ -35,7 +35,7 @@ export function DashboardEnvSelector({ environments }: { environments: string[] 
           aria-label="Environment"
           aria-busy={isPending ? "true" : undefined}
           disabled={isPending}
-          className={cn("max-w-[10rem]", isPending && "opacity-80")}
+          className={cn("max-w-[6.25rem] min-[375px]:max-w-[8rem] sm:max-w-[10rem]", isPending && "opacity-80")}
         >
           <NavPickerLabel>Env</NavPickerLabel>
           <span className="truncate font-medium uppercase">{displayEnv}</span>

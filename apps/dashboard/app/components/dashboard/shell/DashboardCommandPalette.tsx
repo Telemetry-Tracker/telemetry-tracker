@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { useDashboardNavigation } from "@/lib/use-dashboard-navigation";
 import {
   useCallback,
@@ -236,8 +237,8 @@ export function DashboardCommandPalette() {
         <ShellKbd>⌘K</ShellKbd>
       </button>
 
-      {open ? (
-        <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[12vh]">
+      {open && typeof document !== "undefined" ? createPortal(
+        <div className="fixed inset-0 z-[10000] flex items-start justify-center px-4 pt-[12vh]">
           <div
             className="absolute inset-0 bg-background/70 backdrop-blur-md"
             aria-hidden
@@ -310,7 +311,8 @@ export function DashboardCommandPalette() {
               </Link>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </>
   );
