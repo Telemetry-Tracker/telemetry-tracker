@@ -1,6 +1,6 @@
 import { PageTitle } from "@/app/components/PageTitle";
 import { loadHourlyAnalytics } from "./hourly-server";
-import { HOURLY_PERIOD, type HourlyReport } from "./hourly-model";
+import { countPartialHours, HOURLY_PERIOD, type HourlyReport } from "./hourly-model";
 import { MeasurementCards } from "./MeasurementCards";
 import { HourlyReportChart } from "./HourlyReportChart";
 import { AnalyticsPeriodNav } from "./AnalyticsPeriodNav";
@@ -11,8 +11,11 @@ function reading(result: { state: string; report?: HourlyReport }): MeasurementR
   if (!result.report) return { value: null, note: "Hourly report unavailable" };
   const report = result.report;
   if (!report.enabled) return { value: null, note: "Hourly collection unavailable for this project" };
-  return { value: report.total,
-    note: report.total === null ? "No hourly data" : report.observedHours < 24 ? `${report.observedHours} of 24 hours observed` : undefined };
+  if (report.total === null) return { value: null, note: "No hourly data" };
+  const coverage = report.observedHours < 24 ? `${report.observedHours} of 24 hours observed` : null;
+  const partialCount = countPartialHours(report);
+  const partial = partialCount === 1 ? "Includes a partially measured hour" : partialCount > 1 ? `Includes ${partialCount} partially measured hours` : null;
+  return { value: report.total, note: [coverage, partial].filter(Boolean).join(" · ") || undefined };
 }
 
 export async function HourlyWebAnalyticsDashboard({ query, initialSource }: {
