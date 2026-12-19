@@ -92,3 +92,29 @@ it("does not fetch either hourly or daily data for All projects in hourly view",
   expect(dashboardApiFetch).not.toHaveBeenCalled();
   expect(activeAnalyticsProject).not.toHaveBeenCalled();
 });
+
+it("reports completed partial buckets without replacing null hours or mixing the two totals", async () => {
+  const withPartial = (source: ReturnType<typeof fixture>, begin: number) => ({
+    ...source, availableFrom: hour(begin),
+    points: source.points.map((point, index) => ({ ...point, partial: point.count !== null && index < begin })),
+  });
+  const browser = withPartial(fixture({ 19:8, 22:7 }), 20);
+  const server = withPartial(fixture({ 18:21, 19:6 }), 20);
+  expect(hourlyReportSchema.parse(browser).points[19]).toEqual({ hour:hour(19), count:8, partial:true });
+  expect(hourlyReportSchema.safeParse({ ...browser, availableFrom:null }).success).toBe(false);
+  const noBaseline = { ...browser, availableFrom:null, points:browser.points.map(point => ({ ...point, partial:point.count !== null })) };
+  expect(hourlyReportSchema.parse(noBaseline).observedHours).toBe(2);
+  expect(hourlyReportSchema.safeParse({...browser,points:browser.points.map((point,index)=>index===20?{...point,partial:true}:point)}).success).toBe(false);
+  expect(hourlyReportSchema.parse({...browser, points:browser.points.map(({ hour, count })=>({ hour, count }))}).total).toBe(15);
+  configure(browser, server);
+  const view = render(await Page({searchParams:Promise.resolve({ period:"24h" })}));
+  const browserCard = screen.getByRole("link",{name:/Consented browser pageviews 15/});
+  const serverCard = screen.getByRole("link",{name:/Server document requests 27/});
+  expect(within(browserCard).getByText(/Includes a partially measured hour/)).toBeTruthy();
+  expect(within(serverCard).getByText(/Includes 2 partially measured hours/)).toBeTruthy();
+  expect(view.container.querySelector('[data-hour-state="partial"]')?.getAttribute("title")).toContain("8 pageviews");
+  expect(view.container.querySelectorAll('[data-hour-state="unknown"]')).toHaveLength(22);
+  expect(screen.getByText("(partial)")).toBeTruthy();
+  expect(screen.getByText(/Striped blue bars are partially measured hours/)).toBeTruthy();
+  expect(screen.queryByText("42")).toBeNull();
+});

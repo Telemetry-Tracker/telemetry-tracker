@@ -11,7 +11,7 @@ export const hourlyReportSchema = z.object({
   toExclusive: hourlyTimestamp,
   availableFrom: hourlyTimestamp.nullable(),
   observedHours: z.number().int().min(0).max(24),
-  points: z.array(z.object({ hour: hourlyTimestamp, count })).length(24),
+  points: z.array(z.object({ hour: hourlyTimestamp, count, partial: z.boolean().optional() })).length(24),
   total: count,
 }).superRefine((report, ctx) => {
   const start = Date.parse(report.from);
@@ -26,8 +26,8 @@ export const hourlyReportSchema = z.object({
   }
   const known = report.points.flatMap(point => point.count === null ? [] : [point.count]);
   if ((report.availableFrom !== null && !canonicalHour(report.availableFrom)) ||
-    (known.length && (report.availableFrom === null || report.points.some(point =>
-      point.count !== null && Date.parse(point.hour) < Date.parse(report.availableFrom!))))) {
+    (report.availableFrom === null && report.points.some(point => point.count !== null && point.partial !== true)) ||
+    report.points.some(point => point.partial !== undefined && point.partial !== isPartialHourlyPoint(point, report.availableFrom))) {
     ctx.addIssue({ code: "custom", message: "Invalid hourly availability" });
   }
   if (known.length !== report.observedHours || (!report.enabled && known.length) ||
@@ -36,3 +36,12 @@ export const hourlyReportSchema = z.object({
   }
 });
 export type HourlyReport = z.infer<typeof hourlyReportSchema>;
+
+/** Completed buckets with data before full coverage are partial, never missing or full. */
+export function isPartialHourlyPoint(point: HourlyReport["points"][number], availableFrom: HourlyReport["availableFrom"]) {
+  return point.count !== null && (availableFrom === null ? point.partial === true : Date.parse(point.hour) < Date.parse(availableFrom));
+}
+
+export function countPartialHours(report: HourlyReport) {
+  return report.points.filter(point => isPartialHourlyPoint(point, report.availableFrom)).length;
+}
