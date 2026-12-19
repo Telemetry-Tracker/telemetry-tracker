@@ -36,6 +36,7 @@ import { mcpTokenRoutes } from "./routes/mcp-tokens.js";
 import { webAnalyticsCollectorRoutes, webAnalyticsManagementRoutes } from "./routes/web-analytics.js";
 import { analyticsIntakePath, redactCollectorNotFoundLog, SERVER_REQUEST_COUNTS_BATCH_PATH } from "./lib/web-analytics-config.js";
 import { serverRequestIntakeRoutes, serverRequestManagementRoutes } from "./routes/server-request-counts.js";
+import { workspaceWebAnalyticsRoutes } from "./routes/workspace-web-analytics.js";
 
 const PAYLOAD_LIMIT = 200 * 1024; // 200 KB
 
@@ -163,6 +164,7 @@ export async function createApp(): Promise<FastifyInstance> {
       await f.register(projectDashboardRoutes);
       await f.register(webAnalyticsManagementRoutes);
       await f.register(serverRequestManagementRoutes);
+      await f.register(workspaceWebAnalyticsRoutes);
       await f.register(checkInManagementRoutes);
       await f.register(briefRoutes);
       await f.register(mcpTokenRoutes);
