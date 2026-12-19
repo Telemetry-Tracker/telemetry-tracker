@@ -7,6 +7,7 @@ import {
   parseWebAnalyticsRange, WEB_ANALYTICS_PATH, webAnalyticsRanges, type WebAnalyticsRange,
 } from "./model";
 import { loadWebAnalytics } from "./server";
+import { WebAnalyticsSourceNav } from "./SourceNav";
 import { WebAnalyticsReport } from "./WebAnalyticsReport";
 import { WebAnalyticsSettingsEditor } from "./WebAnalyticsSettingsEditor";
 
@@ -27,12 +28,13 @@ export default async function WebAnalyticsPage({ searchParams }: {
       <PageTitle title="Web Analytics" context={project ? `${project.name} · All websites configured for this project` : "Project-wide website measurement"} actions={
         settings?.enabled ? <AnalyticsRange range={range} /> : undefined
       } />
+      <WebAnalyticsSourceNav source="browser" />
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 rounded-xl border border-border bg-card px-4 py-3.5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-5">
         <div className="rounded-lg bg-brand-soft p-2 text-brand"><ShieldCheck aria-hidden className="size-4" /></div>
         <div className="min-w-0">
           <p className="text-sm font-semibold">Privacy-first measurement</p>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            Only counts for allowed routes and UTC days. No analytics cookies, visitor or session IDs, referrers, full URLs, or IP addresses stored by this module.
+            Opt-in browser pageviews for allowed routes and UTC days. This report does not include server document requests, users, sessions, or events. No analytics cookies, visitor or session IDs, referrers, full URLs, or IP addresses stored by this module.
           </p>
         </div>
         {settings ? <span className="col-start-2 justify-self-start rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground sm:col-start-3 sm:row-start-1">{settings.retentionDays}-day retention</span> : null}
