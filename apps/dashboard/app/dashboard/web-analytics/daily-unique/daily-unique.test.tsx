@@ -17,7 +17,7 @@ const path = `/api/v1/projects/${project.id}/daily-unique-visitors`;
 const owner = { available: true, enabled: false, canManageSettings: true };
 const window = { from: "2026-12-10", to: "2026-12-17" };
 const report = { ...window, days: [
-  { day: "2026-12-17", status: "available", estimate: 41 },
+  { day: "2026-12-17", status: "available", estimate: 10 },
   { day: "2026-12-16", status: "suppressed", estimate: null },
   { day: "2026-12-15", status: "incomplete", estimate: null },
   { day: "2026-12-14", status: "no_data", estimate: null },
@@ -44,6 +44,7 @@ describe("finalized UTC days only", () => {
     expect(dailyUniqueReportSchema.safeParse(report).success).toBe(true);
     for (const days of [
       [{ ...report.days[0], status: "suppressed" }],
+      [{ ...report.days[0], estimate: 9 }],
       [{ ...report.days[0], estimate: null }],
       [report.days[0], report.days[0]],
       [{ ...report.days[0], day: "2026-12-18" }],
@@ -55,16 +56,17 @@ describe("finalized UTC days only", () => {
     render(await DailyUniqueReportCard({ project, window }));
     const card = within(screen.getByRole("region", { name: DAILY_UNIQUE_TITLE }));
     expect(card.getByText(/Collection is off/)).toBeTruthy();
-    expect(card.getByText("41")).toBeTruthy();
-    expect(card.getByText("Below privacy threshold")).toBeTruthy();
+    expect(card.getByText("10", {exact: true})).toBeTruthy();
+    expect(card.getByText(/not a guarantee of anonymity/)).toBeTruthy();
+    expect(card.getByText("Below 10 · estimate withheld")).toBeTruthy();
     expect(card.getByText("Incomplete day")).toBeTruthy();
     expect(card.getByText("No data")).toBeTruthy();
     expect(card.queryByText("0", { exact: true })).toBeNull();
-    expect(card.queryByText("108", { exact: true })).toBeNull();
+    expect(card.queryByText("77", { exact: true })).toBeNull();
     expect(card.queryByRole("button", { name: /enable|turn off/i })).toBeNull();
     fireEvent.click(card.getByRole("button", { name: "Older days" }));
     expect(card.getByText("22")).toBeTruthy();
-    expect(card.queryByText("41")).toBeNull();
+    expect(card.queryByText("10")).toBeNull();
     expect(dashboardApiFetch).toHaveBeenNthCalledWith(2, path + "?from=2026-12-10&to=2026-12-17", undefined, { organizationIdOverride: project.organizationId, projectIdOverride: project.id });
   });
 
@@ -105,6 +107,7 @@ describe("owner-only collection settings", () => {
     vi.mocked(dashboardApiFetch).mockResolvedValueOnce(Response.json(owner)).mockResolvedValueOnce(Response.json({ ...owner, enabled: true }));
     render(<DailyUniqueSettingsEditor projectId={project.id} settings={owner} />);
     expect(screen.getByText("Collection: off")).toBeTruthy();
+    expect(screen.getByText(/Daily estimates below 10 are withheld/)).toBeTruthy();
     expect(screen.getByText(/Turning this on is not visitor consent/)).toBeTruthy();
     expect(dashboardApiFetch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Enable daily visitor estimation" }));

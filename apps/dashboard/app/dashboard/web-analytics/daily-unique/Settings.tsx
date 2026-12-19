@@ -3,7 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { Button } from "@/app/components/ui/shadcn/button";
 import { saveDailyUniqueSettings } from "./actions";
-import { DAILY_UNIQUE_TITLE, type DailyUniqueSettings } from "./model";
+import { DAILY_UNIQUE_THRESHOLD_EXPLANATION, DAILY_UNIQUE_TITLE, type DailyUniqueSettings } from "./model";
 
 export function DailyUniqueSettingsEditor({ projectId, settings }: { projectId: string; settings: DailyUniqueSettings }) {
   const title = useId();
@@ -30,7 +30,7 @@ export function DailyUniqueSettingsEditor({ projectId, settings }: { projectId: 
 
   return <section id="daily-unique-collection" aria-labelledby={title} className="scroll-mt-24 space-y-3 rounded-xl border border-border bg-card p-5">
     <div><h2 id={title} className="text-sm font-semibold">{DAILY_UNIQUE_TITLE}</h2>
-      <p className="mt-1 text-sm text-muted-foreground" id={help}>Off by default. This is separate from browser pageviews and server document requests. Only complete UTC days are reported; small estimates are hidden. Turning this on is not visitor consent. Your website must obtain consent before collecting this measurement.</p></div>
+      <p className="mt-1 text-sm text-muted-foreground" id={help}>Off by default. This is separate from browser pageviews and server document requests. Only complete UTC days are reported. {DAILY_UNIQUE_THRESHOLD_EXPLANATION} Turning this on is not visitor consent. Your website must obtain consent before collecting this measurement.</p></div>
     <p className="text-sm"><span className="font-medium">Collection: {current.enabled && current.available ? "on" : "off"}</span>
       {!current.available && <span className="ml-1 text-muted-foreground">· Not approved for this project on this installation.</span>}</p>
     {!current.canManageSettings ? <p className="text-xs text-muted-foreground">Only a project owner can change this setting.</p>
