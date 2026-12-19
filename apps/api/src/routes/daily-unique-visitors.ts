@@ -1,27 +1,26 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { prisma } from "../lib/db.js";
 import {
-  DAILY_UNIQUE_RETENTION_DAYS, dailyUniqueProjectAllowed, dailyUniqueSettingsInput,
+  canArmDailyUniqueActivation, dailyUniqueKeyBinding, dailyUniqueReadinessInput, lockedDailyUniqueReadiness, lockedDailyUniqueSource,
+  reviewedDailyUniqueProfile, sameReviewedProfile, type DailyUniqueActivation, type DailyUniqueReadiness, type DailyUniqueReadinessRow,
+} from "../lib/daily-unique-readiness.js";
+import {
+  DAILY_UNIQUE_RETENTION_DAYS,
   parseDailyUniqueFinalized, parseDailyUniqueReportRange,
 } from "../lib/daily-unique-visitors.js";
 import { canManageMembers } from "../lib/org-permissions.js";
+import { readServerRequestCredential, serverRequestDigestMatches } from "../lib/server-request-counts.js";
 import {
-  projectEligibleForServerRequests, readServerRequestCredential, serverRequestDigestMatches,
-  serverRequestInstallBatchLimit, serverRequestInstallProjectScope, serverRequestIntakeEnabled,
-} from "../lib/server-request-counts.js";
-import {
-  createWebAnalyticsLimiter, DAILY_UNIQUE_VISITORS_FINALIZED_PATH, shiftUtcDays, utcDay, utcDayString,
+  createWebAnalyticsLimiter, DAILY_UNIQUE_VISITORS_FINALIZED_PATH, DAILY_UNIQUE_VISITORS_READINESS_PATH, shiftUtcDays, utcDay, utcDayString,
 } from "../lib/web-analytics-config.js";
 import { requireProjectAccess } from "./web-analytics.js";
 
 const PROJECT_PATH = "/v1/projects/:projectId/daily-unique-visitors";
-const available = (id: string) => dailyUniqueProjectAllowed(id) && serverRequestIntakeEnabled() &&
-  serverRequestInstallBatchLimit() !== null && projectEligibleForServerRequests(serverRequestInstallProjectScope(), id);
-
 type Credential = NonNullable<ReturnType<typeof readServerRequestCredential>>;
 
 export async function dailyUniqueProducerRoutes(app: FastifyInstance) {
   const limiter = createWebAnalyticsLimiter({ globalMax: 60, projectMax: 8 });
+  const heartbeatLimiter = createWebAnalyticsLimiter({ globalMax: 30, projectMax: 4 });
   app.setErrorHandler((error, _request, reply) => {
     const status = typeof error === "object" && error !== null && "statusCode" in error &&
       typeof error.statusCode === "number" ? error.statusCode : undefined;
@@ -29,57 +28,91 @@ export async function dailyUniqueProducerRoutes(app: FastifyInstance) {
     return reply.code(503).send({ error: "Daily estimate intake unavailable" });
   });
 
-  async function onRequest(request: FastifyRequest, reply: FastifyReply) {
+  async function onRequest(request: FastifyRequest, reply: FastifyReply, path: string, limit = limiter) {
     reply.header("Cache-Control", "no-store");
-    if (!limiter.allowGlobal(Date.now())) return reply.header("Retry-After", "60").code(429).send({ error: "Daily estimate intake limit" });
-    if (request.url !== DAILY_UNIQUE_VISITORS_FINALIZED_PATH || request.headers.origin !== undefined ||
+    if (!limit.allowGlobal(Date.now())) return reply.header("Retry-After", "60").code(429).send({ error: "Daily estimate intake limit" });
+    if (request.url !== path || request.headers.origin !== undefined ||
       request.headers.cookie !== undefined || request.headers.referer !== undefined) {
       return reply.code(400).send({ error: "Invalid daily estimate request" });
     }
     const candidate = readServerRequestCredential(request.headers.authorization);
-    if (!candidate || !available(candidate.projectId)) return reply.code(401).send({ error: "Daily estimate credential required" });
+    if (!candidate || !reviewedDailyUniqueProfile(candidate.projectId)) return reply.code(401).send({ error: "Daily estimate credential required" });
     if (request.method === "POST" && request.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
       return reply.code(415).send({ error: "Invalid daily estimate request" });
     }
   }
 
-  app.get(DAILY_UNIQUE_VISITORS_FINALIZED_PATH, { onRequest, logLevel: "silent" }, async (request, reply) => {
+  app.post(DAILY_UNIQUE_VISITORS_READINESS_PATH, {
+    bodyLimit: 256, logLevel: "silent",
+    onRequest: (req, reply) => onRequest(req, reply, DAILY_UNIQUE_VISITORS_READINESS_PATH, heartbeatLimiter),
+  }, async (request, reply) => {
     const candidate = readServerRequestCredential(request.headers.authorization)!;
-    const source = await prisma.serverRequestSettings.findFirst({
-      where: { project_id: candidate.projectId, enabled: true, project: { deleted_at: null, organization: { deleted_at: null } } },
-      select: { token_digest: true, project: { select: { daily_unique_visitor_settings: { select: { enabled: true, first_eligible_day: true } } } } },
+    const attestation = dailyUniqueReadinessInput.safeParse(request.body);
+    if (!attestation.success) return reply.code(400).send({ error: "Invalid host readiness signal" });
+    const status = await prisma.$transaction(async tx => {
+      const digest = await lockedDailyUniqueSource(tx, candidate.projectId);
+      if (!serverRequestDigestMatches(candidate.digest, digest)) return 401;
+      if (!heartbeatLimiter.allowProject(candidate.projectId, Date.now())) return 429;
+      // The origin cannot create or change an operator-reviewed profile. The signal proves
+      // liveness of a scoped publisher, not lawfulness or independently verified host controls.
+      const profile = reviewedDailyUniqueProfile(candidate.projectId);
+      if (!profile || !sameReviewedProfile(profile, attestation.data)) return 403;
+      const [previous] = await tx.$queryRaw<DailyUniqueReadinessRow[]>`
+        SELECT profile_id, build_sha, first_eligible_day, key_binding, observed_at FROM "DailyUniqueVisitorReadiness"
+        WHERE project_id = ${candidate.projectId} FOR UPDATE
+      `;
+      const now = new Date();
+      if (!canArmDailyUniqueActivation(profile, previous, now)) return 403;
+      const data = {
+        profile_id: profile.profileId, build_sha: profile.buildSha,
+        first_eligible_day: new Date(profile.firstEligibleDay + "T00:00:00Z"),
+        key_binding: dailyUniqueKeyBinding(candidate.digest), observed_at: now,
+      };
+      await tx.dailyUniqueVisitorReadiness.upsert({
+        where: { project_id: candidate.projectId },
+        create: { project_id: candidate.projectId, ...data }, update: data,
+      });
+      return 204;
     });
-    if (!source || !serverRequestDigestMatches(candidate.digest, source.token_digest)) {
-      return reply.code(401).send({ error: "Daily estimate credential required" });
-    }
-    if (!limiter.allowProject(candidate.projectId, Date.now())) return reply.header("Retry-After", "60").code(429).send({ error: "Daily estimate intake limit" });
-    const settings = source.project.daily_unique_visitor_settings;
-    return reply.send({ available: true, enabled: settings?.enabled ?? false,
-      firstEligibleDay: settings?.enabled && settings.first_eligible_day ? utcDayString(settings.first_eligible_day) : null,
-    });
+    if (status === 204) return reply.code(204).send();
+    if (status === 429) reply.header("Retry-After", "60");
+    return reply.code(status).send({ error: status === 401 ? "Daily estimate credential required" :
+      status === 429 ? "Host readiness intake limit" : "Host readiness profile not approved" });
   });
 
-  app.post(DAILY_UNIQUE_VISITORS_FINALIZED_PATH, { bodyLimit: 256, onRequest, logLevel: "silent" }, async (request, reply) => {
+  app.get(DAILY_UNIQUE_VISITORS_FINALIZED_PATH, {
+    onRequest: (req, reply) => onRequest(req, reply, DAILY_UNIQUE_VISITORS_FINALIZED_PATH), logLevel: "silent",
+  }, async (request, reply) => {
+    const candidate = readServerRequestCredential(request.headers.authorization)!;
+    const capability = await prisma.$transaction(async tx => {
+      const digest = await lockedDailyUniqueSource(tx, candidate.projectId);
+      if (!serverRequestDigestMatches(candidate.digest, digest)) return { code: 401 } as const;
+      if (!limiter.allowProject(candidate.projectId, Date.now())) return { code: 429 } as const;
+      const profile = reviewedDailyUniqueProfile(candidate.projectId);
+      const readiness = await lockedDailyUniqueReadiness(tx, candidate.projectId, profile, digest);
+      if (!profile || readiness !== "ready") return { code: 200, available: false, enabled: false, firstEligibleDay: null } as const;
+      return { code: 200, available: true, enabled: true, firstEligibleDay: profile.firstEligibleDay } as const;
+    });
+    if (capability.code === 401) return reply.code(401).send({ error: "Daily estimate credential required" });
+    if (capability.code === 429) return reply.header("Retry-After", "60").code(429).send({ error: "Daily estimate intake limit" });
+    const { available, enabled, firstEligibleDay } = capability;
+    return reply.send({ available, enabled, firstEligibleDay });
+  });
+
+  app.post(DAILY_UNIQUE_VISITORS_FINALIZED_PATH, {
+    bodyLimit: 256, onRequest: (req, reply) => onRequest(req, reply, DAILY_UNIQUE_VISITORS_FINALIZED_PATH), logLevel: "silent",
+  }, async (request, reply) => {
     const candidate: Credential = readServerRequestCredential(request.headers.authorization)!;
     const value = parseDailyUniqueFinalized(request.body, new Date());
     if (!value) return reply.code(400).send({ error: "Invalid finalized UTC day or estimate" });
     const status = await prisma.$transaction(async tx => {
-      // Re-check the exact source token, project status and opt-in under locks until the upsert commits.
-      const [source] = await tx.$queryRaw<{ token_digest: string | null }[]>`
-        SELECT s.token_digest FROM "ServerRequestSettings" s
-        JOIN "Project" p ON p.id = s.project_id
-        JOIN "Organization" o ON o.id = p.organization_id
-        WHERE s.project_id = ${candidate.projectId} AND s.enabled AND p.deleted_at IS NULL AND o.deleted_at IS NULL
-        FOR SHARE OF s, p, o
-      `;
-      if (!source || !serverRequestDigestMatches(candidate.digest, source.token_digest)) return 401;
-      const [setting] = await tx.$queryRaw<{ enabled: boolean; eligible: boolean }[]>`
-        SELECT enabled, first_eligible_day <= CAST(${utcDayString(value.day)} AS DATE) AS eligible
-        FROM "DailyUniqueVisitorSettings" WHERE project_id = ${candidate.projectId}
-        FOR SHARE
-      `;
+      // The exact current source token and matched fresh heartbeat are held until commit.
+      const digest = await lockedDailyUniqueSource(tx, candidate.projectId);
+      if (!serverRequestDigestMatches(candidate.digest, digest)) return 401;
       if (!limiter.allowProject(candidate.projectId, Date.now())) return 429;
-      if (!setting?.enabled || !setting.eligible) return 403;
+      const profile = reviewedDailyUniqueProfile(candidate.projectId);
+      const readiness = await lockedDailyUniqueReadiness(tx, candidate.projectId, profile, digest);
+      if (!profile || readiness !== "ready" || utcDayString(value.day) < profile.firstEligibleDay) return 403;
       const rows = await tx.dailyUniqueVisitorEstimate.createMany({
         data: { project_id: candidate.projectId, ...value }, skipDuplicates: true,
       });
@@ -99,12 +132,12 @@ export async function dailyUniqueProducerRoutes(app: FastifyInstance) {
   });
 }
 
-async function installationReady(id: string) {
-  if (!available(id)) return false;
-  const producer = await prisma.serverRequestSettings.findUnique({
-    where: { project_id: id }, select: { enabled: true, token_digest: true },
-  });
-  return producer?.enabled === true && producer.token_digest !== null;
+function settingsState(readiness: DailyUniqueReadiness, profile: DailyUniqueActivation | null, now: Date) {
+  const available = readiness === "ready";
+  return { available, enabled: profile !== null,
+    active: available && profile !== null && utcDayString(utcDay(now)) >= profile.firstEligibleDay,
+    canManageSettings: false, readiness, firstEligibleDay: profile?.firstEligibleDay ?? null,
+  };
 }
 
 export async function dailyUniqueManagementRoutes(app: FastifyInstance) {
@@ -113,37 +146,13 @@ export async function dailyUniqueManagementRoutes(app: FastifyInstance) {
     const access = await requireProjectAccess(request, reply);
     if (!access) return;
     if (!canManageMembers(access.role)) return reply.code(403).send({ error: "Only an organization owner can access private daily estimates" });
-    const canManageSettings = true;
-    if (!await installationReady(access.projectId)) return reply.send({ available: false, enabled: false, canManageSettings });
-    const setting = await prisma.dailyUniqueVisitorSettings.findUnique({
-      where: { project_id: access.projectId }, select: { enabled: true },
+    const state = await prisma.$transaction(async tx => {
+      const profile = reviewedDailyUniqueProfile(access.projectId);
+      const digest = profile ? await lockedDailyUniqueSource(tx, access.projectId) : null;
+      const readiness = await lockedDailyUniqueReadiness(tx, access.projectId, profile, digest);
+      return settingsState(readiness, profile, new Date());
     });
-    return reply.send({ available: true, enabled: setting?.enabled ?? false, canManageSettings });
-  });
-
-  app.put<{ Params: { projectId: string } }>(`${PROJECT_PATH}/settings`, { bodyLimit: 256 }, async (request, reply) => {
-    reply.header("Cache-Control", "private, no-store");
-    const access = await requireProjectAccess(request, reply);
-    if (!access) return;
-    if (!canManageMembers(access.role)) return reply.code(403).send({ error: "Only an organization owner can manage settings" });
-    const result = dailyUniqueSettingsInput.safeParse(request.body);
-    if (!result.success) return reply.code(400).send({ error: "Invalid daily estimate settings" });
-    const ready = await installationReady(access.projectId);
-    if (result.data.enabled && !ready) return reply.code(409).send({ error: "Daily estimate collection is not available" });
-    if (result.data.enabled) {
-      // The first complete day is tomorrow; neither a partial opt-in day nor old history can be finalized.
-      const firstDay = utcDayString(shiftUtcDays(utcDay(new Date()), 1));
-      await prisma.$executeRaw`
-        INSERT INTO "DailyUniqueVisitorSettings" (project_id, enabled, first_eligible_day)
-        VALUES (${access.projectId}, TRUE, CAST(${firstDay} AS DATE))
-        ON CONFLICT (project_id) DO UPDATE SET enabled = TRUE, first_eligible_day =
-          CASE WHEN "DailyUniqueVisitorSettings".enabled THEN "DailyUniqueVisitorSettings".first_eligible_day
-            ELSE excluded.first_eligible_day END
-      `;
-    } else {
-      await prisma.dailyUniqueVisitorSettings.updateMany({ where: { project_id: access.projectId }, data: { enabled: false } });
-    }
-    return reply.send({ available: ready, enabled: ready && result.data.enabled, canManageSettings: true });
+    return reply.send(state);
   });
 
   app.get<{ Params: { projectId: string } }>(PROJECT_PATH, async (request, reply) => {
@@ -154,10 +163,10 @@ export async function dailyUniqueManagementRoutes(app: FastifyInstance) {
     const range = parseDailyUniqueReportRange(request.query, new Date());
     if (!range) return reply.code(400).send({ error: "Choose finalized UTC dates within the last 90 days" });
     const { from, to } = range;
-    const rows = dailyUniqueProjectAllowed(access.projectId) ? await prisma.dailyUniqueVisitorEstimate.findMany({
+    const rows = await prisma.dailyUniqueVisitorEstimate.findMany({
       where: { project_id: access.projectId, day: { gte: from, lte: to } },
       select: { day: true, status: true, estimate: true },
-    }) : [];
+    });
     const seen = new Map(rows.map(({ day, status, estimate }) => [utcDayString(day), { status, estimate }]));
     const days = [];
     for (let cursor = from; cursor <= to; cursor = shiftUtcDays(cursor, 1)) {

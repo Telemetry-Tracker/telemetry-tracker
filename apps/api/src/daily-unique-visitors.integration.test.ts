@@ -3,14 +3,19 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app.js";
 import { pruneDailyUniqueVisitors } from "./jobs/daily-unique-visitors-retention.js";
-import { dailyUniqueProjectAllowed, parseDailyUniqueFinalized, parseDailyUniqueReportRange } from "./lib/daily-unique-visitors.js";
+import { parseDailyUniqueFinalized, parseDailyUniqueReportRange } from "./lib/daily-unique-visitors.js";
 import { prisma } from "./lib/db.js";
+import { reviewedDailyUniqueProfile } from "./lib/daily-unique-readiness.js";
 import { hashPassword } from "./lib/password.js";
 import { issueServerRequestCredential } from "./lib/server-request-counts.js";
-import { analyticsIntakePath, DAILY_UNIQUE_VISITORS_FINALIZED_PATH as producer, redactCollectorNotFoundLog } from "./lib/web-analytics-config.js";
+import { analyticsIntakePath, DAILY_UNIQUE_VISITORS_FINALIZED_PATH as producer, DAILY_UNIQUE_VISITORS_READINESS_PATH as readiness, redactCollectorNotFoundLog } from "./lib/web-analytics-config.js";
 
 const projectId = randomUUID();
 const otherId = randomUUID();
+const profile = { projectId, profileId: "reviewed-host-fixture", buildSha: "a".repeat(40), firstEligibleDay: "2026-12-20" };
+const { profileId, buildSha } = profile;
+const attestation = { profileId, buildSha };
+const soleControl = "TT_DAILY_UNIQUE_VISITORS_ACTIVATION";
 
 it("only accepts yesterday's strict minimized finalization and a 90-completed-day report", () => {
   const now = new Date("2026-12-21T00:03:00Z");
@@ -31,11 +36,14 @@ it("only accepts yesterday's strict minimized finalization and a 90-completed-da
     { from: "2026-09-21", to: "2026-12-20" }, { from: "2026-09-22", to: "2026-12-21" },
     { from: "2026-09-22", to: "2026-12-20", visitors: true }, { to: "2026-12-20" },
   ]) expect(parseDailyUniqueReportRange(query, now)).toBeNull();
-  expect(dailyUniqueProjectAllowed(projectId, `${projectId},${otherId}`)).toBe(true);
-  for (const scope of ["", "all", "typo", `${projectId},typo`, `${projectId},${projectId}`, projectId.toUpperCase()]) {
-    expect(dailyUniqueProjectAllowed(projectId, scope)).toBe(false);
+  expect(reviewedDailyUniqueProfile(projectId, JSON.stringify(profile))).toEqual(profile);
+  expect(reviewedDailyUniqueProfile(otherId, JSON.stringify(profile))).toBeNull();
+  for (const raw of ["", "all", "typo", "true", JSON.stringify({ ...profile, firstEligibleDay: "2026-02-31" }),
+    JSON.stringify([profile]), JSON.stringify({ ...profile, ready: true })]) {
+    expect(reviewedDailyUniqueProfile(projectId, raw)).toBeNull();
   }
   expect(analyticsIntakePath(producer + "?private=fixture")).toBe(producer);
+  expect(analyticsIntakePath(readiness + "?private=fixture")).toBe(readiness);
   expect(redactCollectorNotFoundLog(JSON.stringify({msg:`Route DELETE:${producer}?private=fixture not found`}) + "\n"))
     .not.toContain("private=");
 });
@@ -54,13 +62,20 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("daily estimate
     method, url: producer, headers: { authorization: `Bearer ${token}`, ...(payload ? { "content-type": "application/json" } : {}), ...extra },
     ...(payload ? { payload } : {}),
   });
+  const heartbeat = (payload: object = attestation, token = keys[0].token, extra = {}) => app.inject({
+    method: "POST", url: readiness, headers: { authorization: `Bearer ${token}`,
+      "content-type": "application/json", ...extra }, payload,
+  });
+  const approve = (value: object = profile) => vi.stubEnv(soleControl, JSON.stringify(value));
   const setTime = (when: string) => vi.setSystemTime(new Date(when));
   const result = (day: string, estimate: number | null, completeness = "complete") => ({ day, estimate, completeness });
 
   beforeAll(async () => {
-    vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ENABLED", "true");
-    vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ALLOWED_PROJECT_IDS", `${projectId},${otherId}`);
-    vi.stubEnv("TT_DAILY_UNIQUE_VISITORS_PROJECT_IDS", "");
+    // Previous configuration switches must be neither required nor sufficient.
+    vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ENABLED", "false");
+    vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ALLOWED_PROJECT_IDS", otherId);
+    vi.stubEnv("TT_DAILY_UNIQUE_VISITORS_PROJECT_IDS", projectId);
+    vi.stubEnv(soleControl, "");
     vi.useFakeTimers({ toFake: ["Date"] });
     setTime("2026-12-19T13:30:00Z");
     await prisma.organization.createMany({ data: [{ id: orgId, name: "Synthetic Analytics" }, { id: externalOrg, name: "Foreign Analytics" }] });
@@ -90,21 +105,32 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("daily estimate
     await prisma.$disconnect();
   });
 
-  it("fails closed by default, denies foreign scopes, and waits for a new full day after opt-in", async () => {
+  it("only the exact central setting plus a scoped host heartbeat can schedule the next full UTC day", async () => {
     expect((await request("GET", setting)).statusCode).toBe(401);
     expect((await request("GET", setting, "outsider")).statusCode).toBe(403);
-    expect((await request("GET", setting, "owner")).json()).toEqual({ available: false, enabled: false, canManageSettings: true });
-    expect((await request("PUT", setting, "owner", { enabled: true })).statusCode).toBe(409);
+    expect((await request("GET", setting, "viewer")).statusCode).toBe(403);
+    expect((await request("GET", setting, "owner")).json()).toEqual({
+      available: false, enabled: false, active: false, canManageSettings: false, readiness: "unapproved", firstEligibleDay: null,
+    });
+    expect((await heartbeat()).statusCode).toBe(401);
     expect((await machine("GET")).statusCode).toBe(401);
-    vi.stubEnv("TT_DAILY_UNIQUE_VISITORS_PROJECT_IDS", projectId);
-    expect((await machine("GET", undefined, keys[1].token)).statusCode).toBe(401);
-    expect((await request("PUT", setting, "viewer", { enabled: true })).statusCode).toBe(403);
-    expect((await machine("GET")).json()).toEqual({ available: true, enabled: false, firstEligibleDay: null });
-    expect((await request("PUT", setting, "owner", { enabled: true, anything: "no" })).statusCode).toBe(400);
-    expect((await request("PUT", setting, "owner", { enabled: true })).json()).toEqual({ available: true, enabled: true, canManageSettings: true });
+    approve();
+    expect((await request("GET", setting, "owner")).json()).toEqual({
+      available: false, enabled: true, active: false, canManageSettings: false, readiness: "pending", firstEligibleDay: "2026-12-20",
+    });
+    expect((await machine("GET")).json()).toEqual({ available: false, enabled: false, firstEligibleDay: null });
+    expect((await heartbeat(attestation, keys[1].token)).statusCode).toBe(401);
+    expect((await heartbeat({ ...attestation, profileId: "wrong" })).statusCode).toBe(403);
+    expect((await heartbeat({ ...attestation, buildSha: "b".repeat(40) })).statusCode).toBe(403);
+    expect((await heartbeat({ ...attestation, ip: "192.0.2.1" })).statusCode).toBe(400);
+    expect((await heartbeat(attestation, keys[0].token, { origin: "https://not-allowed.test" })).statusCode).toBe(400);
+    expect((await heartbeat()).statusCode).toBe(204);
+    expect((await request("GET", setting, "owner")).json()).toEqual({
+      available: true, enabled: true, active: false, canManageSettings: false, readiness: "ready", firstEligibleDay: "2026-12-20",
+    });
+    expect([404, 405]).toContain((await request("PUT", setting, "owner", { enabled: false })).statusCode);
     expect((await machine("GET")).json()).toEqual({ available: true, enabled: true, firstEligibleDay: "2026-12-20" });
     expect((await machine("POST", result("2026-12-18", 22))).statusCode).toBe(403);
-    expect((await request("GET", setting, "viewer")).statusCode).toBe(403);
     expect((await request("GET", `${root}?from=2026-12-18&to=2026-12-18`, "viewer")).statusCode).toBe(403);
     const authenticated = await request("GET", `${root}?from=2026-12-18&to=2026-12-18`, "owner");
     expect(authenticated.statusCode).toBe(200);
@@ -114,6 +140,7 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("daily estimate
 
   it("retains finalized 0, 1 and 2 exactly for owners; only identical final results can retry", async () => {
     setTime("2026-12-21T01:00:00Z");
+    expect((await heartbeat()).statusCode).toBe(204);
     expect((await machine("POST", result("2026-12-20", 0), keys[0].token, { origin: "https://not-allowed.test" })).statusCode).toBe(400);
     expect((await machine("POST", { ...result("2026-12-20", 0), sketch: ["forbidden"] })).statusCode).toBe(400);
     const deliveries = await Promise.all([machine("POST", result("2026-12-20", 0)), machine("POST", result("2026-12-20", 0))]);
@@ -124,11 +151,14 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("daily estimate
       { project_id: projectId, day: new Date("2026-12-20T00:00:00Z"), estimate: 0, status: "available" },
     ]);
     setTime("2026-12-22T01:00:00Z");
+    expect((await heartbeat()).statusCode).toBe(204);
     expect((await machine("POST", result("2026-12-21", 1))).statusCode).toBe(204);
     setTime("2026-12-23T01:00:00Z");
+    expect((await heartbeat()).statusCode).toBe(204);
     expect((await machine("POST", result("2026-12-22", 2))).statusCode).toBe(204);
     expect((await machine("POST", result("2026-12-22", 3))).statusCode).toBe(409);
     setTime("2026-12-24T01:00:00Z");
+    expect((await heartbeat()).statusCode).toBe(204);
     expect((await machine("POST", result("2026-12-23", null, "incomplete"))).statusCode).toBe(204);
     expect((await machine("POST", result("2026-12-23", 2))).statusCode).toBe(409);
     expect((await machine("POST", result("2026-12-22", 2))).statusCode).toBe(400);
@@ -146,24 +176,33 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("daily estimate
     }
   });
 
-  it("cannot use revoked/mismatched keys or stale opt-in; disabled projects keep history", async () => {
-    setTime("2026-12-23T01:01:00Z");
-    vi.stubEnv("TT_DAILY_UNIQUE_VISITORS_PROJECT_IDS", `${projectId},typo`);
-    expect((await machine("POST", result("2026-12-22", 10))).statusCode).toBe(401);
-    expect((await request("GET", setting, "owner")).json().enabled).toBe(false);
-    expect((await request("GET", `${root}?from=2026-12-22&to=2026-12-22`, "owner")).json().days[0].status).toBe("no_data");
-    vi.stubEnv("TT_DAILY_UNIQUE_VISITORS_PROJECT_IDS", projectId);
-    expect((await machine("GET", undefined, issueServerRequestCredential(projectId).token)).statusCode).toBe(401);
-    await prisma.serverRequestSettings.update({ where: { project_id: projectId }, data: { token_digest: null } });
-    expect((await machine("GET")).statusCode).toBe(401);
-    expect((await request("GET", setting, "owner")).json().enabled).toBe(false);
-    await prisma.serverRequestSettings.update({ where: { project_id: projectId }, data: { token_digest: keys[0].digest } });
-    expect((await request("PUT", setting, "owner", { enabled: false })).json().enabled).toBe(false);
-    expect((await machine("POST", result("2026-12-22", 10))).statusCode).toBe(403);
-    expect((await request("GET", `${root}?from=2026-12-22&to=2026-12-22`, "owner")).json().days[0].status).toBe("available");
-    expect((await request("PUT", setting, "owner", { enabled: true })).json().enabled).toBe(true);
-    expect((await machine("GET")).json().firstEligibleDay).toBe("2026-12-24");
-    expect((await machine("POST", result("2026-12-22", 10))).statusCode).toBe(403);
+  it("expires exactly at TTL, refuses rotation and unarmed past dates, and retains owner history when off", async () => {
+    setTime("2026-12-24T01:04:59.999Z");
+    expect((await request("GET", setting, "owner")).json()).toMatchObject({ active: true, readiness: "ready" });
+    setTime("2026-12-24T01:05:00Z");
+    expect((await request("GET", setting, "owner")).json()).toMatchObject({ active: false, enabled: true, readiness: "pending" });
+    expect((await machine("GET")).json()).toEqual({ available: false, enabled: false, firstEligibleDay: null });
+    expect((await machine("POST", result("2026-12-23", null, "incomplete"))).statusCode).toBe(403);
+    expect((await heartbeat()).statusCode).toBe(204);
+
+    const rotated = issueServerRequestCredential(projectId);
+    await prisma.serverRequestSettings.update({ where: { project_id: projectId }, data: { token_digest: rotated.digest } });
+    expect((await heartbeat()).statusCode).toBe(401);
+    expect((await machine("GET", undefined, rotated.token)).json().enabled).toBe(false);
+    expect((await heartbeat(attestation, rotated.token)).statusCode).toBe(204);
+    expect((await machine("GET", undefined, rotated.token)).json().enabled).toBe(true);
+    // A changed reviewed build/date is not allowed to use the old armed day or heartbeat.
+    const newBuild = "b".repeat(40);
+    approve({ ...profile, buildSha: newBuild });
+    expect((await request("GET", setting, "owner")).json()).toMatchObject({ active: false, readiness: "pending" });
+    expect((await heartbeat({ profileId, buildSha: newBuild }, rotated.token)).statusCode).toBe(403);
+    vi.stubEnv(soleControl, JSON.stringify({ ...profile, bypass: true }));
+    expect((await request("GET", setting, "owner")).json()).toMatchObject({ enabled: false, active: false, readiness: "unapproved" });
+    vi.stubEnv(soleControl, "");
+    expect((await machine("POST", result("2026-12-23", null, "incomplete"), rotated.token)).statusCode).toBe(401);
+    expect((await request("GET", `${root}?from=2026-12-22&to=2026-12-22`, "owner")).json().days[0]).toEqual({
+      day: "2026-12-22", estimate: 2, status: "available",
+    });
   });
 
   it("prunes only finalized estimates outside the 90-day boundary and rejects null complete values in the database", async () => {

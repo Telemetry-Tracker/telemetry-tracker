@@ -35,7 +35,7 @@ import { registerStripeWebhookIfConfigured } from "./routes/stripe-webhook.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { mcpTokenRoutes } from "./routes/mcp-tokens.js";
 import { webAnalyticsCollectorRoutes, webAnalyticsManagementRoutes } from "./routes/web-analytics.js";
-import { analyticsIntakePath, DAILY_UNIQUE_VISITORS_FINALIZED_PATH, redactCollectorNotFoundLog, SERVER_REQUEST_COUNTS_BATCH_PATH } from "./lib/web-analytics-config.js";
+import { analyticsIntakePath, DAILY_UNIQUE_VISITORS_FINALIZED_PATH, DAILY_UNIQUE_VISITORS_READINESS_PATH, redactCollectorNotFoundLog, SERVER_REQUEST_COUNTS_BATCH_PATH } from "./lib/web-analytics-config.js";
 import { serverRequestIntakeRoutes, serverRequestManagementRoutes } from "./routes/server-request-counts.js";
 import { workspaceWebAnalyticsRoutes } from "./routes/workspace-web-analytics.js";
 
@@ -67,7 +67,8 @@ export async function createApp(): Promise<FastifyInstance> {
   app.addHook("onRequest", async (request, reply) => {
     const intake = analyticsIntakePath(request.url);
     if (/^Bearer\s+TTDOC1\./i.test(request.headers.authorization ?? "") &&
-      intake !== SERVER_REQUEST_COUNTS_BATCH_PATH && intake !== DAILY_UNIQUE_VISITORS_FINALIZED_PATH) {
+      intake !== SERVER_REQUEST_COUNTS_BATCH_PATH && intake !== DAILY_UNIQUE_VISITORS_FINALIZED_PATH &&
+      intake !== DAILY_UNIQUE_VISITORS_READINESS_PATH) {
       return reply.code(401).send({ error: "Document count credentials are accepted only on document count intake" });
     }
     if (/^Bearer\s+tt_read_/i.test(request.headers.authorization ?? "") && request.url.split("?")[0] !== "/mcp") {

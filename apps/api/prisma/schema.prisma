@@ -293,7 +293,7 @@ model Project {
   server_request_hourly ServerRequestHourly[]
   server_request_batch_receipts ServerRequestBatchReceipt[]
 
-  daily_unique_visitor_settings DailyUniqueVisitorSettings?
+  daily_unique_visitor_readiness DailyUniqueVisitorReadiness?
   daily_unique_visitor_estimates DailyUniqueVisitorEstimate[]
 
   @@unique([organization_id, slug])
@@ -1152,14 +1152,6 @@ model HourlyAnalyticsCoverage {
   @@id([project_id, source])
 }
 
-/// Disabled by default; separate from existing ordinary server or browser collection.
-model DailyUniqueVisitorSettings {
-  project_id String  @id
-  project    Project @relation(fields: [project_id], references: [id], onDelete: Cascade)
-  enabled    Boolean @default(false)
-  first_eligible_day DateTime? @db.Date
-}
-
 /// One finalized nonnegative scalar or an explicit incomplete state. No visitor identifiers.
 model DailyUniqueVisitorEstimate {
   project_id String
@@ -1170,4 +1162,15 @@ model DailyUniqueVisitorEstimate {
 
   @@id([project_id, day])
   @@index([day, project_id])
+}
+
+/// One recent scoped host readiness signal. No raw bearer, requests or policy documents.
+model DailyUniqueVisitorReadiness {
+  project_id String  @id
+  project    Project @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  profile_id String @db.VarChar(64)
+  build_sha String @db.VarChar(40)
+  first_eligible_day DateTime @db.Date
+  key_binding String @db.VarChar(64)
+  observed_at DateTime @db.Timestamptz()
 }

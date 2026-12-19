@@ -1,19 +1,10 @@
 import { z } from "zod";
 import { shiftUtcDays, utcDay, utcDayString } from "./web-analytics-config.js";
 
-const PROJECT_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_ESTIMATE = 1_000_000_000;
 export const DAILY_UNIQUE_RETENTION_DAYS = 90;
 
-export function dailyUniqueProjectAllowed(projectId: string, raw = process.env.TT_DAILY_UNIQUE_VISITORS_PROJECT_IDS) {
-  if (!raw || raw.length > 295) return false;
-  const ids = raw.split(",");
-  return ids.length <= 8 && ids.every(id => PROJECT_ID.test(id)) &&
-    new Set(ids).size === ids.length && ids.includes(projectId);
-}
-
-export const dailyUniqueSettingsInput = z.object({ enabled: z.boolean() }).strict();
 export const dailyUniqueFinalizedInput = z.object({
   day: z.string().regex(DAY),
   estimate: z.number().int().min(0).max(MAX_ESTIMATE).nullable(),

@@ -1,11 +1,4 @@
 -- Off by default. No historical replay, per-visitor state, cohort data or identifiers.
-CREATE TABLE "DailyUniqueVisitorSettings" (
-  "project_id" TEXT NOT NULL PRIMARY KEY REFERENCES "Project"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  "enabled" BOOLEAN NOT NULL DEFAULT false,
-  "first_eligible_day" DATE,
-  CHECK (NOT "enabled" OR "first_eligible_day" IS NOT NULL)
-);
-
 CREATE TABLE "DailyUniqueVisitorEstimate" (
   "project_id" TEXT NOT NULL REFERENCES "Project"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   "day" DATE NOT NULL,
@@ -18,3 +11,13 @@ CREATE TABLE "DailyUniqueVisitorEstimate" (
   )
 );
 CREATE INDEX "DailyUniqueVisitorEstimate_day_project_id_idx" ON "DailyUniqueVisitorEstimate" ("day", "project_id");
+
+-- Host readiness is a replace-only signal; the app rejects observations after five minutes.
+CREATE TABLE "DailyUniqueVisitorReadiness" (
+  "project_id" TEXT NOT NULL PRIMARY KEY REFERENCES "Project"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "profile_id" VARCHAR(64) NOT NULL,
+  "build_sha" VARCHAR(40) NOT NULL,
+  "first_eligible_day" DATE NOT NULL,
+  "key_binding" VARCHAR(64) NOT NULL,
+  "observed_at" TIMESTAMPTZ NOT NULL
+);
