@@ -35,6 +35,10 @@ const GROUPS: Group[] = [
     ],
   },
   {
+    label: "Project",
+    items: [{ href: "/dashboard/settings/web-analytics", label: "Web Analytics" }],
+  },
+  {
     label: "Resources",
     items: [
       { href: "/docs", label: "Documentation" },
