@@ -6,7 +6,8 @@ export const scopeSelectors = z.object({ app: analyticsApp.optional(), environme
 export type ScopeSelectors = z.infer<typeof scopeSelectors>;
 export const scopePair = z.object({ app: analyticsApp, environment: analyticsEnvironment });
 export type ScopePair = z.infer<typeof scopePair>;
-export const scopeOptionsSchema = z.object({ browser: z.array(scopePair).max(16), server: z.array(scopePair).max(160) });
+// Read options include retained historical pairs as well as current mappings; they do not have the write limits.
+export const scopeOptionsSchema = z.object({ browser: z.array(scopePair), server: z.array(scopePair) });
 export type ScopeOptions = z.infer<typeof scopeOptionsSchema>;
 export const scopeMetaSchema = z.object({
   app: analyticsApp.nullable(), environment: analyticsEnvironment.nullable(),
