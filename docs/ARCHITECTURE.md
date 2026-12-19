@@ -25,6 +25,7 @@ High-level map of **Telemetry Tracker** for contributors. For RBAC details see [
 
 - **Ingest** (SDKs → API): authenticated with **project API keys** (`tt_live_…`).
 - **Dashboard** (browser → API): authenticated with **user sessions** (email/password); the UI never talks to Postgres directly.
+- **Web Analytics**: separately opted-in public page counts, stored as project/UTC day/route aggregates and read via project-authorized dashboard APIs. See [WEB-ANALYTICS.md](./WEB-ANALYTICS.md).
 - **Retention cron**: scheduled job runs `run-retention.ts` against the same database (see [RAILWAY.md](./RAILWAY.md#retention-cron)).
 - **Alert rules evaluator cron** (optional): scheduled job runs `run-alert-rules-evaluator.ts` for non-ingest **CUSTOM** AlertRule conditions (see [ALERT-RULES.md](./ALERT-RULES.md) and [RAILWAY.md](./RAILWAY.md#alert-rules-evaluator-cron)). Built-in spike/quota are SYSTEM AlertRule rows evaluated on ingest via `maybeNotifyErrorSpike` / `maybeNotifyQuotaAlerts`.
 
