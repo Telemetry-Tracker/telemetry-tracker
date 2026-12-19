@@ -15,6 +15,10 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./web-analytics": {
+      "types": "./dist/web-analytics.d.ts",
+      "import": "./dist/web-analytics.js"
     }
   },
   "files": [
