@@ -133,9 +133,29 @@ it("uses complete UTC days for the same project in Overview without inventing ho
   expect(screen.getByRole("link", { name:"Open Web Analytics" }).getAttribute("href")).toContain(`from=${day(-7)}&to=${day(-1)}`);
   expect(screen.getByText("127")).toBeTruthy();
   expect(screen.getByText("Unavailable")).toBeTruthy();
-  cleanup();
-  vi.clearAllMocks();
-  render(await OverviewWebAnalytics({ projectId: project.id, since: `${day(-1)}T10:00:00Z`, until: `${day(-1)}T11:00:00Z` }));
-  expect(screen.getByText("No complete UTC day within this time range.")).toBeTruthy();
-  expect(loadWebAnalytics).not.toHaveBeenCalled();
+});
+
+it("shows today's independent UTC totals instead of falsely labeling default 24h or an hourly range", async () => {
+  const now = new Date("2026-12-19T14:30:00Z");
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
+  try {
+    const day = "2026-12-19";
+    vi.mocked(loadWebAnalytics).mockResolvedValue({ state: "ready", project, settings: config, report: { ...report, from: day, to: day } });
+    vi.mocked(loadServerCounts).mockResolvedValue({ state: "ready", project,
+      settings: { available: true, enabled: true, routes: [], tokenConfigured: true, canManageSettings: false },
+      report: { from: day, to: day, retentionDays: 90, totals: { documentRequests: 503 }, daily: [{ day, documentRequests: 503 }], routes: [] },
+    });
+    for (const since of ["2026-12-18T14:30:00Z", "2026-12-19T13:30:00Z"]) {
+      render(await OverviewWebAnalytics({ projectId: project.id, since, until: now.toISOString() }));
+      expect(screen.getByText(/Today \(UTC, so far\).*Shown instead of the selected time range/)).toBeTruthy();
+      expect(screen.getByText("127")).toBeTruthy();
+      expect(screen.getByText("503")).toBeTruthy();
+      expect(screen.queryByText("630")).toBeNull();
+      expect(loadWebAnalytics).toHaveBeenLastCalledWith(30, { from: day, to: day }, project.id);
+      expect(loadServerCounts).toHaveBeenLastCalledWith(30, { from: day, to: day }, project.id);
+      expect(screen.getByRole("link", { name: "Open Web Analytics" }).getAttribute("href")).toBe(`/dashboard/web-analytics?from=${day}&to=${day}`);
+      cleanup();
+    }
+  } finally { vi.useRealTimers(); }
 });
