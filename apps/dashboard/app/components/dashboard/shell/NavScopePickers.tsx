@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { hasAllProjectsQuery, isWebAnalyticsScopePath, showsProjectScope } from "@/lib/dashboard-project-scope";
+import { showsDashboardAppEnv } from "@/lib/dashboard-filter-toolbar";
 import { TopNavAppSwitcher } from "./TopNavAppSwitcher";
 import { TopNavOrgSwitcher } from "./TopNavOrgSwitcher";
 import { TopNavProjectSwitcher } from "./TopNavProjectSwitcher";
@@ -33,9 +33,6 @@ export function NavScopePickers({
 }) {
   const pathname = usePathname() ?? "";
   const search = useSearchParams();
-  const supported = showsProjectScope(pathname);
-  const all = hasAllProjectsQuery(pathname, search);
-  const analytics = isWebAnalyticsScopePath(pathname);
   const workspaceName = organizations.find(org => org.id === currentOrganizationId)?.name;
   if (variant === "sidebar") {
     return (
@@ -57,19 +54,13 @@ export function NavScopePickers({
     );
   }
 
+  if (!currentProjectId || !showsDashboardAppEnv(pathname, search)) return null;
+
   return (
-    <div className="flex w-max items-center gap-1.5 sm:w-auto sm:min-w-0 [&_button]:shrink-0 sm:[&_button]:shrink">
-      {supported && <TopNavProjectSwitcher projects={projects}
-        currentOrganizationId={currentOrganizationId} currentProjectId={currentProjectId}
-        projectNavSummaries={projectNavSummaries} workspaceName={workspaceName} showLabel
-        triggerClassName="max-w-36 sm:max-w-56" />}
-      {!analytics && !all && <><TopNavAppSwitcher
-        apps={apps}
-        projectId={currentProjectId}
-        appNavSummaries={appNavSummaries}
-        projectNavSummaries={projectNavSummaries}
-      />
-      <DashboardEnvSelector environments={environments} /></>}
+    <div className="flex w-max items-center gap-1.5 sm:w-auto sm:min-w-0">
+      <TopNavAppSwitcher apps={apps} projectId={currentProjectId}
+        appNavSummaries={appNavSummaries} projectNavSummaries={projectNavSummaries} />
+      <DashboardEnvSelector environments={environments} />
     </div>
   );
 }

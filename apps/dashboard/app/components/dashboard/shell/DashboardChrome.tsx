@@ -1,13 +1,11 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
-import { hasAllProjectsQuery } from "@/lib/dashboard-project-scope";
+import { usePathname } from "next/navigation";
 import { useBodyScrollLock } from "@/lib/body-scroll-lock";
 import { DashboardNavigationScopeAck } from "@/lib/use-dashboard-navigation";
 import type { DashboardUser } from "@/lib/dashboard-user";
 import { DashboardMobileMenuButton, DashboardSidebar } from "./DashboardSidebar";
-import { DashboardTopNavActions } from "./DashboardTopNavActions";
 
 export function DashboardChrome({
   currentOrganizationId,
@@ -27,8 +25,6 @@ export function DashboardChrome({
   notificationsSlot: ReactNode;
 }) {
   const pathname = usePathname();
-  const query = useSearchParams();
-  const allProjects = hasAllProjectsQuery(pathname ?? "", query);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
@@ -37,11 +33,24 @@ export function DashboardChrome({
 
   useBodyScrollLock(mobileOpen);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      // A child popover or command dialog gets the first Escape.
+      if (event.key !== "Escape" || document.querySelector('[aria-modal="true"], #dashboard-sidebar [aria-expanded="true"]')) return;
+      setMobileOpen(false);
+      document.querySelector<HTMLButtonElement>('[aria-controls="dashboard-sidebar"]')?.focus();
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [mobileOpen]);
+
   return (
     <>
       <DashboardSidebar
         user={user}
         workspaceSlot={sidebarWorkspace}
+        commandPaletteEnabled={commandPaletteEnabled}
         mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
       />
@@ -51,18 +60,11 @@ export function DashboardChrome({
           projectId={currentProjectId}
         />
         <div className="flex h-12 items-center gap-2 px-3 sm:px-6">
-          <DashboardMobileMenuButton onClick={() => setMobileOpen(true)} />
+          <DashboardMobileMenuButton expanded={mobileOpen} onClick={() => setMobileOpen(true)} />
           <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain scrollbar-hide">
             {headerScope}
           </div>
-          <DashboardTopNavActions
-            className="relative z-[60]"
-            user={user}
-            commandPaletteEnabled={commandPaletteEnabled}
-            showUserMenu={false}
-            showQuickActions={!allProjects}
-            notificationsSlot={notificationsSlot}
-          />
+          <div className="relative z-[60] shrink-0">{notificationsSlot}</div>
         </div>
       </header>
     </>
