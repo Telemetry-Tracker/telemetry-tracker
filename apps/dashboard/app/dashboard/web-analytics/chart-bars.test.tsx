@@ -25,8 +25,11 @@ it("shows the recorded hourly count on mouse hover and dismisses on leaving with
   expect(values.getByText("21:00 UTC")).toBeTruthy();
   expect(values.getByText("8 pageviews")).toBeTruthy();
   expect(values.getByText("Partially measured hour")).toBeTruthy();
+  expect(partial.querySelector('[data-chart-selection="selected"]')).toBeTruthy();
+  expect(document.querySelectorAll('[data-chart-selection="dimmed"]')).toHaveLength(2);
   mouse(partial, "out");
   expect(screen.queryByRole("status")).toBeNull();
+  expect(document.querySelector("[data-chart-selection]")).toBeNull();
 });
 
 it("toggles on taps, keeps measured zero distinct from unknown, and dismisses outside or on Escape", () => {

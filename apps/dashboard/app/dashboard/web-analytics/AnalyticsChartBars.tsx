@@ -82,7 +82,8 @@ export function AnalyticsChartBars({ points, tall = false }: { points: Bar[]; ta
             if (event.detail === 0 || hovered === null) setPicked(active?.key === point.key ? null : point.key);
           }}>
           <span aria-hidden="true" data-hour-state={point.kind === "hour" ? point.variant : undefined} data-day-state={point.kind === "day" ? point.variant : undefined}
-            className={`pointer-events-none block w-full ${active?.key === point.key ? "brightness-125" : ""} ${point.className}`}
+            data-chart-selection={active ? active.key === point.key ? "selected" : "dimmed" : undefined}
+            className={`pointer-events-none block w-full motion-safe:transition-opacity ${active && active.key !== point.key ? "opacity-55" : ""} ${point.className}`}
             style={point.style} />
         </button>
       ))}
