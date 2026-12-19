@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client";
+import { projectEligibleForHourlyAnalytics, readCompletedHourlyReport, shiftUtcHours, utcHour } from "../lib/hourly-analytics.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { OrgRole } from "@prisma/client";
 import { requireSessionUser } from "../lib/auth-session.js";
@@ -66,10 +68,13 @@ export async function webAnalyticsCollectorRoutes(app: FastifyInstance) {
     reply.header("Access-Control-Allow-Origin", origin).header("Vary", "Origin");
     if (!limiter.allowProject(projectId, Date.now())) return reply.code(429).send({ error: "Collector rate limit" });
 
-    const day = utcDayString(utcDay(new Date()));
+    const now = new Date();
+    const day = utcDayString(utcDay(now));
+    const hour = utcHour(now);
+    const hourly = projectEligibleForHourlyAnalytics(projectId);
     // Re-check the current settings inside the write so a disabled route cannot be counted
     // after a concurrent owner settings change commits. Keep only the three dimensions/count.
-    const affected = await prisma.$executeRaw`
+    const affected = await prisma.$queryRaw<{ project_id: string }[]>`
       WITH allowed AS (
         SELECT s.project_id FROM "WebAnalyticsSettings" s
         INNER JOIN "Project" p ON p.id = s.project_id
@@ -79,13 +84,27 @@ export async function webAnalyticsCollectorRoutes(app: FastifyInstance) {
           AND s.routes @> jsonb_build_array(jsonb_build_object('id', CAST(${routeId} AS TEXT)))
           AND p.deleted_at IS NULL AND o.deleted_at IS NULL
         FOR SHARE OF s, p, o
+      ), daily AS (
+        INSERT INTO "WebAnalyticsDaily" (project_id, day, route_id, pageviews)
+        SELECT project_id, CAST(${day} AS DATE), ${routeId}, 1 FROM allowed
+        ON CONFLICT (project_id, day, route_id) DO UPDATE
+          SET pageviews = "WebAnalyticsDaily".pageviews + 1
+        RETURNING project_id
       )
-      INSERT INTO "WebAnalyticsDaily" (project_id, day, route_id, pageviews)
-      SELECT project_id, CAST(${day} AS DATE), ${routeId}, 1 FROM allowed
-      ON CONFLICT (project_id, day, route_id) DO UPDATE
-        SET pageviews = "WebAnalyticsDaily".pageviews + 1
+      ${hourly ? Prisma.sql`, counted_hour AS (
+        INSERT INTO "WebAnalyticsHourly" (project_id, hour, route_id, pageviews)
+        SELECT project_id, CAST(${hour} AS TIMESTAMPTZ), ${routeId}, 1 FROM daily
+        ON CONFLICT (project_id, hour, route_id) DO UPDATE
+          SET pageviews = "WebAnalyticsHourly".pageviews + 1
+        RETURNING project_id
+      ), coverage AS (
+        INSERT INTO "HourlyAnalyticsCoverage" (project_id, source, first_full_hour)
+        SELECT project_id, 'browser', CAST(${shiftUtcHours(hour, 1)} AS TIMESTAMPTZ) FROM counted_hour
+        ON CONFLICT (project_id, source) DO NOTHING
+      )` : Prisma.empty}
+      SELECT project_id FROM daily
     `;
-    if (!affected) return reply.code(403).send({ error: "Collection not allowed" });
+    if (!affected.length) return reply.code(403).send({ error: "Collection not allowed" });
     return reply.code(204).send();
   });
 }
@@ -125,6 +144,13 @@ function settingsView(
 }
 
 export async function webAnalyticsManagementRoutes(app: FastifyInstance) {
+  app.get<{ Params: { projectId: string } }>(`${MANAGED_PATH}/hourly`, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const access = await requireProjectAccess(request, reply);
+    if (!access) return;
+    return reply.send(await readCompletedHourlyReport(access.projectId, "browser"));
+  });
+
   app.get<{ Params: { projectId: string } }>(`${MANAGED_PATH}/settings`, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const access = await requireProjectAccess(request, reply);
