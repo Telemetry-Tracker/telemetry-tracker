@@ -86,12 +86,15 @@ export function DashboardNotifications({ initialItems }: Props) {
           type="button"
           onClick={toggle}
           aria-expanded={open}
-          aria-label="Notifications"
+          aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
           className="relative grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-surface/60 hover:text-foreground"
         >
-          <Bell className="h-4 w-4" />
+          <Bell className="h-4 w-4" aria-hidden />
           {unread > 0 ? (
-            <span className="absolute right-1 top-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-destructive px-1 font-mono text-[9px] font-medium text-primary-foreground">
+            <span
+              aria-hidden
+              className="absolute right-1 top-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-destructive px-1 font-mono text-[9px] font-medium text-primary-foreground"
+            >
               {unread > 9 ? "9+" : unread}
             </span>
           ) : null}
@@ -128,6 +131,7 @@ export function DashboardNotifications({ initialItems }: Props) {
                 <button
                   key={f}
                   type="button"
+                  aria-pressed={filter === f}
                   onClick={() => setFilter(f)}
                   className={`rounded-md px-2 py-1 text-[11px] ${filter === f ? "bg-surface text-foreground" : "text-muted-foreground hover:text-foreground"}`}
                 >
@@ -140,12 +144,17 @@ export function DashboardNotifications({ initialItems }: Props) {
             {view.map((n) => {
               const content = (
                 <>
-                  <span className="mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-md border border-border bg-background">
+                  <span
+                    aria-hidden
+                    className="mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-md border border-border bg-background"
+                  >
                     <NotificationTypeIcon type={n.type} />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start gap-2">
-                      <p className="flex-1 truncate text-[13px]">{n.title}</p>
+                      <p className="flex-1 truncate text-[13px]" title={n.title}>
+                        {n.title}
+                      </p>
                       <span
                         className="shrink-0 whitespace-nowrap font-mono text-[10px] text-muted-foreground"
                         title={n.occurredAt}
@@ -156,7 +165,7 @@ export function DashboardNotifications({ initialItems }: Props) {
                     <p className="line-clamp-2 text-[11.5px] text-muted-foreground">{n.body}</p>
                   </div>
                   {n.unread ? (
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
+                    <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
                   ) : null}
                 </>
               );
