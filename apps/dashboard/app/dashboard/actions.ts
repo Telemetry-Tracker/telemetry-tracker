@@ -76,6 +76,19 @@ export async function setDashboardProjectId(projectId: string): Promise<
   return { ok: true };
 }
 
+/** Used by workspace-wide views: a preference cannot be selected outside the active workspace. */
+export async function setDashboardProjectIdForWorkspace(projectId: string, organizationId: string) {
+  const id = parseDashboardApiResourceId(projectId);
+  const orgId = parseDashboardApiResourceId(organizationId);
+  if (!id || !orgId) return { ok: false as const, error: "Select an accessible project." };
+  const workspace = await getDashboardWorkspaceForRequest();
+  if (workspace.resolvedOrgId?.toLowerCase() !== orgId ||
+    !workspace.projects.some(project => project.id.toLowerCase() === id && project.organizationId.toLowerCase() === orgId)) {
+    return { ok: false as const, error: "That project is not available in the active workspace." };
+  }
+  return setDashboardProjectId(id);
+}
+
 /** Clear cookie → API falls back to default project. */
 export async function resetDashboardProjectId(): Promise<void> {
   const c = await cookies();

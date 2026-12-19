@@ -15,19 +15,21 @@ export function DashboardTopNavActions({
   notificationsSlot,
   className,
   showUserMenu = true,
+  showQuickActions = true,
 }: {
   user: DashboardUser | null;
   commandPaletteEnabled: boolean;
   notificationsSlot: ReactNode;
   className?: string;
   showUserMenu?: boolean;
+  showQuickActions?: boolean;
 }) {
   return (
     <div className={cn("flex shrink-0 items-center gap-1", className)}>
       {commandPaletteEnabled ? <DashboardCommandPalette /> : null}
-      <div className="hidden sm:contents">
+      {showQuickActions && <div className="hidden sm:contents">
         <DashboardQuickActions />
-      </div>
+      </div>}
       {notificationsSlot}
       <Link
         href="/docs"
