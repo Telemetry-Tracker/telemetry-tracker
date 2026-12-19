@@ -28,7 +28,7 @@ it("keeps the previous no-hour digest and enforces exact UTC hour, date and futu
   expect(projectEligibleForHourlyAnalytics(projectId, `${projectId},${otherId}`)).toBe(true);
 });
 
-it("uses exactly 24 completed UTC hours across midnight and leaves partial/missing data null", () => {
+it("uses 24 completed UTC hours, exposes observed partial counts and leaves gaps null", () => {
   const now = new Date("2026-12-20T01:58:00Z");
   const baseline = new Date("2026-12-19T23:00:00Z");
   const report = completedHourlyReport(now, true, [
@@ -37,13 +37,17 @@ it("uses exactly 24 completed UTC hours across midnight and leaves partial/missi
     { hour: new Date("2026-12-20T01:00:00Z"), count: 8n },
   ], baseline);
   expect(report).toMatchObject({ from: "2026-12-19T01:00:00Z", toExclusive: "2026-12-20T01:00:00Z",
-    availableFrom: "2026-12-19T23:00:00Z", observedHours: 1, total: 4 });
+    availableFrom: "2026-12-19T23:00:00Z", observedHours: 2, total: 13 });
   expect(report.points).toHaveLength(24);
   expect(report.points.slice(-3)).toEqual([
-    { hour: "2026-12-19T22:00:00Z", count: null },
+    { hour: "2026-12-19T22:00:00Z", count: 9, partial: true },
     { hour: "2026-12-19T23:00:00Z", count: 4 },
     { hour: "2026-12-20T00:00:00Z", count: null },
   ]);
+  const absentCoverage = completedHourlyReport(now, true, [{ hour: new Date("2026-12-19T23:00:00Z"), count: 4n }], null);
+  expect(absentCoverage).toMatchObject({ availableFrom: null, observedHours: 1, total: 4 });
+  expect(absentCoverage.points.at(-2)).toEqual({ hour: "2026-12-19T23:00:00Z", count: 4, partial: true });
+  expect(completedHourlyReport(now, false, [{ hour: new Date("2026-12-19T23:00:00Z"), count: 4n }], baseline).total).toBeNull();
 });
 
 describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("hourly analytics through real HTTP and PostgreSQL", () => {
@@ -91,7 +95,7 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("hourly analyti
     await prisma.$disconnect();
   });
 
-  it("preserves both daily modes, excludes partial first/current hours, respects scope, and dedupes retries", async () => {
+  it("preserves both daily modes, includes observed partial first hour but not current hour, respects scope and dedupes", async () => {
     expect((await report(path("web-analytics"), {} as typeof auth)).statusCode).toBe(401);
     expect((await report(path("web-analytics", otherId))).statusCode).toBe(403);
     expect((await report(path("server-request-counts", otherId))).statusCode).toBe(403);
@@ -112,12 +116,13 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("hourly analyti
     expect((await server(second)).statusCode).toBe(204);
     expect((await server(second)).statusCode).toBe(204);
     expect((await server({ ...second, hour: first.hour })).statusCode).toBe(409);
-    expect((await report(path("server-request-counts"))).json()).toMatchObject({ availableFrom: `${day}T20:00:00Z`, total: null });
+    expect((await report(path("server-request-counts"))).json()).toMatchObject({ availableFrom: `${day}T20:00:00Z`, total: 7 });
     vi.setSystemTime(new Date(`${day}T21:15:00Z`));
     const browser = await report(path("web-analytics"));
     expect(browser.headers["cache-control"]).toContain("no-store");
-    expect(browser.json()).toMatchObject({ enabled: true, availableFrom: `${day}T20:00:00Z`, observedHours: 1, total: 1 });
-    expect((await report(path("server-request-counts"))).json()).toMatchObject({ availableFrom: `${day}T20:00:00Z`, observedHours: 1, total: 7 });
+    expect(browser.json()).toMatchObject({ enabled: true, availableFrom: `${day}T20:00:00Z`, observedHours: 2, total: 2 });
+    expect(browser.json().points.at(-2)).toEqual({ hour: `${day}T19:00:00Z`, count: 1, partial: true });
+    expect((await report(path("server-request-counts"))).json()).toMatchObject({ availableFrom: `${day}T20:00:00Z`, observedHours: 2, total: 14 });
     expect(await prisma.webAnalyticsHourly.count({ where: { project_id: otherId } })).toBe(0);
     expect((await prisma.webAnalyticsDaily.aggregate({ where: { project_id: projectId }, _sum: { pageviews: true } }))._sum.pageviews).toBe(3n);
     expect((await prisma.serverRequestDaily.aggregate({ where: { project_id: projectId }, _sum: { document_requests: true } }))._sum.document_requests).toBe(21n);
@@ -154,4 +159,29 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("hourly analyti
     expect(await prisma.webAnalyticsDaily.count({ where: { project_id: projectId } })).toBe(1);
     expect(await prisma.serverRequestDaily.count({ where: { project_id: projectId } })).toBe(1);
   });
+  it("uses the first stored server hour despite delayed receipt, out-of-order batches and prior bad coverage", async () => {
+    await prisma.serverRequestHourly.deleteMany({ where: { project_id: projectId } });
+    await prisma.hourlyAnalyticsCoverage.deleteMany({ where: { project_id: projectId, source: "server" } });
+    vi.setSystemTime(new Date(`${day}T22:15:00Z`));
+    const sentAt21 = { ...batch, batchId: randomUUID(), hour: `${day}T21:00:00Z` };
+    expect((await server(sentAt21)).statusCode).toBe(204);
+    const serverPath = path("server-request-counts");
+    let payload = (await report(serverPath)).json();
+    expect(payload).toMatchObject({ availableFrom: `${day}T22:00:00Z`, observedHours: 1, total: 7 });
+    expect(payload.points.at(-1)).toEqual({ hour: `${day}T21:00:00Z`, count: 7, partial: true });
+    await prisma.hourlyAnalyticsCoverage.update({
+      where: { project_id_source: { project_id: projectId, source: "server" } },
+      data: { first_full_hour: new Date(`${day}T23:00:00Z`) }, // deployed arrival-time bug
+    });
+    expect((await server({ ...batch, batchId: randomUUID(), hour: `${day}T22:00:00Z` })).statusCode).toBe(204);
+    expect((await report(serverPath)).json().availableFrom).toBe(`${day}T22:00:00Z`);
+    expect((await server({ ...batch, batchId: randomUUID(), hour: `${day}T20:00:00Z` })).statusCode).toBe(204);
+    payload = (await report(serverPath)).json();
+    expect(payload).toMatchObject({ availableFrom: `${day}T21:00:00Z`, observedHours: 2, total: 14 });
+    expect(payload.points.slice(-2)).toEqual([
+      { hour: `${day}T20:00:00Z`, count: 7, partial: true },
+      { hour: `${day}T21:00:00Z`, count: 7 },
+    ]);
+  });
+
 });

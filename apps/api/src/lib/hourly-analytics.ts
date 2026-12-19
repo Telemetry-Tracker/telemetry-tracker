@@ -32,7 +32,9 @@ export function completedHourlyReport(now: Date, enabled: boolean, rows: Row[], 
   const points = Array.from({ length: 24 }, (_, i) => {
     const date = shiftUtcHours(start, i);
     const hour = utcHourString(date);
-    return { hour, count: first && date >= first ? counts.get(hour) ?? null : null };
+    const count = enabled ? counts.get(hour) ?? null : null;
+    // A real count survives pre-coverage, but its hour may be only partly measured.
+    return { hour, count, ...(count !== null && (!first || date < first) ? { partial: true as const } : {}) };
   });
   const observed = points.filter(({ count }) => count !== null);
   return {
@@ -53,7 +55,6 @@ export async function readCompletedHourlyReport(projectId: string, source: "brow
       select: { first_full_hour: true },
     });
     const first = coverage?.first_full_hour ?? null;
-    if (!first || first >= end) return completedHourlyReport(now, true, [], first);
     const rows = source === "browser"
       ? (await tx.webAnalyticsHourly.groupBy({ by: ["hour"], where, _sum: { pageviews: true } }))
         .map(row => ({ hour: row.hour, count: row._sum.pageviews }))
