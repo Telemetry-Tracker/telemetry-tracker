@@ -8,9 +8,9 @@ type Project = NonNullable<Awaited<ReturnType<typeof activeAnalyticsProject>>>;
 
 export async function DailyUniqueReportCard({ project, window }: { project: Project; window: AnalyticsWindow | null }) {
   const settings = await loadDailyUniqueSettings(project);
-  if (settings.state === "forbidden") return null;
-  if (settings.state !== "ready" || !settings.settings.available) return <DailyUniqueCard>
-    <p className="text-sm text-muted-foreground">{settings.state === "error" ? "This measurement could not be loaded. This does not mean zero." : "This measurement is not available for this project."}</p>
+  if (settings.state !== "ready" || !settings.settings.canManageSettings) return null;
+  if (!settings.settings.available) return <DailyUniqueCard>
+    <p className="text-sm text-muted-foreground">This measurement is not available for this project.</p>
   </DailyUniqueCard>;
   const off = !settings.settings.enabled;
   const result = window ? await loadDailyUniqueReport(project, window) : null;

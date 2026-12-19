@@ -3,7 +3,6 @@ import { ALL_PROJECTS, PROJECT_SCOPE_QUERY } from "@/lib/dashboard-project-scope
 import { explicitAnalyticsDays, parseWebAnalyticsRange, webAnalyticsRanges, webAnalyticsWindow, type AnalyticsQuery } from "./model";
 import { loadWorkspaceWebAnalytics, workspaceChart } from "./workspace";
 import { WebAnalyticsReport } from "./WebAnalyticsReport";
-import { DailyUniqueCard } from "./daily-unique/Card";
 import { MeasurementCards } from "./MeasurementCards";
 import { measurements, type Measurement } from "./measurement";
 
@@ -38,7 +37,6 @@ export async function WorkspaceWebAnalyticsDashboard({ query, initialSource }: {
         browser={{value:report.browser.totalPageviews,note:`Collection enabled in ${report.browser.enabledProjects} projects`}}
         server={{value:report.server.totals.documentRequests,note:`Collection enabled in ${report.server.enabledProjects} projects`}} />
       <WebAnalyticsReport report={workspaceChart(report, source)} server={source === "server"} workspace />
-      <DailyUniqueCard><p className="text-sm text-muted-foreground">Select one project to see its daily estimates. The same visitor may appear in more than one project, so workspace estimates are not calculated.</p></DailyUniqueCard>
       <p className="pl-1 text-xs text-muted-foreground">Select one project above to manage its analytics settings. Browser and server counts are never added together.</p>
     </>)}
   </div>;

@@ -2,20 +2,17 @@ import { z } from "zod";
 import type { AnalyticsWindow, WebAnalyticsRange } from "../model";
 
 export const DAILY_UNIQUE_TITLE = "Estimated daily unique visitors";
-// Matches the server-side release floor. Below-floor numbers are never rendered, even in a malformed report.
-export const DAILY_UNIQUE_REPORTING_FLOOR = 10;
-export const DAILY_UNIQUE_THRESHOLD_EXPLANATION = `Daily estimates below ${DAILY_UNIQUE_REPORTING_FLOOR} are withheld to avoid showing exact values for very small audiences. This is a product rule, not a guarantee of anonymity.`;
 const DAY = 86_400_000;
 const isoDay = (instant: number) => new Date(instant).toISOString().slice(0, 10);
 const daySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const ms = Date.parse(`${value}T00:00:00.000Z`);
   return Number.isFinite(ms) && isoDay(ms) === value;
 });
-const statusSchema = z.enum(["available", "suppressed", "incomplete", "no_data"]);
+const statusSchema = z.enum(["available", "incomplete", "no_data"]);
 const entrySchema = z.object({
   day: daySchema,
   status: statusSchema,
-  estimate: z.number().int().safe().min(DAILY_UNIQUE_REPORTING_FLOOR).nullable(),
+  estimate: z.number().int().safe().nonnegative().nullable(),
 }).superRefine(({ status, estimate }, ctx) => {
   if ((status === "available") !== (estimate !== null)) ctx.addIssue({ code: "custom", path: ["estimate"], message: "Only an available estimate can disclose a value." });
 });
@@ -47,7 +44,6 @@ export function finalizedUniqueWindow(range: WebAnalyticsRange, selected?: Analy
 }
 
 export const uniqueStatusText: Record<Exclude<DailyUniqueDay["status"], "available">, string> = {
-  suppressed: `Below ${DAILY_UNIQUE_REPORTING_FLOOR} · estimate withheld`,
   incomplete: "Incomplete day",
   no_data: "No data",
 };

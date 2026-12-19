@@ -83,10 +83,7 @@ it("shows the two metrics and separately named matching routes, with no project 
   expect(routes.getByText("Project A · Website")).toBeTruthy();
   expect(routes.getByText("Project B · Website")).toBeTruthy();
   expect(screen.queryByText("348")).toBeNull();
-  const estimates = within(screen.getByRole("region", {name:"Estimated daily unique visitors"}));
-  expect(estimates.getByText(/workspace estimates are not calculated/)).toBeTruthy();
-  expect(estimates.queryByRole("table")).toBeNull();
-  expect(estimates.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("region", {name:"Estimated daily unique visitors"})).toBeNull();
   expect(vi.mocked(dashboardApiFetch).mock.calls.every(([url]) => !url.includes("daily-unique-visitors"))).toBe(true);
   expect(screen.queryByText(/^(Server )?Collection settings$/i)).toBeNull();
   expect(loadWebAnalytics).not.toHaveBeenCalled();

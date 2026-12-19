@@ -9,7 +9,6 @@ import { WebAnalyticsSettingsEditor } from "../../web-analytics/WebAnalyticsSett
 import { ServerCountSettingsEditor } from "../../web-analytics/server/Settings";
 import { DailyUniqueSettingsEditor } from "../../web-analytics/daily-unique/Settings";
 import { loadDailyUniqueSettings } from "../../web-analytics/daily-unique/load";
-import { DAILY_UNIQUE_TITLE } from "../../web-analytics/daily-unique/model";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Web Analytics collection settings" };
@@ -51,11 +50,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
       {server?.state === "ready" && server.settings.canManageSettings
         ? <ServerCountSettingsEditor key={`server-${project.id}`} projectId={project.id} settings={server.settings} />
         : <Unavailable id="server-collection" title="Server collection settings" state={server?.state ?? "failure"} />}
-      {dailyUnique?.state === "ready" ? <DailyUniqueSettingsEditor key={`daily-unique-${project.id}`} projectId={project.id} settings={dailyUnique.settings} />
-        : <section id="daily-unique-collection" className="scroll-mt-24 rounded-xl border border-border bg-card p-5">
-          <h2 className="text-sm font-semibold">{DAILY_UNIQUE_TITLE}</h2>
-          <p className="mt-2 text-sm text-muted-foreground">{dailyUnique?.state === "error" ? "Couldn’t load the setting. Reload to try again." : "Daily visitor estimation is not available for this project."}</p>
-        </section>}
+      {dailyUnique?.state === "ready" && dailyUnique.settings.canManageSettings &&
+        <DailyUniqueSettingsEditor key={`daily-unique-${project.id}`} projectId={project.id} settings={dailyUnique.settings} />}
     </>}
   </div>;
 }

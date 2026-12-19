@@ -17,12 +17,12 @@ const path = `/api/v1/projects/${project.id}/daily-unique-visitors`;
 const owner = { available: true, enabled: false, canManageSettings: true };
 const window = { from: "2026-12-10", to: "2026-12-17" };
 const report = { ...window, days: [
-  { day: "2026-12-17", status: "available", estimate: 10 },
-  { day: "2026-12-16", status: "suppressed", estimate: null },
-  { day: "2026-12-15", status: "incomplete", estimate: null },
+  { day: "2026-12-17", status: "available", estimate: 0 },
+  { day: "2026-12-16", status: "available", estimate: 1 },
+  { day: "2026-12-15", status: "available", estimate: 2 },
   { day: "2026-12-14", status: "no_data", estimate: null },
-  { day: "2026-12-13", status: "available", estimate: 19 },
-  { day: "2026-12-12", status: "available", estimate: 15 },
+  { day: "2026-12-13", status: "incomplete", estimate: null },
+  { day: "2026-12-12", status: "available", estimate: 8 },
   { day: "2026-12-11", status: "available", estimate: 11 },
   { day: "2026-12-10", status: "available", estimate: 22 },
 ] };
@@ -44,42 +44,50 @@ describe("finalized UTC days only", () => {
     expect(dailyUniqueReportSchema.safeParse(report).success).toBe(true);
     for (const days of [
       [{ ...report.days[0], status: "suppressed" }],
-      [{ ...report.days[0], estimate: 9 }],
+      [{ ...report.days[0], estimate: -1 }],
       [{ ...report.days[0], estimate: null }],
       [report.days[0], report.days[0]],
       [{ ...report.days[0], day: "2026-12-18" }],
     ]) expect(dailyUniqueReportSchema.safeParse({ ...window, days }).success).toBe(false);
   });
 
-  it("renders independent estimates for members and retained history while off without any edit control or grand total", async () => {
-    vi.mocked(dashboardApiFetch).mockResolvedValueOnce(Response.json({ ...owner, canManageSettings: false })).mockResolvedValueOnce(Response.json(report));
+  it("shows owner-only 0, 1, and 2 as finalized estimates, while blank states remain distinct and history remains while off", async () => {
+    vi.mocked(dashboardApiFetch).mockResolvedValueOnce(Response.json(owner)).mockResolvedValueOnce(Response.json(report));
     render(await DailyUniqueReportCard({ project, window }));
     const card = within(screen.getByRole("region", { name: DAILY_UNIQUE_TITLE }));
     expect(card.getByText(/Collection is off/)).toBeTruthy();
-    expect(card.getByText("10", {exact: true})).toBeTruthy();
-    expect(card.getByText(/not a guarantee of anonymity/)).toBeTruthy();
-    expect(card.getByText("Below 10 · estimate withheld")).toBeTruthy();
+    expect(card.getByText("Private · Project owners only")).toBeTruthy();
+    for (const [day, value] of [["17", "0"], ["16", "1"], ["15", "2"]]) {
+      const row = within(card.getByRole("row", { name: new RegExp(`2026-12-${day}`) }));
+      expect(row.getByText(value, { exact: true })).toBeTruthy();
+    }
     expect(card.getByText("Incomplete day")).toBeTruthy();
     expect(card.getByText("No data")).toBeTruthy();
-    expect(card.queryByText("0", { exact: true })).toBeNull();
-    expect(card.queryByText("77", { exact: true })).toBeNull();
+    expect(card.queryByText("44", { exact: true })).toBeNull();
     expect(card.queryByRole("button", { name: /enable|turn off/i })).toBeNull();
     fireEvent.click(card.getByRole("button", { name: "Older days" }));
     expect(card.getByText("22")).toBeTruthy();
-    expect(card.queryByText("10")).toBeNull();
+    expect(card.queryByText("0", { exact: true })).toBeNull();
     expect(dashboardApiFetch).toHaveBeenNthCalledWith(2, path + "?from=2026-12-10&to=2026-12-17", undefined, { organizationIdOverride: project.organizationId, projectIdOverride: project.id });
   });
 
-  it("leaves unapproved or not-installed estimates unavailable without requesting a report", async () => {
-    for (const response of [new Response(null, { status: 404 }), Response.json({ ...owner, available: false })]) {
+  it("hides private reports when ACL cannot confirm ownership and never fetches estimate rows", async () => {
+    for (const response of [new Response(null, { status: 403 }), new Response(null, { status: 404 }), Response.json({ ...owner, canManageSettings: false })]) {
       vi.mocked(dashboardApiFetch).mockResolvedValueOnce(response);
       render(await DailyUniqueReportCard({ project, window }));
-      expect(screen.getByText("This measurement is not available for this project.")).toBeTruthy();
-      expect(dashboardApiFetch).toHaveBeenCalledTimes(1);
-      expect(screen.queryByRole("table")).toBeNull();
+      expect(screen.queryByRole("region", { name: DAILY_UNIQUE_TITLE })).toBeNull();
+      expect(dashboardApiFetch).toHaveBeenCalledExactlyOnceWith(path + "/settings", undefined, { organizationIdOverride: project.organizationId, projectIdOverride: project.id });
       cleanup();
       vi.clearAllMocks();
     }
+  });
+
+  it("shows unapproved status only to a confirmed owner without fetching the report", async () => {
+    vi.mocked(dashboardApiFetch).mockResolvedValueOnce(Response.json({ ...owner, available: false }));
+    render(await DailyUniqueReportCard({ project, window }));
+    expect(screen.getByText("This measurement is not available for this project.")).toBeTruthy();
+    expect(dashboardApiFetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("table")).toBeNull();
   });
 
   it("never fetches or shows current-window estimates when no complete UTC day qualifies", async () => {
@@ -100,14 +108,14 @@ describe("owner-only collection settings", () => {
     cleanup();
     render(<DailyUniqueSettingsEditor projectId={project.id} settings={{ ...owner, canManageSettings: false }} />);
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByText(/Only a project owner/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: DAILY_UNIQUE_TITLE })).toBeNull();
   });
 
   it("keeps collection off until one explicit owner edit and then sends only the boolean", async () => {
     vi.mocked(dashboardApiFetch).mockResolvedValueOnce(Response.json(owner)).mockResolvedValueOnce(Response.json({ ...owner, enabled: true }));
     render(<DailyUniqueSettingsEditor projectId={project.id} settings={owner} />);
     expect(screen.getByText("Collection: off")).toBeTruthy();
-    expect(screen.getByText(/Daily estimates below 10 are withheld/)).toBeTruthy();
+    expect(screen.getByText(/separately from a finalized zero/)).toBeTruthy();
     expect(screen.getByText(/Turning this on is not visitor consent/)).toBeTruthy();
     expect(dashboardApiFetch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Enable daily visitor estimation" }));
