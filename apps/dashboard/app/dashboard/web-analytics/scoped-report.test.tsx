@@ -109,3 +109,12 @@ it("scope options proxy refuses a stale or cross-project identifier before calli
   expect(ok.headers.get("cache-control")).toContain("no-store");
   expect(await ok.json()).toEqual({projectId:project.id,browser:[scopedInput],server:[]});
 });
+
+it("keeps historical options discoverable beyond the current per-source configuration limits", async () => {
+  vi.mocked(activeAnalyticsProject).mockResolvedValue(project);
+  const former = (n: number) => Array.from({length:n}, (_, i) => ({app:`Former app ${i+1}`,environment:"prod"}));
+  vi.mocked(dashboardApiFetch).mockResolvedValue(Response.json({browser:former(17),server:former(161)}));
+  const result = await scopeOptions(new Request(`https://dashboard.test/api/web-analytics/scope-options?project=${project.id}`));
+  expect(result.status).toBe(200);
+  expect((await result.json()).server).toHaveLength(161);
+});
