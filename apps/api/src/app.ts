@@ -1,3 +1,4 @@
+import { webAnalyticsScopeRoutes } from "./routes/web-analytics-scope.js";
 import { redactTelegramSecret } from "./lib/telegram-webhook-secret.js";
 import { checkInManagementRoutes, checkInPingRoutes } from "./routes/checkins.js";
 import { redactCheckInSecrets } from "./lib/checkin-secrets.js";
@@ -163,6 +164,7 @@ export async function createApp(): Promise<FastifyInstance> {
       await f.register(apiRoutes);
       await f.register(projectDashboardRoutes);
       await f.register(webAnalyticsManagementRoutes);
+      await f.register(webAnalyticsScopeRoutes);
       await f.register(serverRequestManagementRoutes);
       await f.register(workspaceWebAnalyticsRoutes);
       await f.register(checkInManagementRoutes);

@@ -293,6 +293,9 @@ model Project {
   server_request_hourly ServerRequestHourly[]
   server_request_batch_receipts ServerRequestBatchReceipt[]
 
+  analytics_scope_mappings AnalyticsScopeMapping[]
+  analytics_scope_buckets AnalyticsScopeBucket[]
+
   @@unique([organization_id, slug])
   @@index([organization_id])
   @@index([deleted_at])
@@ -1147,4 +1150,33 @@ model HourlyAnalyticsCoverage {
   first_full_hour DateTime @db.Timestamptz(0)
 
   @@id([project_id, source])
+}
+
+/// Owner-approved source mapping, never a request-supplied app or environment.
+model AnalyticsScopeMapping {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  source     String   @db.VarChar(7)
+  source_key String   @db.VarChar(255)
+  app        String   @db.VarChar(64)
+  environment String  @db.VarChar(32)
+  starts_at  DateTime @db.Timestamptz()
+
+  @@id([project_id, source, source_key])
+}
+
+/// Attribution-only counters; do not reconstruct total project measurement from these.
+model AnalyticsScopeBucket {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  source     String   @db.VarChar(7)
+  unit       String   @db.VarChar(4)
+  app        String   @db.VarChar(64)
+  environment String  @db.VarChar(32)
+  bucket     DateTime @db.Timestamptz(0)
+  route_id   String   @db.VarChar(64)
+  count      BigInt
+
+  @@id([project_id, source, unit, bucket, app, environment, route_id])
+  @@index([unit, bucket, project_id])
 }
