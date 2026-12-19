@@ -7,6 +7,7 @@ import { saveServerCountSettings, updateServerCountCredential } from "./actions"
 import { ServerCountSettingsEditor } from "./Settings";
 import { reportSchema, settingsInputSchema, settingsSchema, type ServerCountSettings, type ServerCountReport } from "./model";
 
+vi.mock("../daily-unique/load", () => ({ loadDailyUniqueSettings: vi.fn(async () => ({ state: "forbidden" })) }));
 vi.mock("../server", () => ({ loadWebAnalytics: vi.fn() }));
 vi.mock("./load", () => ({ loadServerCounts: vi.fn() }));
 vi.mock("./actions", () => ({ saveServerCountSettings: vi.fn(), updateServerCountCredential: vi.fn() }));

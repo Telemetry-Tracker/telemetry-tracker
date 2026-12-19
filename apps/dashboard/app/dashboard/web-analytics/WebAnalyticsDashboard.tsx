@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { ChartNoAxesColumn, LockKeyhole, ShieldCheck } from "lucide-react";
 import { PageTitle } from "@/app/components/PageTitle";
 import { isAllProjects } from "@/lib/dashboard-project-scope";
@@ -13,6 +14,8 @@ import { loadWebAnalytics } from "./server";
 import { loadServerCounts } from "./server/load";
 import { WebAnalyticsReport } from "./WebAnalyticsReport";
 import { CollectionStatus } from "./CollectionStatus";
+import { DailyUniqueReportCard } from "./daily-unique/Report";
+import { finalizedUniqueWindow } from "./daily-unique/model";
 import { MeasurementCards } from "./MeasurementCards";
 import { browserReading, measurements, serverChart, serverReading, type Measurement } from "./measurement";
 
@@ -87,6 +90,7 @@ export default async function WebAnalyticsDashboard({ query, initialSource }: {
           <p>These are separate measurements, never added together. Neither counts people, sessions, or unique visitors. Daily aggregates are retained for 90 days.</p>
         </div>
       </details>
+      {project && !forbidden && <Suspense fallback={null}><DailyUniqueReportCard project={project} window={finalizedUniqueWindow(range, window)} /></Suspense>}
       {project && !forbidden && <CollectionStatus projectId={project.id} source={source} browser={browserSettings} server={serverSettings} />}
     </div>
   );

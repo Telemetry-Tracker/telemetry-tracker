@@ -7,6 +7,8 @@ import { WEB_ANALYTICS_PATH, settingsSchema as browserSchema } from "../../web-a
 import { settingsSchema as serverSchema } from "../../web-analytics/server/model";
 import { WebAnalyticsSettingsEditor } from "../../web-analytics/WebAnalyticsSettingsEditor";
 import { ServerCountSettingsEditor } from "../../web-analytics/server/Settings";
+import { DailyUniqueSettingsStatus } from "../../web-analytics/daily-unique/Settings";
+import { loadDailyUniqueSettings } from "../../web-analytics/daily-unique/load";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Web Analytics collection settings" };
@@ -30,9 +32,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
   const { project: expected } = await searchParams;
   const project = await activeAnalyticsProject().catch(() => null);
   const mismatch = expected !== undefined && expected !== project?.id;
-  const [browser, server] = project && !mismatch ? await Promise.all([
+  const [browser, server, dailyUnique] = project && !mismatch ? await Promise.all([
     readSettings(() => fetchAnalytics(project, "settings"), browserSchema),
     readSettings(() => fetchServerCounts(project, "/settings"), serverSchema),
+    loadDailyUniqueSettings(project),
   ]) : [];
   return <div className="space-y-4 pb-8">
     <PageTitle title="Web Analytics collection settings" context={project && !mismatch ? project.name : undefined}
@@ -47,6 +50,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
       {server?.state === "ready" && server.settings.canManageSettings
         ? <ServerCountSettingsEditor key={`server-${project.id}`} projectId={project.id} settings={server.settings} />
         : <Unavailable id="server-collection" title="Server collection settings" state={server?.state ?? "failure"} />}
+      {dailyUnique?.state === "ready" &&
+        <DailyUniqueSettingsStatus key={`daily-unique-${project.id}`} settings={dailyUnique.settings} />}
     </>}
   </div>;
 }
