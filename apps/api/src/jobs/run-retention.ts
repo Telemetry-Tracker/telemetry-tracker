@@ -1,3 +1,4 @@
+import { pruneAnalyticsScope } from "./analytics-scope-retention.js";
 import { pruneHourlyAnalytics } from "./hourly-analytics-retention.js";
 /**
  * CLI: `pnpm --filter api retention [-- --dry-run]`
@@ -27,9 +28,10 @@ async function main(): Promise<void> {
   const webAnalyticsDeleted = await pruneWebAnalytics(prisma, { dryRun: DRY_RUN });
   const serverRequestCountsDeleted = await pruneServerRequests(prisma, { dryRun: DRY_RUN });
   const hourlyAnalyticsDeleted = await pruneHourlyAnalytics(prisma, { dryRun: DRY_RUN });
+  const analyticsScopeDeleted = await pruneAnalyticsScope(prisma, { dryRun: DRY_RUN });
   const ok = result.projectsFailed === 0;
   console.log(
-    JSON.stringify({ ok, dryRun: DRY_RUN, ...result, webAnalyticsDeleted, serverRequestCountsDeleted, hourlyAnalyticsDeleted, at: new Date().toISOString() })
+    JSON.stringify({ ok, dryRun: DRY_RUN, ...result, webAnalyticsDeleted, serverRequestCountsDeleted, hourlyAnalyticsDeleted, analyticsScopeDeleted, at: new Date().toISOString() })
   );
   await prisma.$disconnect();
   if (!ok) process.exit(1);
