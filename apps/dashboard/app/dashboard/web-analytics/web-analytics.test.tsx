@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DASHBOARD_NAV } from "@/app/components/dashboard/shell/dashboard-nav";
 import Page from "./page";
 import { loadWebAnalytics } from "./server";
+import { loadServerCounts } from "./server/load";
+import { OverviewWebAnalytics } from "./OverviewWebAnalytics";
 import { saveWebAnalyticsSettings } from "./actions";
-import { parseWebAnalyticsRange, webAnalyticsWindow, type WebAnalyticsReport, type WebAnalyticsSettings } from "./model";
+import { completeAnalyticsDays, parseWebAnalyticsRange, webAnalyticsWindow, type WebAnalyticsReport, type WebAnalyticsSettings } from "./model";
 import { analyticsSettingsValidator } from "./settings-validation";
 
 vi.mock("./server", () => ({ loadWebAnalytics: vi.fn() }));
+vi.mock("./server/load", () => ({ loadServerCounts: vi.fn() }));
 vi.mock("./actions", () => ({ saveWebAnalyticsSettings: vi.fn() }));
 
 const project = { id: "00000000-0000-4000-8000-000000000001", name: "Synthetic fixture", organizationId: "00000000-0000-4000-8000-000000000002" };
@@ -27,6 +30,7 @@ const report: WebAnalyticsReport = {
 
 async function show(value: Awaited<ReturnType<typeof loadWebAnalytics>>, days?: string) {
   vi.mocked(loadWebAnalytics).mockResolvedValue(value);
+  vi.mocked(loadServerCounts).mockResolvedValue({ state: value.state === "forbidden" ? "forbidden" : "failure" });
   return render(await Page({ searchParams: Promise.resolve({ days }) }));
 }
 
@@ -44,7 +48,7 @@ describe("Web Analytics report", () => {
 
   it("shows pageviews, ordered allowlisted routes, daily values and owner controls", async () => {
     await show({ state: "ready", project, settings: config, report }, "7");
-    expect(loadWebAnalytics).toHaveBeenLastCalledWith(7);
+    expect(loadWebAnalytics).toHaveBeenLastCalledWith(7, { from: expect.any(String), to: expect.any(String) });
     expect(screen.getByText("127")).toBeTruthy();
     expect(screen.getByRole("link", { name: "7 days" }).getAttribute("aria-current")).toBe("page");
     expect(within(screen.getByRole("region", { name: "Top routes" })).getAllByRole("listitem").map((item) => item.textContent?.split(/\d/)[0])).toEqual(["HomepageWebsite", "LearnGuides"]);
@@ -56,7 +60,7 @@ describe("Web Analytics report", () => {
 
   it("shows member guidance without showing owner controls on a disabled project", async () => {
     await show({ state: "disabled", project, settings: { ...config, enabled: false, canManageSettings: false } });
-    expect(screen.getByText("Collection is off")).toBeTruthy();
+    expect(screen.getByText("Browser collection is off")).toBeTruthy();
     expect(screen.getByText(/Ask a project owner/)).toBeTruthy();
     expect(screen.queryByText("Collection settings")).toBeNull();
   });
@@ -70,7 +74,7 @@ describe("Web Analytics report", () => {
     expect(screen.getByText("Project-wide access required")).toBeTruthy();
     cleanup();
     await show({ state: "reportFailure", project, settings: config });
-    expect(screen.getByRole("alert").textContent).toContain("Unable to load Web Analytics");
+    expect(screen.getByRole("alert").textContent).toContain("Unable to load consented browser pageviews");
     expect(screen.queryByText("No measured pageviews")).toBeNull();
   });
 
@@ -88,6 +92,9 @@ describe("Web Analytics report", () => {
   it("submits only editable settings with the active project, and announces the result", async () => {
     vi.mocked(saveWebAnalyticsSettings).mockResolvedValue({ ok: true, settings: config });
     await show({ state: "disabled", project, settings: { ...config, enabled: false } });
+    const details = screen.getByText("Collection settings").closest("details")!;
+    expect(details.open).toBe(false);
+    fireEvent.click(details.querySelector("summary")!);
     fireEvent.click(screen.getByRole("checkbox", { name: /Enable collection/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Settings saved."));
@@ -95,4 +102,40 @@ describe("Web Analytics report", () => {
       enabled: true, allowedOrigins: config.allowedOrigins, routes: config.routes,
     });
   });
+});
+
+it("keeps the two source totals, charts and route tables independent", async () => {
+  vi.mocked(loadWebAnalytics).mockResolvedValue({ state: "ready", project, settings: config, report });
+  vi.mocked(loadServerCounts).mockResolvedValue({ state: "ready", project,
+    settings: { available: true, enabled: true, routes: [], tokenConfigured: true, canManageSettings: false },
+    report: { from: report.from, to: report.to, retentionDays: 90, totals: { documentRequests: 503 },
+      daily: [{ day: report.from, documentRequests: 503 }],
+      routes: [{ id: "server_home", label: "Only server", category: "Website", documentRequests: 503 }] },
+  });
+  render(await Page({ searchParams: Promise.resolve({ days: "7" }) }));
+  expect(screen.getByRole("link", { name: /Consented browser pageviews 127/i }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("link", { name: /Server document requests 503/i }).getAttribute("href")).toBe("/dashboard/web-analytics/server?days=7");
+  expect(within(screen.getByRole("region", { name: "Top routes" })).queryByText("Only server")).toBeNull();
+  expect(screen.queryByText("630")).toBeNull();
+  expect(screen.getByText("How these measurements work").closest("details")?.open).toBe(false);
+});
+
+it("uses complete UTC days for the same project in Overview without inventing hourly counts", async () => {
+  const now = new Date();
+  const day = (offset: number) => new Date(now.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
+  expect(completeAnalyticsDays(`${day(-8)}T11:00:00Z`, `${day(-1)}T23:59:59.999Z`, now)).toEqual({from:day(-7),to:day(-1)});
+  expect(completeAnalyticsDays(`${day(-1)}T10:00:00Z`, `${day(-1)}T11:00:00Z`, now)).toBeNull();
+  vi.mocked(loadWebAnalytics).mockResolvedValue({ state: "ready", project, settings: config, report });
+  vi.mocked(loadServerCounts).mockResolvedValue({ state: "failure" });
+  render(await OverviewWebAnalytics({ projectId: project.id, since: `${day(-8)}T11:00:00Z`, until: `${day(-1)}T23:59:59.999Z` }));
+  expect(loadWebAnalytics).toHaveBeenCalledWith(30, {from:day(-7),to:day(-1)}, project.id);
+  expect(loadServerCounts).toHaveBeenCalledWith(30, {from:day(-7),to:day(-1)}, project.id);
+  expect(screen.getByRole("link", { name:"Open Web Analytics" }).getAttribute("href")).toContain(`from=${day(-7)}&to=${day(-1)}`);
+  expect(screen.getByText("127")).toBeTruthy();
+  expect(screen.getByText("Unavailable")).toBeTruthy();
+  cleanup();
+  vi.clearAllMocks();
+  render(await OverviewWebAnalytics({ projectId: project.id, since: `${day(-1)}T10:00:00Z`, until: `${day(-1)}T11:00:00Z` }));
+  expect(screen.getByText("No complete UTC day within this time range.")).toBeTruthy();
+  expect(loadWebAnalytics).not.toHaveBeenCalled();
 });

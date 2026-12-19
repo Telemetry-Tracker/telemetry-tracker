@@ -2,9 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import Page from "./page";
 import { loadServerCounts } from "./load";
+import { loadWebAnalytics } from "../server";
 import { saveServerCountSettings, updateServerCountCredential } from "./actions";
 import { reportSchema, settingsInputSchema, settingsSchema, type ServerCountSettings, type ServerCountReport } from "./model";
 
+vi.mock("../server", () => ({ loadWebAnalytics: vi.fn() }));
 vi.mock("./load", () => ({ loadServerCounts: vi.fn() }));
 vi.mock("./actions", () => ({ saveServerCountSettings: vi.fn(), updateServerCountCredential: vi.fn() }));
 
@@ -21,6 +23,7 @@ const report: ServerCountReport = {
 
 async function show(value: Awaited<ReturnType<typeof loadServerCounts>>) {
   vi.mocked(loadServerCounts).mockResolvedValue(value);
+  vi.mocked(loadWebAnalytics).mockResolvedValue({ state: "failure" });
   render(await Page({ searchParams: Promise.resolve({ days: "7" }) }));
 }
 
@@ -30,20 +33,20 @@ afterEach(() => {
 
 it("renders an isolated server report with UTC dates and distinct source navigation", async () => {
   await show({ state: "ready", project, settings: config, report });
-  expect(loadServerCounts).toHaveBeenLastCalledWith(7);
-  expect(screen.getByRole("link", { name: "Server document requests" }).getAttribute("aria-current")).toBe("page");
-  expect(screen.getByRole("link", { name: "Browser pageviews" }).getAttribute("href")).toBe("/dashboard/web-analytics");
+  expect(loadServerCounts).toHaveBeenLastCalledWith(7, { from: expect.any(String), to: expect.any(String) });
+  expect(screen.getByRole("link", { name: /Server document requests/ }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("link", { name: /Consented browser pageviews/ }).getAttribute("href")).toBe("/dashboard/web-analytics?days=7&source=browser");
   expect(screen.getByRole("link", { name: "7 days" }).getAttribute("aria-current")).toBe("page");
-  expect(within(screen.getByRole("region", { name: "HTTP document requests" })).getByText("2026-07-01 to 2026-07-07 (UTC)")).toBeTruthy();
-  expect(screen.getByText(/not browser pageviews, users, sessions, events, or unique visitors/)).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Server document requests by day" })).getByText("Jul 1 to Jul 7")).toBeTruthy();
+  expect(screen.getByText(/These are separate measurements, never added together/)).toBeTruthy();
   expect(screen.getAllByText("126")).toHaveLength(3);
   expect(screen.queryByText("Total pageviews")).toBeNull();
 });
 
 it("does not give a non-owner controls, and shows retained counts while paused", async () => {
   await show({ state: "ready", project, settings: { ...config, enabled: false, canManageSettings: false }, report });
-  expect(screen.getByText("Server collection is off")).toBeTruthy();
-  expect(screen.getByRole("region", { name: "HTTP document requests" })).toBeTruthy();
+  expect(screen.getByText("Retained counts · collection is off")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Server document requests by day" })).toBeTruthy();
   expect(screen.queryByText("Server collection settings")).toBeNull();
   expect(screen.queryByRole("button", { name: /credential/i })).toBeNull();
 });
@@ -88,7 +91,7 @@ it("writes only the server enablement and fixed routes", async () => {
 
 it("separates the installation switch and permits revocation without enabling or rotating", async () => {
   await show({ state: "ready", project, settings: { ...config, available: false, enabled: false }, report });
-  expect(screen.getByText("Server collection unavailable on this installation")).toBeTruthy();
+  expect(screen.getByText("Retained counts · intake unavailable")).toBeTruthy();
   fireEvent.click(screen.getByText("Server collection settings", { selector: "summary" }));
   expect((screen.getByRole("checkbox", { name: /Enable server document collection/ }) as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByRole("button", { name: "Rotate credential" }) as HTMLButtonElement).disabled).toBe(true);
@@ -98,7 +101,7 @@ it("separates the installation switch and permits revocation without enabling or
 it("supports 160 allowed route IDs and renders retained historical routes without truncation", async () => {
   const routes = Array.from({ length: 160 }, (_, i) => ({ id: `page_${i + 1}`, label: `Page ${i + 1}`, category: "Website" }));
   const settings = { ...config, routes };
-  const fullReport = { ...report, routes: [
+  const fullReport = { ...report, totals: { documentRequests: 161 }, daily: [{ day: report.from, documentRequests: 161 }], routes: [
     ...routes.map(route => ({ ...route, documentRequests: 1 })),
     { id: "old_page", label: "Old page", category: "Other", documentRequests: 1 },
   ] };
@@ -106,7 +109,7 @@ it("supports 160 allowed route IDs and renders retained historical routes withou
   expect(settingsInputSchema.safeParse({ enabled: true, routes: [...routes, config.routes[0]] }).success).toBe(false);
   expect(reportSchema.parse(fullReport).routes).toHaveLength(161);
   await show({ state: "ready", project, settings, report: fullReport });
-  const result = within(screen.getByRole("region", { name: "HTTP document requests" }));
+  const result = within(screen.getByRole("region", { name: "Top routes" }));
   expect(result.getAllByRole("listitem")).toHaveLength(161);
   expect(result.getByText("Page 160")).toBeTruthy();
   expect(result.getByText("Old page")).toBeTruthy();

@@ -1,6 +1,6 @@
 import { dashboardApiFetch } from "@/lib/dashboard-api";
 import { activeAnalyticsProject } from "../server";
-import { webAnalyticsWindow, type WebAnalyticsRange } from "../model";
+import { webAnalyticsWindow, type AnalyticsWindow, type WebAnalyticsRange } from "../model";
 import { reportSchema, settingsSchema } from "./model";
 
 type Project = NonNullable<Awaited<ReturnType<typeof activeAnalyticsProject>>>;
@@ -11,10 +11,10 @@ export function fetchServerCounts(project: Project, suffix: "/settings" | "/cred
   });
 }
 
-export async function loadServerCounts(range: WebAnalyticsRange) {
+export async function loadServerCounts(range: WebAnalyticsRange, window?: AnalyticsWindow, expectedProjectId?: string) {
   try {
     const project = await activeAnalyticsProject();
-    if (!project) return { state: "noProject" } as const;
+    if (!project || (expectedProjectId && project.id !== expectedProjectId.toLowerCase())) return { state: "noProject" } as const;
 
     const res = await fetchServerCounts(project, "/settings");
     if ([401, 403, 404].includes(res.status)) return { state: "forbidden", project } as const;
@@ -23,7 +23,7 @@ export async function loadServerCounts(range: WebAnalyticsRange) {
     const base = { project, settings };
 
     try {
-      const report = await fetchServerCounts(project, new URLSearchParams(webAnalyticsWindow(range)));
+      const report = await fetchServerCounts(project, new URLSearchParams(window ?? webAnalyticsWindow(range)));
       if (!report.ok) return { state: "reportFailure", ...base } as const;
       return { state: "ready", ...base, report: reportSchema.parse(await report.json()) } as const;
     } catch { return { state: "reportFailure", ...base } as const; }

@@ -1,7 +1,7 @@
 import { dashboardApiFetch } from "@/lib/dashboard-api";
 import { parseDashboardApiResourceId } from "@/lib/dashboard-api-url";
 import { getDashboardWorkspaceForRequest } from "@/lib/dashboard-workspace-request";
-import { reportSchema, settingsSchema, webAnalyticsWindow, type WebAnalyticsRange } from "./model";
+import { reportSchema, settingsSchema, webAnalyticsWindow, type AnalyticsWindow, type WebAnalyticsRange } from "./model";
 
 export async function activeAnalyticsProject() {
   const workspace = await getDashboardWorkspaceForRequest();
@@ -19,10 +19,10 @@ export async function fetchAnalytics(project: AnalyticsProject, section: "settin
   });
 }
 
-export async function loadWebAnalytics(range: WebAnalyticsRange) {
+export async function loadWebAnalytics(range: WebAnalyticsRange, window?: AnalyticsWindow, expectedProjectId?: string) {
   try {
     const project = await activeAnalyticsProject();
-    if (!project) return { state: "noProject" } as const;
+    if (!project || (expectedProjectId && project.id !== expectedProjectId.toLowerCase())) return { state: "noProject" } as const;
 
     const res = await fetchAnalytics(project, "settings");
     if (res.status === 401 || res.status === 403 || res.status === 404) {
@@ -36,7 +36,7 @@ export async function loadWebAnalytics(range: WebAnalyticsRange) {
     if (!settings.enabled) return { state: "disabled", ...base } as const;
 
     try {
-      const report = await fetchAnalytics(project, new URLSearchParams(webAnalyticsWindow(range)));
+      const report = await fetchAnalytics(project, new URLSearchParams(window ?? webAnalyticsWindow(range)));
       if (!report.ok) return { state: "reportFailure", ...base } as const;
       return { state: "ready", ...base, report: reportSchema.parse(await report.json()) } as const;
     } catch {

@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { OverviewWebAnalytics } from "../web-analytics/OverviewWebAnalytics";
 import { redirect } from "next/navigation";
 import { Badge } from "@/app/components/Badge";
 import { EmptyState } from "@/app/components/EmptyState";
@@ -638,6 +639,10 @@ export default async function OverviewPage({
           requestMetrics={overviewData.requestMetrics}
           compareLabel={compareLabel}
         />
+      </Suspense>
+
+      <Suspense fallback={null}>
+        <OverviewWebAnalytics projectId={effectiveProjectId} since={overviewData.since} until={overviewData.until ?? parsedRange.lte.toISOString()} />
       </Suspense>
 
       <section className="mb-5 grid gap-4 lg:grid-cols-3">

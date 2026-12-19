@@ -56,7 +56,7 @@ export function WebAnalyticsSettingsEditor({ settings, projectId }: { settings: 
   }
 
   return (
-    <details className="rounded-xl border border-border bg-card" open={!settings.enabled || undefined}>
+    <details className="rounded-xl border border-border bg-card">
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 rounded-xl px-5 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <span className="flex items-center gap-2 text-sm font-semibold"><ShieldCheck aria-hidden className="size-4 text-brand" /> Collection settings</span>
         <span className="text-xs text-muted-foreground">Owner controls · expand</span>
