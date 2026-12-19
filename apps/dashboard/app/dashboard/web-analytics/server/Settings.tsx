@@ -27,9 +27,10 @@ export function ServerCountSettingsEditor({ settings, projectId }: { settings: S
   const [oneTimeToken, setOneTimeToken] = useState<string>();
 
   useEffect(() => {
-    const clear = () => { credentialViewEpoch.current++; setOneTimeToken(undefined); setConfirm(undefined); };
+    const invalidateCredentialView = () => { credentialViewEpoch.current++; };
+    const clear = () => { invalidateCredentialView(); setOneTimeToken(undefined); setConfirm(undefined); };
     window.addEventListener("pagehide", clear);
-    return () => { credentialViewEpoch.current++; window.removeEventListener("pagehide", clear); };
+    return () => { invalidateCredentialView(); window.removeEventListener("pagehide", clear); };
   }, []);
 
   function start() {
