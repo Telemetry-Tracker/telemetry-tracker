@@ -295,6 +295,8 @@ model Project {
 
   analytics_scope_mappings AnalyticsScopeMapping[]
   analytics_scope_buckets AnalyticsScopeBucket[]
+  daily_unique_visitor_readiness DailyUniqueVisitorReadiness?
+  daily_unique_visitor_estimates DailyUniqueVisitorEstimate[]
 
   @@unique([organization_id, slug])
   @@index([organization_id])
@@ -1179,4 +1181,29 @@ model AnalyticsScopeBucket {
 
   @@id([project_id, source, unit, bucket, app, environment, route_id])
   @@index([unit, bucket, project_id])
+}
+
+/// One finalized nonnegative scalar or an explicit incomplete state. No visitor identifiers.
+model DailyUniqueVisitorEstimate {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  day        DateTime @db.Date
+  status     String @db.VarChar(10)
+  estimate   Int?
+
+  @@id([project_id, day])
+  @@index([day, project_id])
+  @@map("DailyUniquePilotEstimate")
+}
+
+/// One recent scoped host readiness signal. No raw bearer, requests or policy documents.
+model DailyUniqueVisitorReadiness {
+  project_id String  @id
+  project    Project @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  profile_id String @db.VarChar(64)
+  build_sha String @db.VarChar(40)
+  first_eligible_day DateTime @db.Date
+  key_binding String @db.VarChar(64)
+  observed_at DateTime @db.Timestamptz()
+  @@map("DailyUniquePilotReadiness")
 }
