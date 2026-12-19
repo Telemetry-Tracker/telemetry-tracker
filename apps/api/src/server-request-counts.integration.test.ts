@@ -53,6 +53,7 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("Server documen
   beforeAll(async () => {
     vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ENABLED","false");
     vi.stubEnv("TT_SERVER_REQUEST_COUNTS_MAX_BATCHES_PER_MINUTE","120");
+    vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ALLOWED_PROJECT_IDS",projectId);
     await prisma.organization.createMany({data:[{id:orgId,name:"Document counts synthetic"},{id:otherOrg,name:"Outsider synthetic"}]});
     await prisma.project.createMany({data:[
       {id:projectId,name:"Origin synthetic",slug:"docs-test",organization_id:orgId},
@@ -128,6 +129,27 @@ describe.skipIf(process.env.RUN_DB_INTEGRATION_TESTS !== "true")("Server documen
     expect((await request("DELETE",`${base}/credential`,ownerId)).statusCode).toBe(204);
     expect((await collect(rotated,batch)).statusCode).toBe(401);
   },30_000);
+
+  it("keeps the pilot's foreign customer setup and pre-DB intake closed, retaining reads/pause/revoke", async () => {
+    const { token, digest } = issueServerRequestCredential(otherProject);
+    await prisma.serverRequestSettings.create({data:{project_id:otherProject,enabled:true,routes,token_digest:digest}});
+    await prisma.serverRequestDaily.create({data:{project_id:otherProject,day:today,route_id:"home",document_requests:7n}});
+    const scopedOut=await request("GET",`${external}/settings`,outsiderId);
+    expect(scopedOut.json()).toMatchObject({available:false,tokenConfigured:true,canManageSettings:true});
+    expect((await request("PUT",`${external}/settings`,outsiderId,{enabled:true,routes})).statusCode).toBe(409);
+    expect((await request("POST",`${external}/credential`,outsiderId)).statusCode).toBe(409);
+    const db=vi.spyOn(prisma,"$transaction");
+    try {
+      expect((await collect(token,{day,batchId:randomUUID(),counts:[{routeId:"home",count:2}]})).statusCode).toBe(401);
+      expect(db).not.toHaveBeenCalled();
+    } finally { db.mockRestore(); }
+    const report=await request("GET",`${external}/report?from=${day}&to=${day}`,outsiderId);
+    expect(report.json()).toMatchObject({totals:{documentRequests:7}});
+    expect((await request("PUT",`${external}/settings`,outsiderId,{enabled:false,routes})).statusCode).toBe(200);
+    expect((await request("DELETE",`${external}/credential`,outsiderId)).statusCode).toBe(204);
+    expect((await prisma.serverRequestSettings.findUniqueOrThrow({where:{project_id:otherProject}})).token_digest).toBeNull();
+    await prisma.serverRequestDaily.deleteMany({where:{project_id:otherProject}});
+  });
 
   it("holds only recent receipt IDs and deletes aged independent document rows", async () => {
     const oldest=oldestWebAnalyticsDay(today);

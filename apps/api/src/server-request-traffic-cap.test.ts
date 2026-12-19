@@ -2,7 +2,7 @@ import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { prisma } from "./lib/db.js";
-import { issueServerRequestCredential, serverRequestInstallBatchLimit } from "./lib/server-request-counts.js";
+import { issueServerRequestCredential, projectEligibleForServerRequests, serverRequestInstallBatchLimit, serverRequestInstallProjectScope } from "./lib/server-request-counts.js";
 import { SERVER_REQUEST_COUNTS_BATCH_PATH, utcDayString } from "./lib/web-analytics-config.js";
 import { serverRequestIntakeRoutes } from "./routes/server-request-counts.js";
 
@@ -64,5 +64,45 @@ it("caps every attempt in the pre-body, pre-DB hook at two per fixed minute and 
     expect(db).not.toHaveBeenCalled();
     millis += 60_000;
     expect((await post()).statusCode).toBe(401);
+  } finally { await app.close(); }
+});
+
+it("fails closed for malformed pilot allowlists and never falls through to all projects", async () => {
+  const pilot = randomUUID();
+  vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ALLOWED_PROJECT_IDS", undefined);
+  expect(serverRequestInstallProjectScope()).toBe("all");
+  expect(projectEligibleForServerRequests(serverRequestInstallProjectScope(pilot), pilot)).toBe(true);
+  for (const raw of ["", " ", "undefined", pilot.toUpperCase(), ` ${pilot}`, `${pilot},`, `${pilot},${pilot}`,
+    Array.from({ length: 9 }, () => randomUUID()).join(",")]) expect(serverRequestInstallProjectScope(raw)).toBeNull();
+  vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ENABLED", "true");
+  vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ALLOWED_PROJECT_IDS", "");
+  const db = vi.spyOn(prisma, "$transaction");
+  const app = Fastify({ logger: false });
+  await app.register(serverRequestIntakeRoutes);
+  try {
+    expect((await app.inject({ method:"POST", url:SERVER_REQUEST_COUNTS_BATCH_PATH })).statusCode).toBe(404);
+    vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ALLOWED_PROJECT_IDS", pilot);
+    expect((await app.inject({ method:"POST", url:SERVER_REQUEST_COUNTS_BATCH_PATH })).statusCode).toBe(404);
+    expect(db).not.toHaveBeenCalled();
+  } finally { await app.close(); }
+});
+
+it("rejects a syntactically valid foreign credential before body/database, using the startup scope", async () => {
+  const approved = randomUUID(), foreign = randomUUID();
+  vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ENABLED", "true");
+  vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ALLOWED_PROJECT_IDS", approved);
+  const db = vi.spyOn(prisma, "$transaction");
+  const app = Fastify({ logger: false });
+  await app.register(serverRequestIntakeRoutes);
+  try {
+    vi.stubEnv("TT_SERVER_REQUEST_COUNTS_ALLOWED_PROJECT_IDS", foreign);
+    const { token } = issueServerRequestCredential(foreign);
+    const response = await app.inject({
+      method:"POST", url:SERVER_REQUEST_COUNTS_BATCH_PATH,
+      headers: {authorization:`Bearer ${token}`,"content-type":"application/json"},
+      payload: " ".repeat(8193),
+    });
+    expect(response.statusCode).toBe(401);
+    expect(db).not.toHaveBeenCalled();
   } finally { await app.close(); }
 });
