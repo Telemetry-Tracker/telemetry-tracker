@@ -271,17 +271,21 @@ export function UsageBar({
   unit,
   tone = "brand",
   label,
+  zeroLimitLabel,
 }: {
   used: number;
   total: number;
   unit?: string;
   tone?: "brand" | "warning" | "danger";
   label?: string;
+  zeroLimitLabel?: string;
 }) {
   const safeTotal = Math.max(0, total);
   const safeUsed = Math.min(safeTotal, Math.max(0, used));
-  const pct = safeTotal > 0 ? Math.min(100, (Math.max(0, used) / safeTotal) * 100) : 0;
+  const isZeroLimit = safeTotal === 0;
+  const pct = !isZeroLimit ? Math.min(100, (Math.max(0, used) / safeTotal) * 100) : 0;
   const accessibleName = label ?? (unit ? `${unit} usage` : "Usage");
+  const zeroText = zeroLimitLabel ?? "Limit is zero";
   const color =
     tone === "danger" ? "bg-destructive" : tone === "warning" ? "bg-warning" : "bg-brand";
   return (
@@ -293,7 +297,7 @@ export function UsageBar({
           {total.toLocaleString()} {unit}
         </span>
         <span className="tabular font-mono text-[11px] text-muted-foreground">
-          {pct.toFixed(1)}%
+          {isZeroLimit ? zeroText : `${pct.toFixed(1)}%`}
         </span>
       </div>
       <div
@@ -302,6 +306,7 @@ export function UsageBar({
         aria-valuemin={0}
         aria-valuemax={safeTotal}
         aria-valuenow={safeUsed}
+        aria-valuetext={isZeroLimit ? zeroText : undefined}
         className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-elevated"
       >
         <div className={`h-full ${color}`} style={{ width: `${pct}%` }} />

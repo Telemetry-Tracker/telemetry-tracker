@@ -46,6 +46,7 @@ describe("OrganizationUsageCard", () => {
     expect(bar.getAttribute("aria-valuemin")).toBe("0");
     expect(bar.getAttribute("aria-valuemax")).toBe("250000");
     expect(bar.getAttribute("aria-valuenow")).toBe("50000");
+    expect(bar.getAttribute("aria-valuetext")).toBeNull();
   });
 
   it("clamps aria-valuenow within [0, max] when over quota or zero limit", () => {
@@ -85,7 +86,9 @@ describe("OrganizationUsageCard", () => {
     expect(zeroBar.getAttribute("aria-valuemin")).toBe("0");
     expect(zeroBar.getAttribute("aria-valuemax")).toBe("0");
     expect(zeroBar.getAttribute("aria-valuenow")).toBe("0");
-    expect(screen.getByText("0.0%")).toBeTruthy();
+    expect(zeroBar.getAttribute("aria-valuetext")).toBe("Monthly ingest limit is zero");
+    expect(screen.getByText("Monthly ingest limit is zero")).toBeTruthy();
+    expect(screen.queryByText("0.0%")).toBeNull();
   });
 });
 
@@ -96,5 +99,12 @@ describe("UsageBar", () => {
     expect(bar.getAttribute("aria-valuemin")).toBe("0");
     expect(bar.getAttribute("aria-valuemax")).toBe("100");
     expect(bar.getAttribute("aria-valuenow")).toBe("40");
+  });
+
+  it("uses default zero-limit text and aria-valuetext when zeroLimitLabel is omitted", () => {
+    render(<UsageBar used={0} total={0} unit="events" />);
+    const bar = screen.getByRole("progressbar", { name: "events usage" });
+    expect(bar.getAttribute("aria-valuetext")).toBe("Limit is zero");
+    expect(screen.getByText("Limit is zero")).toBeTruthy();
   });
 });
