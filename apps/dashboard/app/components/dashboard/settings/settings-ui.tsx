@@ -270,13 +270,18 @@ export function UsageBar({
   total,
   unit,
   tone = "brand",
+  label,
 }: {
   used: number;
   total: number;
   unit?: string;
   tone?: "brand" | "warning" | "danger";
+  label?: string;
 }) {
-  const pct = Math.min(100, (used / total) * 100);
+  const safeTotal = Math.max(0, total);
+  const safeUsed = Math.min(safeTotal, Math.max(0, used));
+  const pct = safeTotal > 0 ? Math.min(100, (Math.max(0, used) / safeTotal) * 100) : 0;
+  const accessibleName = label ?? (unit ? `${unit} usage` : "Usage");
   const color =
     tone === "danger" ? "bg-destructive" : tone === "warning" ? "bg-warning" : "bg-brand";
   return (
@@ -291,7 +296,14 @@ export function UsageBar({
           {pct.toFixed(1)}%
         </span>
       </div>
-      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-elevated">
+      <div
+        role="progressbar"
+        aria-label={accessibleName}
+        aria-valuemin={0}
+        aria-valuemax={safeTotal}
+        aria-valuenow={safeUsed}
+        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-elevated"
+      >
         <div className={`h-full ${color}`} style={{ width: `${pct}%` }} />
       </div>
     </div>

@@ -33,6 +33,7 @@ export function OrganizationUsageCard({
         total={usage.monthlyIngestLimit}
         unit="ingest units"
         tone={tone}
+        label="Monthly ingest usage"
       />
       {usage.quotaExceeded ? (
         <p className="mt-3 text-sm text-destructive" role="status">
