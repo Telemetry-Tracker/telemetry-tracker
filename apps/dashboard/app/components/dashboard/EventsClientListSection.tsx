@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback } from "react";
+import Link from "next/link";
+import { useCallback, useState } from "react";
+import { eventOccurrencesHref, eventsExportHref } from "@/lib/events-export-url";
 import { EventsListToolbar } from "@/app/components/dashboard/EventsListToolbar";
+import { EventPropertyBreakdown } from "@/app/components/dashboard/EventPropertyBreakdown";
 import { EventsTable, type EventsTableRow } from "@/app/components/dashboard/EventsTable";
 import { AnalyticsListTableFrame } from "@/app/components/dashboard/AnalyticsListTableFrame";
 import { ListResultCount } from "@/app/components/dashboard/ListResultCount";
@@ -77,6 +80,32 @@ export function EventsClientListSection({
       urlParams,
     });
 
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  async function downloadEvents(format: "csv" | "json") {
+    setExporting(true);
+    setExportError("");
+    try {
+      const response = await fetch(eventsExportHref(listParams, format), { cache: "no-store" });
+      if (!response.ok) {
+        setExportError(response.status === 413
+          ? "Too many results to export at once. Narrow the date range or filters and try again."
+          : "Export failed. Try again or sign in again if your session has expired.");
+        return;
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `telemetry-events.${format}`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setExportError("Export failed. Check your connection and try again.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const items = data.items ?? [];
   const total = resolveApiListTotal(data.total, items.length);
   const page = Number(listParams.page ?? "1");
@@ -134,6 +163,20 @@ export function EventsClientListSection({
         single substring on raw JSON only.
       </p>
 
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        {(["csv", "json"] as const).map((format) => (
+          <button key={format} type="button" className="font-medium underline disabled:opacity-50"
+            disabled={exporting || isValidating} onClick={() => void downloadEvents(format)}>
+            Export {format.toUpperCase()}
+          </button>
+        ))}
+        <span className="text-muted-foreground">All matching event occurrences, including properties.</span>
+      </div>
+
+      {exportError && <p role="alert" className="text-sm">{exportError}</p>}
+
+      <EventPropertyBreakdown filters={listParams} />
+
       <ListResultCount
         total={total}
         noun={total === 1 ? "event name" : "event names"}
@@ -146,9 +189,7 @@ export function EventsClientListSection({
         {items.length ? (
           <EventsTable
             rows={items}
-            hrefForName={(row) =>
-              mergeListQuery(path, liveUrlParams, { name: row.name, page: "1" })
-            }
+            hrefForName={(row) => eventOccurrencesHref(listParams, row.name)}
             hrefForView={(row) => {
               if (!row.latest_event_id) return null;
               return appFilter
