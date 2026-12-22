@@ -38,9 +38,19 @@ export function ErrorResolveButton({
       type="button"
       variant={resolved ? "default" : "primary"}
       disabled={pending}
+      aria-busy={pending ? "true" : undefined}
       onClick={onClick}
     >
-      {pending ? "…" : resolved ? "Mark as open" : "Mark as resolved"}
+      {pending ? (
+        <>
+          <span aria-hidden="true">…</span>
+          <span className="sr-only">Updating status…</span>
+        </>
+      ) : resolved ? (
+        "Mark as open"
+      ) : (
+        "Mark as resolved"
+      )}
     </SettingsBtn>
   );
 }
