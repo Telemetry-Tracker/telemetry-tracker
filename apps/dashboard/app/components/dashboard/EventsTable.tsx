@@ -3,6 +3,7 @@ import { TimeAgo } from "@/app/components/TimeAgo";
 import { MiniSparkline, type SparklinePoint } from "@/app/components/dashboard/MiniSparkline";
 import {
   Table,
+  TableListLink,
   TableViewLink,
   TableWrap,
   tableDateColumnClass,
@@ -74,7 +75,9 @@ export function EventsTable({
               <tr key={row.name}>
                 <td className="max-w-xs sm:max-w-md">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="line-clamp-2 font-medium">{row.name}</span>
+                    <TableListLink href={hrefForName(row)} className="min-w-0 break-normal [overflow-wrap:anywhere]">
+                      {row.name}
+                    </TableListLink>
                     {row.capture_kind ? (
                       <span className="md:hidden">
                         <EventCaptureKindBadge kind={row.capture_kind} />

@@ -194,7 +194,7 @@ export default async function EventsPage({
     } : null;
     return (
       <AnalyticsListShell>
-        <PageTitle title={`Event occurrences: ${occurrences}`} />
+        <PageTitle title={`Event occurrences: ${occurrences}`} wrapTitle />
         <Link href={back} className="text-sm underline">Back to event names</Link>
         {data ? (
           <>
