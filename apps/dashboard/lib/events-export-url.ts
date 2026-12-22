@@ -27,11 +27,17 @@ function eventAnalysisParams(filters: Record<string, string>) {
   return params;
 }
 
-export function eventOccurrencesHref(
+export function eventOccurrencesParams(
   filters: Record<string, string>, name: string, cursor?: string,
 ) {
   const params = eventAnalysisParams(filters);
   params.set("name", name);
   if (cursor) params.set("cursor", cursor);
-  return "/dashboard/events/occurrences?" + params.toString();
+  return params;
+}
+
+export function eventOccurrencesHref(
+  filters: Record<string, string>, name: string, cursor?: string,
+) {
+  return "/dashboard/events/occurrences?" + eventOccurrencesParams(filters, name, cursor).toString();
 }
