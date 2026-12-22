@@ -123,6 +123,18 @@ import {
   whereSessionById,
   whereSessionProject,
 } from "../lib/prisma-project-scope.js";
+import {
+  eventExportQuery,
+  type EventExportResult,
+  parseEventExportRange,
+  serializeEventExport,
+} from "../lib/events-export.js";
+import {
+  eventPropertyBreakdownQuery,
+  type EventPropertyBreakdown,
+  parseEventPropertyKey,
+} from "../lib/events-property-breakdown.js";
+import { eventOccurrenceQuery, occurrencePage, parseOccurrenceCursor } from "../lib/events-occurrences.js";
 import { requireSessionUser } from "../lib/auth-session.js";
 import { canResolveErrors, getMembershipRoleForProject } from "../lib/org-permissions.js";
 import { readOrganizationIdHeader } from "../lib/http-headers.js";
@@ -1419,6 +1431,102 @@ export async function apiRoutes(
     ]);
     const total = Number(countRow[0]?.c ?? 0);
     return reply.send({ items: rows, total, page, pageSize, view: "raw" });
+  });
+
+  app.get("/events/export", async (request, reply) => {
+    const session = await requireSessionUser(request, reply);
+    if (!session) return;
+    const projectId = await resolveReadProjectIdWithSession(request, reply, session);
+    if (projectId === null) return;
+    const query = request.query as Record<string, string | string[] | undefined>;
+    const format = queryString(query.format);
+    if (format !== "json" && format !== "csv") {
+      return reply.status(400).send({ error: "Export format must be csv or json" });
+    }
+    const dates = parseEventExportRange({
+      range: queryString(query.range),
+      from: queryString(query.from),
+      to: queryString(query.to),
+    });
+    if (!dates.ok) return reply.status(400).send({ error: dates.error });
+    const [result] = await prisma.$queryRaw<EventExportResult[]>(eventExportQuery({
+      projectId,
+      appId: queryApp(query.app),
+      name: queryString(query.name),
+      environment: queryString(query.environment),
+      platform: queryString(query.platform),
+      release: queryString(query.release),
+      propertiesContains: queryString(query.propertiesContains),
+      q: queryString(query.q),
+      ...dates.range,
+    }));
+    reply.header("Cache-Control", "private, no-store");
+    if (!result?.items) {
+      return reply.status(413).send({
+        error: "Export exceeds 10,000 events or 5 MiB of raw records. Narrow the date range or filters and try again.",
+      });
+    }
+    return reply
+      .header("Content-Disposition", `attachment; filename="telemetry-events.${format}"`)
+      .type(format === "json" ? "application/json; charset=utf-8" : "text/csv; charset=utf-8")
+      .send(serializeEventExport(result.items, format));
+  });
+
+  app.get("/events/property-breakdown", async (request, reply) => {
+    const session = await requireSessionUser(request, reply);
+    if (!session) return;
+    const projectId = await resolveReadProjectIdWithSession(request, reply, session);
+    if (projectId === null) return;
+    const query = request.query as Record<string, string | string[] | undefined>;
+    const property = parseEventPropertyKey(query.property);
+    if (property === null) return reply.status(400).send({ error: "Enter a valid JSON property key" });
+    const dates = parseEventExportRange({
+      range: queryString(query.range),
+      from: queryString(query.from),
+      to: queryString(query.to),
+    });
+    if (!dates.ok) return reply.status(400).send({ error: dates.error });
+    const [result] = await prisma.$queryRaw<EventPropertyBreakdown[]>(eventPropertyBreakdownQuery({
+      projectId,
+      appId: queryApp(query.app),
+      name: queryString(query.name),
+      environment: queryString(query.environment),
+      platform: queryString(query.platform),
+      release: queryString(query.release),
+      propertiesContains: queryString(query.propertiesContains),
+      q: queryString(query.q),
+      ...dates.range,
+    }, property));
+    reply.header("Cache-Control", "private, no-store");
+    if (!result?.buckets) {
+      return reply.status(413).send({ error: "Too many matching events. Narrow the date range or filters." });
+    }
+    const shown = result.buckets.reduce((sum, bucket) => sum + bucket.count, 0);
+    return reply.send({ property, ...result, otherCount: result.total - shown });
+  });
+
+  app.get("/events/occurrences", async (request, reply) => {
+    const session = await requireSessionUser(request, reply);
+    if (!session) return;
+    const projectId = await resolveReadProjectIdWithSession(request, reply, session);
+    if (projectId === null) return;
+    const query = request.query as Record<string, string | string[] | undefined>;
+    const name = queryString(query.name);
+    if (!name) return reply.status(400).send({ error: "Select an event name" });
+    const dates = parseEventExportRange({
+      range: queryString(query.range), from: queryString(query.from), to: queryString(query.to),
+    });
+    if (!dates.ok) return reply.status(400).send({ error: dates.error });
+    const cursor = parseOccurrenceCursor(query.cursor);
+    if (query.cursor !== undefined && !cursor) return reply.status(400).send({ error: "Invalid cursor" });
+    const rows = await prisma.$queryRaw<{ id: string; created_at: Date }[]>(eventOccurrenceQuery({
+      projectId, name,
+      appId: queryApp(query.app), environment: queryString(query.environment),
+      platform: queryString(query.platform), release: queryString(query.release),
+      propertiesContains: queryString(query.propertiesContains), q: queryString(query.q),
+      ...dates.range,
+    }, cursor));
+    return reply.header("Cache-Control", "private, no-store").send(occurrencePage(rows));
   });
 
   app.get<{ Params: { id: string } }>("/events/:id", async (request, reply) => {
