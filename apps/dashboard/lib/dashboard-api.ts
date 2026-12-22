@@ -67,12 +67,40 @@ export async function dashboardApiFetchFromCookies(
   });
 }
 
+const EVENT_ANALYSIS_PATHS = {
+  export: "/api/events/export",
+  propertyBreakdown: "/api/events/property-breakdown",
+  occurrences: "/api/events/occurrences",
+} as const;
+
+/** Event analysis accepts query values only, never a request-derived destination. */
+export async function dashboardEventAnalysisFetch(
+  route: keyof typeof EVENT_ANALYSIS_PATHS,
+  query: URLSearchParams,
+): Promise<Response> {
+  if (!Object.hasOwn(EVENT_ANALYSIS_PATHS, route)) {
+    throw new Error("Unsupported Events analysis endpoint");
+  }
+  return dashboardApiFetchResolved(new URL(resolveDashboardApiUrl(EVENT_ANALYSIS_PATHS[route])),
+    { redirect: "error" }, undefined, query);
+}
+
 /** Server-side fetch: `X-Project-Id` + optional `Authorization` + optional `X-Organization-Id` from cookies. */
 export async function dashboardApiFetch(
   pathAndQuery: string,
   init?: RequestInit,
   options?: DashboardApiFetchOptions
 ): Promise<Response> {
+  return dashboardApiFetchResolved(new URL(resolveDashboardApiUrl(pathAndQuery)), init, options);
+}
+
+async function dashboardApiFetchResolved(
+  url: URL,
+  init?: RequestInit,
+  options?: DashboardApiFetchOptions,
+  query?: URLSearchParams,
+): Promise<Response> {
+  if (query) url.search = query.toString();
   const override = options?.projectIdOverride?.trim();
   const projectId =
     options?.omitProjectHeader
@@ -88,9 +116,7 @@ export async function dashboardApiFetch(
       ? orgOverride.toLowerCase()
       : await getDashboardOrganizationId();
 
-  const url = resolveDashboardApiUrl(pathAndQuery);
-
-  dashboardDebug("fetch", pathAndQuery, {
+  dashboardDebug("fetch", url.pathname, {
     hasSession: Boolean(sessionId),
     projectId: projectId ?? null,
     orgId: orgId ?? null,
@@ -103,7 +129,7 @@ export async function dashboardApiFetch(
     ...(sessionId ? { Authorization: `Bearer ${sessionId}` } : {}),
     ...(orgId ? { "X-Organization-Id": orgId.toLowerCase() } : {}),
   };
-  return apiFetch(url, {
+  return apiFetch(url.toString(), {
     cache: "no-store",
     ...init,
     headers: {

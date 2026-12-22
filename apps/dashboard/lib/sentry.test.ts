@@ -12,7 +12,8 @@ import {
 } from "./sentry";
 
 describe("sentry env gating", () => {
-  afterEach(() => {
+  afterEach(async () => {
+    await vi.dynamicImportSettled();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.resetModules();
@@ -55,24 +56,34 @@ describe("sentry env gating", () => {
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
 
-    const shouldTrack = vi.fn(() => {
-      throw new Error("shouldTrackProductTelemetry must not run without window");
+    const shouldTrack = vi.fn(() => false);
+    let resolveImport!: () => void;
+    const pendingImport = new Promise<void>((resolve) => {
+      resolveImport = resolve;
+    });
+    let notifyImportStarted!: () => void;
+    const importStarted = new Promise<void>((resolve) => {
+      notifyImportStarted = resolve;
     });
 
     vi.resetModules();
     vi.doMock("@/lib/product-telemetry", async () => {
-      await new Promise((r) => setTimeout(r, 25));
+      notifyImportStarted();
+      await pendingImport;
       return { shouldTrackProductTelemetry: shouldTrack };
     });
 
     const { captureClientException: capture } = await import("./sentry");
-    expect(typeof window).not.toBe("undefined");
-    expect(() => capture(new Error("teardown-race"))).not.toThrow();
-
-    // Simulate jsdom teardown between sync return and dynamic-import resolution.
-    vi.stubGlobal("window", undefined as unknown as Window & typeof globalThis);
-
-    await new Promise((r) => setTimeout(r, 50));
+    try {
+      expect(typeof window).not.toBe("undefined");
+      expect(() => capture(new Error("teardown-race"))).not.toThrow();
+      await importStarted;
+      // Simulate jsdom teardown after import starts but before its callback runs.
+      vi.stubGlobal("window", undefined as unknown as Window & typeof globalThis);
+    } finally {
+      resolveImport();
+      await vi.dynamicImportSettled();
+    }
     expect(shouldTrack).not.toHaveBeenCalled();
   });
 });
