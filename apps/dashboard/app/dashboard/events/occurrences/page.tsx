@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { dashboardApiFetch } from "@/lib/dashboard-api";
+import { dashboardEventAnalysisFetch } from "@/lib/dashboard-api";
 import { parseTimeRangeQuery } from "@/lib/time-range";
-import { eventOccurrencesHref } from "@/lib/events-export-url";
+import { eventOccurrencesHref, eventOccurrencesParams } from "@/lib/events-export-url";
 
 type Query = Record<string, string | string[] | undefined>;
 type Occurrence = {
@@ -22,8 +22,9 @@ export default async function EventOccurrencesPage({ searchParams }: { searchPar
   const snapshot = relative?.ok ? {
     ...filters, from: relative.range.gte.toISOString(), to: relative.range.lte.toISOString(),
   } : filters;
-  const href = eventOccurrencesHref(snapshot, name, cursor);
-  const result = await dashboardApiFetch(href.replace("/dashboard/events/", "/api/events/"));
+  const result = await dashboardEventAnalysisFetch(
+    "occurrences", eventOccurrencesParams(snapshot, name, cursor),
+  );
   const body: { items: Occurrence[]; next: string | null } | null = result.ok ? await result.json() : null;
   const back = new URLSearchParams(new URL(eventOccurrencesHref(filters, name), "http://localhost").search);
   back.delete("name");

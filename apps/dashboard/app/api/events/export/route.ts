@@ -1,8 +1,8 @@
-import { dashboardApiFetch } from "@/lib/dashboard-api";
+import { dashboardEventAnalysisFetch } from "@/lib/dashboard-api";
 
 export async function GET(request: Request): Promise<Response> {
-  const upstream = await dashboardApiFetch(
-    "/api/events/export" + new URL(request.url).search
+  const upstream = await dashboardEventAnalysisFetch(
+    "export", new URL(request.url).searchParams
   );
   const headers = new Headers({ "Cache-Control": "private, no-store" });
   for (const name of ["Content-Type", "Content-Disposition"]) {
