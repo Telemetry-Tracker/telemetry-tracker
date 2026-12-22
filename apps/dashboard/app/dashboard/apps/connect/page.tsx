@@ -1,3 +1,4 @@
+import { canSuggestConnectIngestKey } from "@/lib/connect-ingest-keys";
 import { headers } from "next/headers";
 import { getDashboardSessionContext } from "@/lib/dashboard-capabilities";
 import { HOSTED_API_URL, HOSTED_DASHBOARD_URL } from "@/lib/hosted-cloud";
@@ -23,6 +24,8 @@ type KeysResponse = {
     name: string | null;
     allowedApp?: string | null;
     revokedAt: string | null;
+    expiresAt?: string | null;
+    sourceMapUpload?: boolean;
   }[];
 };
 
@@ -55,10 +58,11 @@ async function load(): Promise<
   }
   const appsData = (await appsRes.json()) as AppsResponse;
   const keysData = (await keysRes.json()) as KeysResponse;
+  const now = Date.now();
   return {
     ok: true,
     apps: appsData.apps ?? [],
-    keys: (keysData.keys ?? []).map((k) => ({
+    keys: (keysData.keys ?? []).filter(key => canSuggestConnectIngestKey(key, now)).map((k) => ({
       publicId: k.publicId,
       name: k.name,
       allowedApp: k.allowedApp ?? null,
