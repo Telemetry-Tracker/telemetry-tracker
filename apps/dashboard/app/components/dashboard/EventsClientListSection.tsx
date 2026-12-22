@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useState } from "react";
 import { eventOccurrencesHref, eventsExportHref } from "@/lib/events-export-url";
 import { EventsListToolbar } from "@/app/components/dashboard/EventsListToolbar";
