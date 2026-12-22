@@ -1,4 +1,5 @@
 import type { FastifyCorsOptions } from "@fastify/cors";
+import { analyticsIntakePath } from "./web-analytics-config.js";
 
 /**
  * Production dashboard/API: set `CORS_ORIGINS` to a comma-separated list
@@ -79,6 +80,8 @@ export function isIngestPath(url: string): boolean {
 export function resolveCorsOptionsForRequest(
   req: { url: string }
 ): Pick<FastifyCorsOptions, "origin" | "credentials"> {
+  // The collector sets CORS only after its own project Origin check.
+  if (analyticsIntakePath(req.url)) return { origin: false, credentials: false };
   if (isIngestPath(req.url)) {
     return buildIngestCorsOptions();
   }

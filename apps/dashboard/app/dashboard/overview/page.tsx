@@ -1,4 +1,7 @@
 import { Suspense } from "react";
+import { WorkspaceOverview } from "./WorkspaceOverview";
+import { isAllProjects, projectScopeHref } from "@/lib/dashboard-project-scope";
+import { OverviewWebAnalytics } from "../web-analytics/OverviewWebAnalytics";
 import { redirect } from "next/navigation";
 import { Badge } from "@/app/components/Badge";
 import { EmptyState } from "@/app/components/EmptyState";
@@ -263,6 +266,7 @@ export default async function OverviewPage({
     range?: string | string[];
     from?: string | string[];
     to?: string | string[];
+    projectScope?: string | string[];
     metricsUntil?: string | string[];
     app?: string | string[];
     environment?: string | string[];
@@ -287,6 +291,11 @@ export default async function OverviewPage({
     to: firstQueryValue(params.to),
   };
   let currentOverviewParams = buildOverviewParamsRecord(params);
+  const allProjects = isAllProjects(params.projectScope);
+  if (allProjects) {
+    const workspaceQuery = projectScopeHref(OVERVIEW_PATH, new URLSearchParams(currentOverviewParams), true);
+    currentOverviewParams = Object.fromEntries(new URL(workspaceQuery, "https://dashboard.invalid").searchParams);
+  }
   const defaultTimeHref = redirectHrefIfMissingTimeRange(
     OVERVIEW_PATH,
     currentOverviewParams
@@ -303,6 +312,7 @@ export default async function OverviewPage({
     );
   }
   const parsedRange = timeParse.range;
+  if (allProjects) return <WorkspaceOverview range={parsedRange} params={currentOverviewParams} />;
   const pageMetricsUntil = isUnselectedTimeRange(parsedRange.key)
     ? resolveMetricsUntilIso(firstQueryValue(params.metricsUntil))
     : undefined;
@@ -638,6 +648,10 @@ export default async function OverviewPage({
           requestMetrics={overviewData.requestMetrics}
           compareLabel={compareLabel}
         />
+      </Suspense>
+
+      <Suspense fallback={null}>
+        <OverviewWebAnalytics projectId={effectiveProjectId} since={overviewData.since} until={overviewData.until ?? parsedRange.lte.toISOString()} />
       </Suspense>
 
       <section className="mb-5 grid gap-4 lg:grid-cols-3">

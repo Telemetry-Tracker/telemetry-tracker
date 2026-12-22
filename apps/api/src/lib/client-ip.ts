@@ -1,3 +1,4 @@
+import { analyticsIntakePath } from "./web-analytics-config.js";
 import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import type { FastifyInstance } from "fastify";
@@ -99,7 +100,7 @@ export function ingestKeyGenerator(request: IpRequest): string {
 
 export function registerIpDiagnostics(app: FastifyInstance): void {
   app.addHook("onRequest", async (request) => {
-    if (process.env.IP_DIAGNOSTIC_LOG !== "true") return;
+    if (process.env.IP_DIAGNOSTIC_LOG !== "true" || analyticsIntakePath(request.url)) return;
     const resolved = resolveClientIpDetails(request);
     request.log.info({
       socketIp: request.raw.socket.remoteAddress,

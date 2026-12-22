@@ -284,9 +284,78 @@ model Project {
   source_map_artifacts SourceMapArtifact[]
   brief_acknowledgements BriefAcknowledgement[]
 
+  web_analytics_settings WebAnalyticsSettings?
+  web_analytics_daily WebAnalyticsDaily[]
+  server_request_settings ServerRequestSettings?
+  server_request_daily ServerRequestDaily[]
+  hourly_analytics_coverage HourlyAnalyticsCoverage[]
+  web_analytics_hourly WebAnalyticsHourly[]
+  server_request_hourly ServerRequestHourly[]
+  server_request_batch_receipts ServerRequestBatchReceipt[]
+
+  analytics_scope_mappings AnalyticsScopeMapping[]
+  analytics_scope_buckets AnalyticsScopeBucket[]
+  daily_unique_visitor_readiness DailyUniqueVisitorReadiness?
+  daily_unique_visitor_estimates DailyUniqueVisitorEstimate[]
+
   @@unique([organization_id, slug])
   @@index([organization_id])
   @@index([deleted_at])
+}
+
+/// Explicit project opt-in. Dimensions are operator-defined labels, not observed page data.
+model WebAnalyticsSettings {
+  project_id      String   @id
+  project         Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  enabled         Boolean  @default(false)
+  allowed_origins String[] @default([])
+  routes          Json     @default("[]")
+}
+
+/// One aggregate per UTC day and configured logical route. Never a raw visit record.
+model WebAnalyticsDaily {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  day        DateTime @db.Date
+  route_id   String   @db.VarChar(64)
+  pageviews  BigInt   @default(0)
+
+  @@id([project_id, day, route_id])
+  @@index([day, project_id, route_id])
+}
+
+/// Independent project opt-in for authenticated server aggregate ingestion.
+model ServerRequestSettings {
+  project_id String  @id
+  project    Project @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  enabled    Boolean @default(false)
+  routes     Json    @default("[]")
+  // Digest only. The dedicated machine secret is displayed once when issued.
+  token_digest String? @db.VarChar(64)
+}
+
+/// No individual request or visitor rows, and no joins to browser pageviews.
+model ServerRequestDaily {
+  project_id String
+  project    Project @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  day        DateTime @db.Date
+  route_id   String @db.VarChar(64)
+  document_requests BigInt @default(0)
+
+  @@id([project_id, day, route_id])
+  @@index([day, project_id, route_id])
+}
+
+/// One receipt per aggregate flush, never a request, browser, or visitor ID.
+model ServerRequestBatchReceipt {
+  project_id String
+  project    Project @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  flush_id   String @db.Uuid
+  day        DateTime @db.Date
+  batch_digest String @db.VarChar(64)
+
+  @@id([project_id, flush_id])
+  @@index([day, project_id, flush_id])
 }
 
 /// Registered SDK application for a project (connect-before-telemetry).
@@ -1049,4 +1118,92 @@ model McpRateBucket {
   key String @id
   window_start DateTime
   count Int
+}
+
+/// One UTC hour aggregate per project and configured logical route; no raw requests.
+model WebAnalyticsHourly {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  hour       DateTime @db.Timestamptz(0)
+  route_id   String   @db.VarChar(64)
+  pageviews BigInt
+
+  @@id([project_id, hour, route_id])
+  @@index([hour, project_id, route_id])
+}
+
+/// One UTC hour aggregate per project and configured logical route; no raw requests.
+model ServerRequestHourly {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  hour       DateTime @db.Timestamptz(0)
+  route_id   String   @db.VarChar(64)
+  document_requests BigInt
+
+  @@id([project_id, hour, route_id])
+  @@index([hour, project_id, route_id])
+}
+
+/// First fully observable UTC-hour boundary per source; no event timestamps.
+model HourlyAnalyticsCoverage {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  source     String   @db.VarChar(7)
+  first_full_hour DateTime @db.Timestamptz(0)
+
+  @@id([project_id, source])
+}
+
+/// Owner-approved source mapping, never a request-supplied app or environment.
+model AnalyticsScopeMapping {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  source     String   @db.VarChar(7)
+  source_key String   @db.VarChar(255)
+  app        String   @db.VarChar(64)
+  environment String  @db.VarChar(32)
+  starts_at  DateTime @db.Timestamptz()
+
+  @@id([project_id, source, source_key])
+}
+
+/// Attribution-only counters; do not reconstruct total project measurement from these.
+model AnalyticsScopeBucket {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  source     String   @db.VarChar(7)
+  unit       String   @db.VarChar(4)
+  app        String   @db.VarChar(64)
+  environment String  @db.VarChar(32)
+  bucket     DateTime @db.Timestamptz(0)
+  route_id   String   @db.VarChar(64)
+  count      BigInt
+
+  @@id([project_id, source, unit, bucket, app, environment, route_id])
+  @@index([unit, bucket, project_id])
+}
+
+/// One finalized nonnegative scalar or an explicit incomplete state. No visitor identifiers.
+model DailyUniqueVisitorEstimate {
+  project_id String
+  project    Project  @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  day        DateTime @db.Date
+  status     String @db.VarChar(10)
+  estimate   Int?
+
+  @@id([project_id, day])
+  @@index([day, project_id])
+  @@map("DailyUniquePilotEstimate")
+}
+
+/// One recent scoped host readiness signal. No raw bearer, requests or policy documents.
+model DailyUniqueVisitorReadiness {
+  project_id String  @id
+  project    Project @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  profile_id String @db.VarChar(64)
+  build_sha String @db.VarChar(40)
+  first_eligible_day DateTime @db.Date
+  key_binding String @db.VarChar(64)
+  observed_at DateTime @db.Timestamptz()
+  @@map("DailyUniquePilotReadiness")
 }

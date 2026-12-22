@@ -9,6 +9,8 @@ Ingest remains authenticated with **project API keys**, not user sessions.
 | Capability | VIEWER | EDITOR | OWNER |
 |------------|--------|--------|-------|
 | Read telemetry (dashboard GETs scoped to project) | Yes | Yes | Yes |
+| Read Web Analytics (project-wide, signed-in access) | Yes | Yes | Yes |
+| Enable or configure Web Analytics | No | No | Yes |
 | Resolve / unresolve error groups (`PATCH /api/errors/:id`) | No | Yes | Yes |
 | List API keys (`GET /api/project/api-keys`) | Yes | Yes | Yes |
 | Create API key (`POST /api/project/api-keys`), optional `allowedApp` for per-app restriction | No | Yes | Yes |

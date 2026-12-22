@@ -26,14 +26,7 @@ export function DashboardTopNavFallback() {
           <div className="min-w-0 flex-1">
             <NavScopePickersSkeleton />
           </div>
-          <div className="flex shrink-0 gap-1">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-8 w-8 animate-pulse rounded-md border border-border bg-surface"
-              />
-            ))}
-          </div>
+          <div className="h-8 w-8 shrink-0 animate-pulse rounded-md border border-border bg-surface" aria-hidden />
         </div>
       </header>
     </>

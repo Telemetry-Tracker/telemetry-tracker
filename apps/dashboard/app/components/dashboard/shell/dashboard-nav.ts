@@ -1,5 +1,6 @@
 import {
   Activity,
+  ChartNoAxesColumn,
   Bell,
   Flag,
   Gauge,
@@ -29,6 +30,7 @@ export type DashboardNavIcon =
   | "search"
   | "issues"
   | "events"
+  | "webAnalytics"
   | "sessions"
   | "visits"
   | "traces"
@@ -49,6 +51,7 @@ export const DASHBOARD_NAV: SidebarNavItem[] = [
   { href: "/dashboard/overview", label: "Overview", enabled: true, icon: "overview" },
   { href: "/dashboard/errors", label: "Issues", enabled: true, icon: "issues" },
   { href: "/dashboard/events", label: "Events", enabled: true, icon: "events" },
+  { href: "/dashboard/web-analytics", label: "Web Analytics", enabled: true, icon: "webAnalytics" },
   { href: "/dashboard/sessions", label: "Sessions", enabled: true, icon: "sessions" },
   { href: "/dashboard/visits", label: "Visits", enabled: true, icon: "visits" },
   { href: "/dashboard/performance", label: "Performance", enabled: true, icon: "performance" },
@@ -75,6 +78,7 @@ export const NAV_ICONS: Record<DashboardNavIcon, LucideIcon> = {
   search: Search,
   issues: TriangleAlert,
   events: Zap,
+  webAnalytics: ChartNoAxesColumn,
   sessions: Radio,
   visits: Footprints,
   traces: Activity,
