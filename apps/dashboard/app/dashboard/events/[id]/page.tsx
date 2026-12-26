@@ -79,7 +79,7 @@ export default async function EventDetailPage({
   return (
     <>
       <NavBack href={`/dashboard/events${appQuery}`}>Events</NavBack>
-      <PageTitle title={event.name} context={context} />
+      <PageTitle title={event.name} context={context} wrapTitle />
 
       <div className="space-y-6">
         <DetailMetaPanel title="Details">
