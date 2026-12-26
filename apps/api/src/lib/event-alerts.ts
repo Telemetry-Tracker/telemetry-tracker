@@ -97,7 +97,8 @@ export function besedolovOwnerReportText(trigger: Trigger, receipt: string | und
   const number = new Intl.NumberFormat("sl-SI", { maximumFractionDigits: 1 });
   const date = new Intl.DateTimeFormat("sl-SI", { dateStyle: "long", timeZone: "Europe/Ljubljana" });
   const metrics = [
-    ["active", "Aktivni igralci", false], ["previous_active", "Aktivni dan prej", false],
+    ["active", "Aktivni igralci", false],
+    ["previous_active", period === "Dnevno" ? "Aktivni dan prej" : period === "Tedensko" ? "Aktivni prejšnji teden" : "Aktivni prejšnji mesec", false],
     ["new_players", "Prvič igrali", false], ["words", "Potrjene besede", false],
     ["players_10", (period === "Dnevno" ? "Igralci" : "Igralni dnevi") + " z vsaj 10 besedami", false], ["hints", "Razkriti namigi", false],
     ["d1", "Vračanje D1", true], ["d7", "Vračanje D7", true], ["d30", "Vračanje D30", true],
@@ -107,11 +108,25 @@ export function besedolovOwnerReportText(trigger: Trigger, receipt: string | und
     ["discussion", "Prispevki v Debati", false], ["achievements", "Igralni dnevi z dosežkom", false],
     ["visits", "Izmerjeni obiski", false], ["entries", "Izmerjeni prehodi v igro", false],
   ] as const;
+  // Match the publisher's paired suppression: never show one cell, or a
+  // nonzero cell below five, even if a partial or malformed event arrives.
+  const allowedSegment = (n: unknown): n is number => typeof n === "number" &&
+    Number.isSafeInteger(n) && (n === 0 || n >= 5);
   const lines = metrics.flatMap(([key, label, percent]) => {
     const n = x[key];
-    return typeof n === "number" && Number.isFinite(n) && n >= 0 &&
-      (percent ? n <= 100 : Number.isSafeInteger(n))
-      ? [label + ": " + number.format(n) + (percent ? " %" : "")] : [];
+    if (typeof n !== "number" || !Number.isFinite(n) || n < 0 ||
+        !(percent ? n <= 100 : Number.isSafeInteger(n))) return [];
+    const items = [label + ": " + number.format(n) + (percent ? " %" : "")];
+    if (key === "active" || key === "previous_active") {
+      const prefix = key === "active" ? "" : "previous_";
+      const guests = x[prefix + "active_guests"];
+      const registered = x[prefix + "active_registered"];
+      if (allowedSegment(guests) && allowedSegment(registered) && guests + registered === n) {
+        items.push((prefix ? "Prej – gostje / registrirani: " : "Gostje / registrirani: ") +
+          number.format(guests) + " / " + number.format(registered));
+      }
+    }
+    return items;
   });
   return ["Besedolov · " + period.toLowerCase() + " poročilo",
     +first === +last ? date.format(first) : date.format(first) + " – " + date.format(last), ...lines, ...(lines.length ? [] : ["Ni dovolj podatkov."]),
