@@ -1,0 +1,6 @@
+@media (width < 1024px) {
+  /* No hidden navigation remains in the tab order during first-workspace setup. */
+  .settingsGrid:has([data-first-workspace]) > aside {
+    display: none;
+  }
+}

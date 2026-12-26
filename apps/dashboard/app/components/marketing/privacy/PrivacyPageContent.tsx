@@ -65,6 +65,13 @@ const dataTable = [
     purpose: "Understand which channels and campaigns bring new users (aggregate marketing analysis).",
     retention: "Remembered in a cookie for up to 60 days before signup; then kept with your account and deleted when the account is deleted.",
   },
+  {
+    kind: "Optional onboarding analytics",
+    examples: "Coarse setup milestones such as opening Connect, copying instructions and checking a connection. Stored against internal account and project IDs after analytics consent. Never includes API keys or copied contents.",
+    purpose: "Identify where users get stuck during setup. Declining analytics does not affect setup.",
+    retention: "Deleted when the account or project is deleted.",
+  },
+
 ];
 
 const hostedServices = [

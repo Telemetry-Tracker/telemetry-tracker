@@ -10,6 +10,7 @@ export function CreateProjectForm({ organizationId, onboarding }: { organization
   const router = useRouter();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
+  const [showSlug, setShowSlug] = useState(!onboarding);
   const [nameError, setNameError] = useState("");
   const [slugError, setSlugError] = useState("");
   const { pending, feedback, submit } = useFormSubmission();
@@ -29,6 +30,7 @@ export function CreateProjectForm({ organizationId, onboarding }: { organization
         const result = await createProjectAction(data);
         if (!result.ok) {
           if ("field" in result && result.field === "slug") {
+            setShowSlug(true);
             setSlugError(result.error);
             requestAnimationFrame(() => form.querySelector<HTMLInputElement>('[name="slug"]')?.focus());
           }
@@ -47,10 +49,12 @@ export function CreateProjectForm({ organizationId, onboarding }: { organization
         <SettingsInput name="name" value={name} maxLength={120} readOnly={pending}
           onChange={(event) => { setName(event.target.value); setNameError(""); }} />
       </Field>
-      <Field label="Slug" optional hint={slug.trim() ? `Will be saved as ${explicitSlug}.` : "Leave blank to generate a slug from the name, for example mobile-app."} error={slugError}>
+      {!showSlug ? (
+        <button type="button" className="my-2 block text-sm text-muted-foreground underline" onClick={() => setShowSlug(true)}>Advanced: customize project slug</button>
+      ) : <Field label="Slug" optional hint={slug.trim() ? `Will be saved as ${explicitSlug}.` : "Leave blank to generate a slug from the name, for example mobile-app."} error={slugError}>
         <SettingsInput name="slug" value={slug} maxLength={120} autoComplete="off" readOnly={pending}
           onChange={(event) => { setSlug(event.target.value); setSlugError(""); }} />
-      </Field>
+      </Field>}
       <SettingsBtn type="submit" variant="primary" disabled={pending}>
         {pending ? "Creating project…" : "Create project"}
       </SettingsBtn>

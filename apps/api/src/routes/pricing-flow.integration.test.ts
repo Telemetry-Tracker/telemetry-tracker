@@ -310,6 +310,24 @@ testSuite("Pricing Flow Integration Tests", () => {
       const invitee = regBody.user;
       testUserIds.push(invitee.id);
 
+      expect(await prisma.user.findUnique({ where: { id: owner.id }, select: { signup_invited: true } }))
+        .toEqual({ signup_invited: false });
+      expect(await prisma.user.findUnique({ where: { id: invitee.id }, select: { signup_invited: true } }))
+        .toEqual({ signup_invited: true });
+
+      const project = await prisma.project.create({ data: {
+        organization_id: orgId, name: "Invite setup", slug: "invite-setup",
+      } });
+      const stepRequest = {
+        method: "POST" as const, url: "/api/project/onboarding-step",
+        headers: { cookie: `telemetry_session=${regBody.sessionId}`, "x-project-id": project.id },
+        payload: { step: "connect_opened" },
+      };
+      expect((await app.inject(stepRequest)).statusCode).toBe(204);
+      expect((await app.inject(stepRequest)).statusCode).toBe(204);
+      expect((await app.inject({ ...stepRequest, payload: { step: "arbitrary" } })).statusCode).toBe(400);
+      expect(await prisma.onboardingStep.count({ where: { user_id: invitee.id, project_id: project.id } })).toBe(1);
+
       // Verify: joined existing org, no new org created, no checkout
       const memberships = await prisma.organizationMembership.findMany({
         where: { user_id: invitee.id },

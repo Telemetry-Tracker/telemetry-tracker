@@ -381,7 +381,7 @@ export async function createProjectAction(formData: FormData) {
   }
   revalidatePath("/dashboard", "layout");
   revalidatePath("/dashboard/settings/organization");
-  return { ok: true, next: data.id && formData.get("onboarding") === "1" ? connectAppHref() : undefined } as const;
+  return { ok: true, next: data.id && formData.get("onboarding") === "1" ? `${connectAppHref()}?onboarding=1` : undefined } as const;
 }
 
 export async function inviteOrganizationMemberAction(
