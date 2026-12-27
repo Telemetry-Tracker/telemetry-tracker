@@ -12,6 +12,25 @@ pnpm add @telemetry-tracker/node
 
 Requires `@telemetry-tracker/core` **^1.5.0** (provides `ingestError` for fatal flushes).
 
+## Node.js versions, ESM and CommonJS
+
+`@telemetry-tracker/node` is an ES module package (`"type": "module"`). It supports Node.js 18 and newer.
+
+- **ESM (`import`)**: works on Node.js 18+.
+- **CommonJS `require()`**: Node.js loads ES modules with synchronous `require()` from **Node.js 20.19.0** and **Node.js 22.12.0** (and later releases) without flags. On those versions `require("@telemetry-tracker/node")` returns the same exports as `import`. On Node.js 18, Node.js 20 before 20.19, and when Node.js is started with `--no-experimental-require-module` (or `--no-require-module` on newer releases), `require()` throws `ERR_REQUIRE_ESM`.
+- **CommonJS async fallback**: on every supported Node.js version, CommonJS code can load the SDK with dynamic `import()`:
+
+```js
+// CommonJS (Node.js 18+)
+const telemetry = await import("@telemetry-tracker/node");
+
+telemetry.init({ ingestUrl: "https://...", app: "api" });
+```
+
+Do not expect `require()` to work on Node.js 18 or on Node.js 20 before 20.19. Use `await import()` there, or upgrade Node.js. TypeScript types are exported through the `types` condition and resolve with `module` and `moduleResolution` set to `NodeNext` (or `Node16`).
+
+The repository apps and development tooling require Node.js 20+ (root `engines` and CI); the published SDK packages keep Node.js 18+ ESM support.
+
 ## Setup
 
 Call **`init(config)`** once at process startup (e.g. before starting your HTTP server). This will:
