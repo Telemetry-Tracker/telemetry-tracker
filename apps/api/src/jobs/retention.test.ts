@@ -57,7 +57,7 @@ function liveTx() {
     event: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     session: {
       deleteMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
-        return { count: "ended_at" in where ? 1 : 2 };
+        return { count: "ended_at" in where || "OR" in where ? 1 : 2 };
       }),
     },
     errorGroup: { deleteMany: vi.fn(async () => ({ count: 0 })) },
@@ -71,11 +71,12 @@ describe("runRetentionSweep", () => {
     vi.restoreAllMocks();
   });
 
-  it("expires sessions by end time so open long-running sessions are retained", async () => {
+  it("expires closed sessions by end time and open sessions only after the grace period", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-05-06T10:00:00.000Z"));
 
     const cutoff = new Date("2026-04-22T10:00:00.000Z");
+    const openSessionCutoff = new Date("2026-04-15T10:00:00.000Z");
     const tx = liveTx();
     const prisma = {
       project: {
@@ -92,7 +93,10 @@ describe("runRetentionSweep", () => {
     expect(tx.session.deleteMany).toHaveBeenCalledWith({
       where: {
         project_id: "project-1",
-        ended_at: { lt: cutoff },
+        OR: [
+          { ended_at: { lt: cutoff } },
+          { ended_at: null, started_at: { lt: openSessionCutoff } },
+        ],
       },
     });
 
@@ -274,5 +278,107 @@ describe("runRetentionSweep", () => {
     expect(logged.projectId).toBe("project-b");
     expect(logged.error).toBe("simulated project-b failure");
     expect(logged).not.toHaveProperty("databaseUrl");
+  });
+
+  it("prunes stale open sessions past grace period while keeping active open sessions", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-05-06T10:00:00.000Z"));
+
+    type SessionRow = {
+      id: string;
+      project_id: string;
+      started_at: Date;
+      ended_at: Date | null;
+    };
+    const rows: SessionRow[] = [
+      {
+        id: "closed-old",
+        project_id: "project-1",
+        started_at: new Date("2026-04-01T10:00:00.000Z"),
+        ended_at: new Date("2026-04-22T09:59:59.000Z"),
+      },
+      {
+        id: "closed-recent",
+        project_id: "project-1",
+        started_at: new Date("2026-04-01T10:00:00.000Z"),
+        ended_at: new Date("2026-04-22T10:00:00.000Z"),
+      },
+      {
+        id: "open-in-window",
+        project_id: "project-1",
+        started_at: new Date("2026-04-23T10:00:00.000Z"),
+        ended_at: null,
+      },
+      {
+        id: "open-in-grace",
+        project_id: "project-1",
+        started_at: new Date("2026-04-15T10:00:00.000Z"),
+        ended_at: null,
+      },
+      {
+        id: "open-stale",
+        project_id: "project-1",
+        started_at: new Date("2026-04-15T09:59:59.000Z"),
+        ended_at: null,
+      },
+    ];
+
+    type SessionWhere = {
+      project_id: string;
+      ended_at?: { lt: Date };
+      OR?: Array<{ ended_at: { lt: Date } } | { ended_at: null; started_at: { lt: Date } }>;
+    };
+    const matchesWhere = (row: SessionRow, where: SessionWhere): boolean => {
+      if (row.project_id !== where.project_id) return false;
+      if (where.ended_at && row.ended_at && row.ended_at < where.ended_at.lt) return true;
+      if (!where.OR) return false;
+      return where.OR.some((clause) => {
+        if ("started_at" in clause) {
+          return row.ended_at === null && row.started_at < clause.started_at.lt;
+        }
+        return row.ended_at !== null && row.ended_at < clause.ended_at.lt;
+      });
+    };
+
+    const tx = {
+      $queryRaw: vi.fn(async () => [{ count: 0n }]),
+      checkInRun: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      checkInNotice: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      errorOccurrence: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      event: {
+        count: vi.fn(async () => 0),
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+      },
+      session: {
+        count: vi.fn(async ({ where }: { where: SessionWhere }) =>
+          rows.filter((r) => matchesWhere(r, where)).length
+        ),
+        deleteMany: vi.fn(async ({ where }: { where: SessionWhere }) => {
+          const kept = rows.filter((r) => !matchesWhere(r, where));
+          const deleted = rows.length - kept.length;
+          rows.splice(0, rows.length, ...kept);
+          return { count: deleted };
+        }),
+      },
+      errorGroup: {
+        count: vi.fn(async () => 0),
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+      },
+      $executeRaw: vi.fn(async () => 0),
+    };
+    const prisma = {
+      project: {
+        findMany: mockFindMany([{ id: "project-1", organization: freeOrg }]),
+      },
+      $transaction: vi.fn(async (fn: (txArg: typeof tx) => Promise<unknown>) => fn(tx)),
+    };
+
+    const dry = await runRetentionSweep(prisma as never, { dryRun: true });
+    expect(dry.sessionsDeleted).toBe(2);
+    expect(rows).toHaveLength(5);
+
+    const live = await runRetentionSweep(prisma as never);
+    expect(live.sessionsDeleted).toBe(2);
+    expect(rows.map((r) => r.id)).toEqual(["closed-recent", "open-in-window", "open-in-grace"]);
   });
 });
