@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  primary-build:
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -39,7 +39,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: pnpm
 
       - name: Install
@@ -64,3 +64,69 @@ jobs:
           git add -A packages/telemetry-core/dist packages/telemetry-next/dist apps/api/src/generated
           git diff --cached --exit-code -- packages/*/dist apps/api/src/generated
           git diff --exit-code -- packages/*/dist apps/api/src/generated
+
+      - name: Pack SDKs for consumer compatibility checks
+        run: |
+          mkdir -p "$RUNNER_TEMP/sdk-packs"
+          for package in core node next react-native vite-plugin; do
+            pnpm --dir "packages/telemetry-$package" pack --pack-destination "$RUNNER_TEMP/sdk-packs"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-consumer-packs
+          path: ${{ runner.temp }}/sdk-packs/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  alternative-toolchains:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 26]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r run build
+
+  sdk-consumers:
+    needs: primary-build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [18, 20, 22, 24, 26]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-consumer-packs
+          path: ${{ runner.temp }}/sdk-packs
+      - name: Install and exercise packed SDKs outside the workspace
+        run: node scripts/smoke-sdk-consumers.mjs "$RUNNER_TEMP/sdk-packs"
+
+  # Keep the existing required branch-protection check named "build". A failed
+  # or skipped primary/matrix job must never be treated as a successful gate.
+  build:
+    needs: [primary-build, alternative-toolchains, sdk-consumers]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every build and consumer check
+        env:
+          PRIMARY_RESULT: ${{ needs.primary-build.result }}
+          TOOLCHAIN_RESULT: ${{ needs.alternative-toolchains.result }}
+          CONSUMER_RESULT: ${{ needs.sdk-consumers.result }}
+        run: |
+          test "$PRIMARY_RESULT" = success
+          test "$TOOLCHAIN_RESULT" = success
+          test "$CONSUMER_RESULT" = success

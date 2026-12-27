@@ -81,7 +81,7 @@ docker compose up -d`}
           <code>DATABASE_URL</code>. With <code>NODE_ENV=production</code> in the process
           environment, it applies migrations before it listens. The API does not load{" "}
           <code>apps/api/.env</code> itself, so use your process manager or{" "}
-          <code>node --env-file=.env dist/index.js</code> (Node 20.6+).
+          <code>node --env-file=.env dist/index.js</code> (Node 22.13+ on 22.x, or 24.x / 26.x LTS; 24 recommended).
         </li>
         <li>
           <code>pnpm --filter … start</code> keeps an extra <code>pnpm</code> process (about 106
