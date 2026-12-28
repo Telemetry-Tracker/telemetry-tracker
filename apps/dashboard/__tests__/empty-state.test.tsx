@@ -104,6 +104,17 @@ describe("buildClearFiltersHref", () => {
     ).toBe("/dashboard/events?from=2026-12-01&to=2026-12-07");
   });
 
+  it("preserves range=custom together with from/to when clearing other filters", () => {
+    expect(
+      buildClearFiltersHref("/dashboard/events", {
+        range: "custom",
+        from: "2026-12-01",
+        to: "2026-12-07",
+        app: "api",
+      })
+    ).toBe("/dashboard/events?range=custom&from=2026-12-01&to=2026-12-07");
+  });
+
   it("resets custom date range to default range when requested", () => {
     expect(
       buildClearFiltersHref(

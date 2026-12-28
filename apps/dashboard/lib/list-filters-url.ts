@@ -86,14 +86,15 @@ export function buildClearFiltersHref(
 ): string {
   const defaultKey = options?.defaultKey ?? DEFAULT_DASHBOARD_TIME_RANGE;
   if (!options?.resetDateRange) {
-    if (current.range) {
-      return mergeListQuery(path, {}, { range: current.range });
-    }
     if (current.from || current.to) {
       return mergeListQuery(path, {}, {
+        range: current.range || null,
         from: current.from || null,
         to: current.to || null,
       });
+    }
+    if (current.range) {
+      return mergeListQuery(path, {}, { range: current.range });
     }
   }
   return mergeListQuery(path, {}, { range: defaultKey });
