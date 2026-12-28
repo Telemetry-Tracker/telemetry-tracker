@@ -5,6 +5,8 @@ import {
   EmptyState,
   EMPTY_STATE_SETUP_ACTIONS,
 } from "@/app/components/EmptyState";
+import { buildClearFiltersHref } from "@/lib/list-filters-url";
+import { DEFAULT_DASHBOARD_TIME_RANGE } from "@/lib/time-range";
 
 describe("EmptyState", () => {
   afterEach(() => {
@@ -21,11 +23,35 @@ describe("EmptyState", () => {
 
     expect(screen.getByRole("status")).toBeTruthy();
     expect(
-      screen.getByRole("heading", { name: "No errors recorded yet" })
+      screen.getByRole("heading", { level: 3, name: "No errors recorded yet" })
     ).toBeTruthy();
     expect(
       screen.getByText("Connect an app and send telemetry with an SDK.")
     ).toBeTruthy();
+  });
+
+  it("supports configurable heading level to preserve outline hierarchy", () => {
+    const { rerender } = render(
+      <EmptyState
+        headingAs="h2"
+        title="No matching errors"
+        message="Try another date range."
+      />
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "No matching errors" })
+    ).toBeTruthy();
+
+    rerender(
+      <EmptyState
+        headingAs="p"
+        title="No matching errors"
+        message="Try another date range."
+      />
+    );
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.getByText("No matching errors")).toBeTruthy();
   });
 
   it("renders decorative icon container and CTA links when provided", () => {
@@ -53,5 +79,44 @@ describe("EmptyState", () => {
     expect(screen.queryByRole("heading")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByText("Nothing to show.")).toBeTruthy();
+  });
+});
+
+describe("buildClearFiltersHref", () => {
+  it("preserves explicit range while stripping other filters", () => {
+    expect(
+      buildClearFiltersHref("/dashboard/errors", {
+        range: "7d",
+        app: "web",
+        q: "timeout",
+        page: "3",
+      })
+    ).toBe("/dashboard/errors?range=7d");
+  });
+
+  it("preserves custom from/to when clearing other filters", () => {
+    expect(
+      buildClearFiltersHref("/dashboard/events", {
+        from: "2026-12-01",
+        to: "2026-12-07",
+        name: "signup",
+      })
+    ).toBe("/dashboard/events?from=2026-12-01&to=2026-12-07");
+  });
+
+  it("resets custom date range to default range when requested", () => {
+    expect(
+      buildClearFiltersHref(
+        "/dashboard/sessions",
+        { from: "2026-12-01", to: "2026-12-07" },
+        { resetDateRange: true }
+      )
+    ).toBe(`/dashboard/sessions?range=${DEFAULT_DASHBOARD_TIME_RANGE}`);
+  });
+
+  it("falls back to default range so list pages do not redirect", () => {
+    expect(buildClearFiltersHref("/dashboard/errors", { q: "boom" })).toBe(
+      `/dashboard/errors?range=${DEFAULT_DASHBOARD_TIME_RANGE}`
+    );
   });
 });

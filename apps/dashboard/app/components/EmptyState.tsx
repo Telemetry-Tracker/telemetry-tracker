@@ -23,12 +23,14 @@ export function EmptyState({
   message,
   icon,
   actions,
+  headingAs: Heading = "h3",
   className,
 }: {
   title?: string;
   message: string;
   icon?: ReactNode;
   actions?: EmptyStateAction[];
+  headingAs?: "h2" | "h3" | "p";
   className?: string;
 }) {
   return (
@@ -48,7 +50,7 @@ export function EmptyState({
         </div>
       ) : null}
       {title ? (
-        <h3 className="text-sm font-medium text-foreground">{title}</h3>
+        <Heading className="text-sm font-medium text-foreground">{title}</Heading>
       ) : null}
       <p
         className={cn(

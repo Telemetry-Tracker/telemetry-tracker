@@ -9,7 +9,7 @@ import { Activity } from "lucide-react";
 import { EmptyState, EMPTY_STATE_SETUP_ACTIONS } from "@/app/components/EmptyState";
 import { ErrorState } from "@/app/components/ErrorState";
 import { Pagination } from "@/app/components/ui/Pagination";
-import { mergeListQuery } from "@/lib/list-filters-url";
+import { buildClearFiltersHref, mergeListQuery } from "@/lib/list-filters-url";
 import type { ParsedTimeRange } from "@/lib/time-range";
 import { resolveApiListTotal } from "@/lib/pagination";
 import { useAnalyticsList } from "@/lib/use-analytics-list";
@@ -104,9 +104,14 @@ export function EventsClientListSection({
     [patchListQuery]
   );
 
-  const hasActiveFilters = Boolean(
+  const hasOtherFilters = Boolean(
     appFilter || name || q || environment || platform || release || propertiesContains
   );
+  const hasCustomDateRange = Boolean(fromParam || toParam);
+  const hasActiveFilters = hasOtherFilters || hasCustomDateRange;
+  const clearFiltersHref = buildClearFiltersHref(path, liveUrlParams, {
+    resetDateRange: !hasOtherFilters && hasCustomDateRange,
+  });
 
   return (
     <>
@@ -166,6 +171,7 @@ export function EventsClientListSection({
         ) : (
           <EmptyState
             icon={<Activity className="h-5 w-5" aria-hidden="true" />}
+            headingAs="h2"
             title={hasActiveFilters ? "No matching events" : "No events recorded yet"}
             message={
               hasActiveFilters
@@ -174,7 +180,7 @@ export function EventsClientListSection({
             }
             actions={
               hasActiveFilters
-                ? [{ label: "Clear filters", href: path, variant: "secondary" }]
+                ? [{ label: "Clear filters", href: clearFiltersHref, variant: "secondary" }]
                 : EMPTY_STATE_SETUP_ACTIONS
             }
           />

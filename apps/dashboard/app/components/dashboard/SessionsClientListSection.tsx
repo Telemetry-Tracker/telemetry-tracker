@@ -13,7 +13,7 @@ import { EmptyState, EMPTY_STATE_SETUP_ACTIONS } from "@/app/components/EmptySta
 import { ErrorState } from "@/app/components/ErrorState";
 import { Pagination } from "@/app/components/ui/Pagination";
 import { DeferredSessionsAnalytics } from "@/app/components/dashboard/DeferredSessionsAnalytics";
-import { mergeListQuery } from "@/lib/list-filters-url";
+import { buildClearFiltersHref, mergeListQuery } from "@/lib/list-filters-url";
 import type { ParsedTimeRange } from "@/lib/time-range";
 import { resolveApiListTotal } from "@/lib/pagination";
 import { useAnalyticsList } from "@/lib/use-analytics-list";
@@ -126,9 +126,14 @@ export function SessionsClientListSection({
       ? `/dashboard/sessions/${row.id}?app=${encodeURIComponent(appFilter)}`
       : `/dashboard/sessions/${row.id}`;
 
-  const hasActiveFilters = Boolean(
+  const hasOtherFilters = Boolean(
     appFilter || q || environment || release || country || platform
   );
+  const hasCustomDateRange = Boolean(fromParam || toParam);
+  const hasActiveFilters = hasOtherFilters || hasCustomDateRange;
+  const clearFiltersHref = buildClearFiltersHref(path, liveUrlParams, {
+    resetDateRange: !hasOtherFilters && hasCustomDateRange,
+  });
 
   return (
     <>
@@ -178,6 +183,7 @@ export function SessionsClientListSection({
         ) : (
           <EmptyState
             icon={<Users className="h-5 w-5" aria-hidden="true" />}
+            headingAs="h2"
             title={hasActiveFilters ? "No matching sessions" : "No sessions recorded yet"}
             message={
               hasActiveFilters
@@ -188,7 +194,7 @@ export function SessionsClientListSection({
             }
             actions={
               hasActiveFilters
-                ? [{ label: "Clear filters", href: path, variant: "secondary" }]
+                ? [{ label: "Clear filters", href: clearFiltersHref, variant: "secondary" }]
                 : EMPTY_STATE_SETUP_ACTIONS
             }
           />

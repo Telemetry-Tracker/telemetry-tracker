@@ -76,6 +76,30 @@ export function redirectHrefIfMissingTimeRange(
 }
 
 /**
+ * Build a "Clear filters" href that always includes an explicit time range so
+ * list pages do not hit `redirectHrefIfMissingTimeRange` on click.
+ */
+export function buildClearFiltersHref(
+  path: string,
+  current: Record<string, string>,
+  options?: { resetDateRange?: boolean; defaultKey?: string }
+): string {
+  const defaultKey = options?.defaultKey ?? DEFAULT_DASHBOARD_TIME_RANGE;
+  if (!options?.resetDateRange) {
+    if (current.range) {
+      return mergeListQuery(path, {}, { range: current.range });
+    }
+    if (current.from || current.to) {
+      return mergeListQuery(path, {}, {
+        from: current.from || null,
+        to: current.to || null,
+      });
+    }
+  }
+  return mergeListQuery(path, {}, { range: defaultKey });
+}
+
+/**
  * Canonicalize metricsUntil in the URL for open-ended windows (so nav tabs /
  * Apply share the SSR KPI anchor). Strip it on bounded presets.
  */
