@@ -65,12 +65,8 @@ jobs:
           git diff --cached --exit-code -- packages/*/dist apps/api/src/generated
           git diff --exit-code -- packages/*/dist apps/api/src/generated
 
-  sdk-consumers:
+  sdk-pack:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: ["18.20.4", "20.19.3", "22", "24"]
     steps:
       - uses: actions/checkout@v4
 
@@ -78,7 +74,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: 20
           cache: pnpm
 
       - name: Install
@@ -87,9 +83,41 @@ jobs:
       - name: Build SDK packages
         run: pnpm --filter @telemetry-tracker/core run build && pnpm --filter @telemetry-tracker/node run build
 
-      - name: Packed-package consumer tests
-        run: pnpm test:sdk-consumers
+      - name: Pack SDK tarballs
+        run: |
+          mkdir -p sdk-tarballs
+          pnpm --dir packages/telemetry-core pack --pack-destination "$GITHUB_WORKSPACE/sdk-tarballs"
+          pnpm --dir packages/telemetry-node pack --pack-destination "$GITHUB_WORKSPACE/sdk-tarballs"
+          ls -l sdk-tarballs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-tarballs
+          path: sdk-tarballs/*.tgz
+          if-no-files-found: error
+
+  sdk-consumers:
+    needs: sdk-pack
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["18.20.4", "20.19.3", "22", "24", "26"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-tarballs
+          path: sdk-tarballs
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Packed-package consumer tests (isolated tarballs)
+        run: node scripts/test-sdk-consumer.mjs --tarballs-dir sdk-tarballs
 
       - name: CommonJS fallback with require(esm) disabled
         if: matrix.node-version != '18.20.4'
-        run: node scripts/test-sdk-consumer.mjs --no-require-esm
+        run: node scripts/test-sdk-consumer.mjs --tarballs-dir sdk-tarballs --no-require-esm
