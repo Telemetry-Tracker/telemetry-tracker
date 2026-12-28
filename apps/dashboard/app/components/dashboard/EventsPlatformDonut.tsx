@@ -93,7 +93,9 @@ export function EventsPlatformDonut({
                     }}
                     aria-hidden
                   />
-                  <span className="truncate">{slice.platform}</span>
+                  <span className="truncate" title={slice.platform}>
+                    {slice.platform}
+                  </span>
                 </div>
                 <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
                   {formatCompact(slice.count)} · {formatPct(slice.sharePct, 1)}
