@@ -72,7 +72,16 @@ export function DashboardPopover({
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      close();
+      const reference = refs.reference.current;
+      const triggerEl =
+        reference instanceof HTMLElement
+          ? (reference.querySelector<HTMLElement>(
+              'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+            ) ?? (reference.tabIndex >= 0 ? reference : null))
+          : null;
+      triggerEl?.focus();
     };
 
     document.addEventListener("pointerdown", onPointerDown);
