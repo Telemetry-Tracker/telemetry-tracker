@@ -9,7 +9,11 @@ import { AlertTriangle } from "lucide-react";
 import { EmptyState, EMPTY_STATE_SETUP_ACTIONS } from "@/app/components/EmptyState";
 import { ErrorState } from "@/app/components/ErrorState";
 import { Pagination } from "@/app/components/ui/Pagination";
-import { buildClearFiltersHref, mergeListQuery } from "@/lib/list-filters-url";
+import {
+  buildClearFiltersHref,
+  hasActiveDateRangeFilter,
+  mergeListQuery,
+} from "@/lib/list-filters-url";
 import { buildErrorGroupDetailHref } from "@/lib/overview-scope-url";
 import type { ParsedTimeRange } from "@/lib/time-range";
 import { isUnselectedTimeRange } from "@/lib/time-range";
@@ -133,10 +137,10 @@ export function ErrorsClientListSection({
   const hasOtherFilters = Boolean(
     appFilter || q || environment || platform || release || (status && status !== "all")
   );
-  const hasCustomDateRange = Boolean(fromParam || toParam);
-  const hasActiveFilters = hasOtherFilters || hasCustomDateRange;
+  const hasDateRangeFilter = hasActiveDateRangeFilter(liveUrlParams);
+  const hasActiveFilters = hasOtherFilters || hasDateRangeFilter;
   const clearFiltersHref = buildClearFiltersHref(path, liveUrlParams, {
-    resetDateRange: !hasOtherFilters && hasCustomDateRange,
+    resetDateRange: !hasOtherFilters && hasDateRangeFilter,
   });
 
   return (

@@ -1,7 +1,10 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorsClientListSection } from "@/app/components/dashboard/ErrorsClientListSection";
-import { DEFAULT_DASHBOARD_TIME_RANGE } from "@/lib/time-range";
+import {
+  DEFAULT_DASHBOARD_TIME_RANGE,
+  type ParsedTimeRange,
+} from "@/lib/time-range";
 
 const mockUseAnalyticsList = vi.fn();
 
@@ -21,11 +24,15 @@ vi.mock("@/app/components/ui/Pagination", () => ({
   Pagination: () => null,
 }));
 
-const defaultTimeRange = {
+const defaultTimeRange: ParsedTimeRange = {
   key: DEFAULT_DASHBOARD_TIME_RANGE,
-  label: "Last 30 days",
-  from: new Date("2026-11-28T00:00:00.000Z"),
-  to: new Date("2026-12-28T00:00:00.000Z"),
+  label: "24 hours",
+  shortLabel: "24H",
+  gte: new Date("2026-12-27T00:00:00.000Z"),
+  lte: new Date("2026-12-28T00:00:00.000Z"),
+  durationMs: 24 * 60 * 60 * 1000,
+  bucket: "hour",
+  bucketSeconds: 3600,
 };
 
 function renderSection(overrides: Record<string, unknown> = {}) {
@@ -94,6 +101,53 @@ describe("ErrorsClientListSection empty and error states", () => {
         .getAttribute("href")
     ).toBe("/docs/hosted-cloud");
     expect(screen.queryByRole("link", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("treats bare range=custom without from/to as unfiltered first-run", () => {
+    renderSection({ urlParams: { range: "custom" } });
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "No errors recorded yet" })
+    ).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Clear filters" })).toBeNull();
+    expect(screen.getByRole("link", { name: "SDK docs" })).toBeTruthy();
+  });
+
+  it("treats a non-default preset range alone as filtered empty and resets to default range", () => {
+    renderSection({ urlParams: { range: "7d" } });
+
+    const clearLink = screen.getByRole("link", { name: "Clear filters" });
+    expect(
+      screen.getByRole("heading", { level: 2, name: "No matching errors" })
+    ).toBeTruthy();
+    expect(clearLink.getAttribute("href")).toBe(
+      `/dashboard/errors?range=${DEFAULT_DASHBOARD_TIME_RANGE}`
+    );
+    expect(clearLink.closest('[role="status"]')).toBeNull();
+    expect(screen.queryByRole("link", { name: "SDK docs" })).toBeNull();
+  });
+
+  it("treats a custom relative range alone as filtered empty and resets to default range", () => {
+    renderSection({ urlParams: { range: "6h" } });
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "No matching errors" })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Clear filters" }).getAttribute("href")
+    ).toBe(`/dashboard/errors?range=${DEFAULT_DASHBOARD_TIME_RANGE}`);
+    expect(screen.queryByRole("link", { name: "SDK docs" })).toBeNull();
+  });
+
+  it("preserves a non-default preset range when clearing non-date filters", () => {
+    renderSection({
+      appFilter: "api",
+      urlParams: { range: "30d", app: "api" },
+    });
+
+    expect(
+      screen.getByRole("link", { name: "Clear filters" }).getAttribute("href")
+    ).toBe("/dashboard/errors?range=30d");
   });
 
   it("treats a custom date-only range as filtered empty and resets to default range", () => {

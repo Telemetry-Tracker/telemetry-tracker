@@ -13,7 +13,11 @@ import { EmptyState, EMPTY_STATE_SETUP_ACTIONS } from "@/app/components/EmptySta
 import { ErrorState } from "@/app/components/ErrorState";
 import { Pagination } from "@/app/components/ui/Pagination";
 import { DeferredSessionsAnalytics } from "@/app/components/dashboard/DeferredSessionsAnalytics";
-import { buildClearFiltersHref, mergeListQuery } from "@/lib/list-filters-url";
+import {
+  buildClearFiltersHref,
+  hasActiveDateRangeFilter,
+  mergeListQuery,
+} from "@/lib/list-filters-url";
 import type { ParsedTimeRange } from "@/lib/time-range";
 import { resolveApiListTotal } from "@/lib/pagination";
 import { useAnalyticsList } from "@/lib/use-analytics-list";
@@ -129,10 +133,10 @@ export function SessionsClientListSection({
   const hasOtherFilters = Boolean(
     appFilter || q || environment || release || country || platform
   );
-  const hasCustomDateRange = Boolean(fromParam || toParam);
-  const hasActiveFilters = hasOtherFilters || hasCustomDateRange;
+  const hasDateRangeFilter = hasActiveDateRangeFilter(liveUrlParams);
+  const hasActiveFilters = hasOtherFilters || hasDateRangeFilter;
   const clearFiltersHref = buildClearFiltersHref(path, liveUrlParams, {
-    resetDateRange: !hasOtherFilters && hasCustomDateRange,
+    resetDateRange: !hasOtherFilters && hasDateRangeFilter,
   });
 
   return (

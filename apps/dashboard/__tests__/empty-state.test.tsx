@@ -5,7 +5,10 @@ import {
   EmptyState,
   EMPTY_STATE_SETUP_ACTIONS,
 } from "@/app/components/EmptyState";
-import { buildClearFiltersHref } from "@/lib/list-filters-url";
+import {
+  buildClearFiltersHref,
+  hasActiveDateRangeFilter,
+} from "@/lib/list-filters-url";
 import { DEFAULT_DASHBOARD_TIME_RANGE } from "@/lib/time-range";
 
 describe("EmptyState", () => {
@@ -83,6 +86,48 @@ describe("EmptyState", () => {
     expect(screen.queryByRole("heading")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByText("Nothing to show.")).toBeTruthy();
+  });
+});
+
+describe("hasActiveDateRangeFilter", () => {
+  it("treats empty, default preset, whitespace, bare custom, open-ended, and invalid tokens as inactive", () => {
+    expect(hasActiveDateRangeFilter({})).toBe(false);
+    expect(hasActiveDateRangeFilter({ range: DEFAULT_DASHBOARD_TIME_RANGE })).toBe(
+      false
+    );
+    expect(hasActiveDateRangeFilter({ range: " 24H " })).toBe(false);
+    expect(hasActiveDateRangeFilter({ range: "   ", from: " ", to: "" })).toBe(
+      false
+    );
+    expect(hasActiveDateRangeFilter({ range: "custom" })).toBe(false);
+    expect(
+      hasActiveDateRangeFilter({ range: "custom", from: "   ", to: " " })
+    ).toBe(false);
+    expect(hasActiveDateRangeFilter({ range: "none" })).toBe(false);
+    expect(hasActiveDateRangeFilter({ range: "all" })).toBe(false);
+    expect(hasActiveDateRangeFilter({ range: "bogus" })).toBe(false);
+    expect(hasActiveDateRangeFilter({ range: "0h" })).toBe(false);
+    expect(hasActiveDateRangeFilter({ range: "999w" })).toBe(false);
+  });
+
+  it("detects non-default presets, custom relative tokens, and explicit from/to dates", () => {
+    expect(hasActiveDateRangeFilter({ range: "1h" })).toBe(true);
+    expect(hasActiveDateRangeFilter({ range: "7d" })).toBe(true);
+    expect(hasActiveDateRangeFilter({ range: "30d" })).toBe(true);
+    expect(hasActiveDateRangeFilter({ range: "90d" })).toBe(true);
+    expect(hasActiveDateRangeFilter({ range: "6h" })).toBe(true);
+    expect(hasActiveDateRangeFilter({ range: "2w" })).toBe(true);
+    expect(hasActiveDateRangeFilter({ range: "3m" })).toBe(true);
+    expect(hasActiveDateRangeFilter({ range: "6H" })).toBe(true);
+    expect(
+      hasActiveDateRangeFilter({ from: "2026-12-01", to: "2026-12-07" })
+    ).toBe(true);
+    expect(
+      hasActiveDateRangeFilter({
+        range: "custom",
+        from: "2026-12-01",
+      })
+    ).toBe(true);
   });
 });
 

@@ -2,6 +2,7 @@ import {
   DEFAULT_DASHBOARD_TIME_RANGE,
   hasExplicitTimeRangeQuery,
   isUnselectedTimeRange,
+  tryParseCustomRelativeInput,
 } from "./time-range";
 
 /**
@@ -73,6 +74,29 @@ export function redirectHrefIfMissingTimeRange(
     from: null,
     to: null,
   });
+}
+
+/**
+ * True when URL params select a non-default date filter:
+ * - explicit absolute `from` / `to` (trimmed), or
+ * - a valid non-default preset/relative `range` token (e.g. `1h`, `7d`, `6h`, `2w`, `3m`).
+ *
+ * Bare `range=custom` without `from`/`to`, whitespace-only values, invalid tokens,
+ * open-ended `none`/`all`, and the default preset (normalized, e.g. `24h`/`24H`)
+ * return `false`.
+ */
+export function hasActiveDateRangeFilter(
+  params: { range?: string; from?: string; to?: string },
+  defaultKey: string = DEFAULT_DASHBOARD_TIME_RANGE
+): boolean {
+  if (params.from?.trim() || params.to?.trim()) {
+    return true;
+  }
+  const normalizedRange = tryParseCustomRelativeInput(params.range ?? "");
+  if (!normalizedRange) {
+    return false;
+  }
+  return normalizedRange !== defaultKey.trim().toLowerCase();
 }
 
 /**
