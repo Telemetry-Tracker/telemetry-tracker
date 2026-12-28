@@ -13,6 +13,7 @@ Contributors: add user-facing changes under **[Unreleased]** in your PR to `deve
 
 ### Changed
 
+- **Dashboard empty states** (errors, events, sessions, overview open issues): added optional icon and CTA links to `EmptyState`, distinct copy and a "Clear filters" action when filters return no results, and setup links (SDK docs, API keys, hosted cloud setup) with self-host/cloud-neutral copy when no data has been recorded yet. ([#209](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/209))
 - **Expo EAS Update source maps page** (/error-tracking/react-native/expo-source-maps): shorter `<title>` without the brand suffix (78 → 58 chars), rewritten meta description, FAQPage JSON-LD generated from the same FAQ data as the visible FAQ (5 questions), and the EAS Observe comparison updated with Expo's documented source-map uploads for EAS Build (`uploadSourceMaps: true`, EAS CLI ≥ 22.0.0) and EAS Update (`eas update --upload-source-maps`, EAS CLI ≥ 24.9.0). "Last updated" 2026-12. ([#1055](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/1055))
 - **Session retention**: prune stale open sessions (`ended_at = null`) whose session start time (`started_at`, not last activity) is older than `retentionDays + 7` days while retaining open sessions started within the window. ([#69](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/69))
 

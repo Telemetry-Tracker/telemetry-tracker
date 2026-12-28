@@ -5,7 +5,8 @@ import { EventsListToolbar } from "@/app/components/dashboard/EventsListToolbar"
 import { EventsTable, type EventsTableRow } from "@/app/components/dashboard/EventsTable";
 import { AnalyticsListTableFrame } from "@/app/components/dashboard/AnalyticsListTableFrame";
 import { ListResultCount } from "@/app/components/dashboard/ListResultCount";
-import { EmptyState } from "@/app/components/EmptyState";
+import { Activity } from "lucide-react";
+import { EmptyState, EMPTY_STATE_SETUP_ACTIONS } from "@/app/components/EmptyState";
 import { ErrorState } from "@/app/components/ErrorState";
 import { Pagination } from "@/app/components/ui/Pagination";
 import { mergeListQuery } from "@/lib/list-filters-url";
@@ -103,6 +104,10 @@ export function EventsClientListSection({
     [patchListQuery]
   );
 
+  const hasActiveFilters = Boolean(
+    appFilter || name || q || environment || platform || release || propertiesContains
+  );
+
   return (
     <>
       <EventsListToolbar
@@ -160,11 +165,17 @@ export function EventsClientListSection({
           <ErrorState message={error instanceof Error ? error.message : String(error)} />
         ) : (
           <EmptyState
-            title="No events recorded"
+            icon={<Activity className="h-5 w-5" aria-hidden="true" />}
+            title={hasActiveFilters ? "No matching events" : "No events recorded yet"}
             message={
-              appFilter || name
-                ? "No event names match these filters. Try adjusting the name filter or date range."
-                : "No events have been recorded yet. Instrument your app and send events to see them here."
+              hasActiveFilters
+                ? "No event names match the current filters. Try adjusting your search, date range, or clear filters."
+                : "Connect an app and send events with an SDK to see them here. Works with both self-hosted and hosted cloud setups."
+            }
+            actions={
+              hasActiveFilters
+                ? [{ label: "Clear filters", href: path, variant: "secondary" }]
+                : EMPTY_STATE_SETUP_ACTIONS
             }
           />
         )}
