@@ -39,7 +39,6 @@ export function EmptyState({
         "rounded-xl border border-border bg-surface/40 px-6 py-10 text-center",
         className
       )}
-      role="status"
     >
       {icon ? (
         <div
@@ -49,17 +48,19 @@ export function EmptyState({
           {icon}
         </div>
       ) : null}
-      {title ? (
-        <Heading className="text-sm font-medium text-foreground">{title}</Heading>
-      ) : null}
-      <p
-        className={cn(
-          "mx-auto max-w-md text-sm text-muted-foreground",
-          title ? "mt-1" : ""
-        )}
-      >
-        {message}
-      </p>
+      <div role="status">
+        {title ? (
+          <Heading className="text-sm font-medium text-foreground">{title}</Heading>
+        ) : null}
+        <p
+          className={cn(
+            "mx-auto max-w-md text-sm text-muted-foreground",
+            title ? "mt-1" : ""
+          )}
+        >
+          {message}
+        </p>
+      </div>
       {actions?.length ? (
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           {actions.map((action) => (

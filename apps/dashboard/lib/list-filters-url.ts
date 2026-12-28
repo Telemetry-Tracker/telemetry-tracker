@@ -85,16 +85,19 @@ export function buildClearFiltersHref(
   options?: { resetDateRange?: boolean; defaultKey?: string }
 ): string {
   const defaultKey = options?.defaultKey ?? DEFAULT_DASHBOARD_TIME_RANGE;
+  const range = current.range?.trim() || "";
+  const from = current.from?.trim() || "";
+  const to = current.to?.trim() || "";
   if (!options?.resetDateRange) {
-    if (current.from || current.to) {
+    if (from || to) {
       return mergeListQuery(path, {}, {
-        range: current.range || null,
-        from: current.from || null,
-        to: current.to || null,
+        range: range || null,
+        from: from || null,
+        to: to || null,
       });
     }
-    if (current.range) {
-      return mergeListQuery(path, {}, { range: current.range });
+    if (range && range !== "custom") {
+      return mergeListQuery(path, {}, { range });
     }
   }
   return mergeListQuery(path, {}, { range: defaultKey });

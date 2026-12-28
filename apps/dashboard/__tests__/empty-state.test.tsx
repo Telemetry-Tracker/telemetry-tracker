@@ -54,7 +54,7 @@ describe("EmptyState", () => {
     expect(screen.getByText("No matching errors")).toBeTruthy();
   });
 
-  it("renders decorative icon container and CTA links when provided", () => {
+  it("renders decorative icon container and CTA links outside role=status", () => {
     render(
       <EmptyState
         icon={<AlertTriangle className="h-5 w-5" aria-hidden="true" />}
@@ -64,10 +64,14 @@ describe("EmptyState", () => {
       />
     );
 
+    const status = screen.getByRole("status");
     const sdkLink = screen.getByRole("link", { name: "SDK docs" });
     const keysLink = screen.getByRole("link", { name: "API keys" });
     const hostedLink = screen.getByRole("link", { name: "Hosted cloud setup" });
 
+    expect(status.contains(sdkLink)).toBe(false);
+    expect(status.contains(keysLink)).toBe(false);
+    expect(status.contains(hostedLink)).toBe(false);
     expect(sdkLink.getAttribute("href")).toBe("/docs/sdk");
     expect(keysLink.getAttribute("href")).toBe("/dashboard/settings/keys");
     expect(hostedLink.getAttribute("href")).toBe("/docs/hosted-cloud");
@@ -129,5 +133,17 @@ describe("buildClearFiltersHref", () => {
     expect(buildClearFiltersHref("/dashboard/errors", { q: "boom" })).toBe(
       `/dashboard/errors?range=${DEFAULT_DASHBOARD_TIME_RANGE}`
     );
+  });
+
+  it("ignores whitespace-only params and bare range=custom", () => {
+    expect(
+      buildClearFiltersHref("/dashboard/errors", { from: "   ", to: " " })
+    ).toBe(`/dashboard/errors?range=${DEFAULT_DASHBOARD_TIME_RANGE}`);
+    expect(
+      buildClearFiltersHref("/dashboard/errors", {
+        range: "custom",
+        q: "boom",
+      })
+    ).toBe(`/dashboard/errors?range=${DEFAULT_DASHBOARD_TIME_RANGE}`);
   });
 });
