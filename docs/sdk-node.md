@@ -21,10 +21,15 @@ Requires `@telemetry-tracker/core` **^1.5.0** (provides `ingestError` for fatal 
 - **CommonJS async fallback**: on every supported Node.js version, CommonJS code can load the SDK with dynamic `import()`:
 
 ```js
-// CommonJS (Node.js 18+)
-const telemetry = await import("@telemetry-tracker/node");
+// CommonJS (Node.js 18+). Top-level await is not available in .cjs files.
+(async () => {
+  const telemetry = await import("@telemetry-tracker/node");
 
-telemetry.init({ ingestUrl: "https://...", app: "api" });
+  telemetry.init({ ingestUrl: "https://...", app: "api" });
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
 ```
 
 Do not expect `require()` to work on Node.js 18 or on Node.js 20 before 20.19. Use `await import()` there, or upgrade Node.js. TypeScript types are exported through the `types` condition and resolve with `module` and `moduleResolution` set to `NodeNext` (or `Node16`).

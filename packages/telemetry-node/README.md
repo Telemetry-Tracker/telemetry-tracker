@@ -33,7 +33,13 @@ License: see the [repository](https://github.com/Telemetry-Tracker/telemetry-tra
 The SDK is an ES module package. `import` works on Node.js 18 and newer. Synchronous `require("@telemetry-tracker/node")` works on Node.js 20.19+ and 22.12+, where Node enables `require(esm)`; on Node.js 18 or Node.js 20 before 20.19 it throws `ERR_REQUIRE_ESM`. From CommonJS on those versions, use dynamic `import()`:
 
 ```js
-const { init, trackEvent, flush } = await import("@telemetry-tracker/node");
+(async () => {
+  const { init, trackEvent, flush } = await import("@telemetry-tracker/node");
+  // use init, trackEvent and flush here
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
 ```
 
 See the [Node.js guide](https://github.com/Telemetry-Tracker/telemetry-tracker/blob/main/docs/sdk-node.md) for details.
