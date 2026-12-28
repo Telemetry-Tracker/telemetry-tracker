@@ -31,14 +31,12 @@ export function DashboardKeyboardShortcuts() {
   const close = useCallback(() => setOpen(false), []);
 
   useEffect(() => {
-    if (!isPending) return;
-    if (open) close();
-    if (awaitingGoto) setAwaitingGoto(false);
-  }, [awaitingGoto, close, isPending, open]);
+    if (!awaitingGoto) return;
+    const timer = setTimeout(() => setAwaitingGoto(false), 1500);
+    return () => clearTimeout(timer);
+  }, [awaitingGoto]);
 
   useEffect(() => {
-    let gotoTimer: ReturnType<typeof setTimeout> | undefined;
-
     const onKey = (e: KeyboardEvent) => {
       if (isPending) return;
       if (isTypingTarget(e.target)) return;
@@ -60,7 +58,6 @@ export function DashboardKeyboardShortcuts() {
         if (href) {
           e.preventDefault();
           setAwaitingGoto(false);
-          if (gotoTimer) clearTimeout(gotoTimer);
           push(href);
         }
         return;
@@ -69,16 +66,11 @@ export function DashboardKeyboardShortcuts() {
       if (e.key.toLowerCase() === "g" && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         setAwaitingGoto(true);
-        if (gotoTimer) clearTimeout(gotoTimer);
-        gotoTimer = setTimeout(() => setAwaitingGoto(false), 1500);
       }
     };
 
     window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      if (gotoTimer) clearTimeout(gotoTimer);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [awaitingGoto, close, isPending, open, push]);
 
   return (
