@@ -113,6 +113,7 @@ describe("hasActiveDateRangeFilter", () => {
   it("detects non-default presets, custom relative tokens, and explicit from/to dates", () => {
     expect(hasActiveDateRangeFilter({ range: "1h" })).toBe(true);
     expect(hasActiveDateRangeFilter({ range: "7d" })).toBe(true);
+    expect(hasActiveDateRangeFilter({ range: "14d" })).toBe(true);
     expect(hasActiveDateRangeFilter({ range: "30d" })).toBe(true);
     expect(hasActiveDateRangeFilter({ range: "90d" })).toBe(true);
     expect(hasActiveDateRangeFilter({ range: "6h" })).toBe(true);
@@ -128,6 +129,7 @@ describe("hasActiveDateRangeFilter", () => {
         from: "2026-12-01",
       })
     ).toBe(true);
+    expect(hasActiveDateRangeFilter({ to: "2026-12-07" })).toBe(true);
   });
 });
 
@@ -188,6 +190,13 @@ describe("buildClearFiltersHref", () => {
       buildClearFiltersHref("/dashboard/errors", {
         range: "custom",
         q: "boom",
+      })
+    ).toBe(`/dashboard/errors?range=${DEFAULT_DASHBOARD_TIME_RANGE}`);
+    expect(
+      buildClearFiltersHref("/dashboard/errors", {
+        range: "custom",
+        from: "   ",
+        to: " ",
       })
     ).toBe(`/dashboard/errors?range=${DEFAULT_DASHBOARD_TIME_RANGE}`);
   });
