@@ -6,6 +6,7 @@ import { GuideRelatedLinks } from "@/app/components/marketing/guides/GuideRelate
 import { MarketingGuideLayout } from "@/app/components/marketing/guides/MarketingGuideLayout";
 import {
   breadcrumbJsonLd,
+  faqPageJsonLd,
   howToJsonLd,
   marketingGuideMetadata,
   webPageJsonLd,
@@ -17,7 +18,7 @@ const TITLE = "Expo EAS Update Source Maps: Fix Minified OTA Stack Traces";
 const H1 =
   "Expo EAS Update source maps: readable Hermes stack traces for OTA updates";
 const DESCRIPTION =
-  "Errors from Expo OTA updates point at .expo-internal/<hash> and stay minified. Upload the right Hermes map for every EAS Update. Tested on Android.";
+  "Expo EAS Update errors show minified .expo-internal/<hash> frames? Upload the matching Hermes source map after every OTA update. Tested on Android.";
 const CODE_1 =
   '// src/telemetry.ts\nimport { Platform } from "react-native";\nimport * as Updates from "expo-updates";\nimport { init, buildBundleRelease } from "@telemetry-tracker/react-native";\n\n// Change this for every native build you ship (store builds embed their own JS bundle).\nconst EMBEDDED_BUNDLE_ID = `embedded:${Platform.OS}:build-42`;\n\nconst bundleId = Updates.isEmbeddedLaunch ? EMBEDDED_BUNDLE_ID : Updates.updateId;\nconst runtime = Updates.runtimeVersion;\n\ninit({\n  ingestUrl: "https://api.telemetry-tracker.com",\n  apiKey: process.env.EXPO_PUBLIC_TT_KEY,\n  app: `my-app-${Platform.OS}`,\n  platform: Platform.OS,\n  // null in dev builds / when expo-updates is disabled: no release, no maps needed\n  release: bundleId && runtime ? buildBundleRelease(runtime, bundleId) : undefined,\n});';
 const CODE_2 =
@@ -31,10 +32,40 @@ const CODE_5 =
 const CODE_7 =
   "Before (raw):\n  at reconcileRefundC (address at /data/user/0/com.unjica.tthermesqa/files/.expo-internal/71ba54d845ae02cb98a707d3af6cb2a8:1:563975)\nAfter (symbolicated):\n  at reconcileRefundC (/src/validation/errorC.ts:4:19)\n  at runValidation (/src/validation/run.ts:8:20)\n  at anonymous (/App.tsx:10:51)";
 
+const FAQ = [
+  {
+    question:
+      "Do I need to re-upload the store build's map for every update?",
+    answer:
+      "No. Each update gets its own map. Keep the embedded map for users who have not updated and for fallback launches.",
+  },
+  {
+    question: "Does this work with --platform all?",
+    answer:
+      "The script loops over platforms in metadata.json; each has its own update ID and MD5. Use --platform all for both export and update. This two-platform path and the iOS device filename are untested by us; inspect a raw iOS frame and adjust its upload name before relying on it.",
+  },
+  {
+    question: "Can I use the update group ID as the release?",
+    answer:
+      "For TT, use the platform update ID with separate app labels. Android and iOS bundles differ.",
+  },
+  {
+    question: "Do I need Debug IDs?",
+    answer:
+      "No. TT matches app + release + file name within the project.",
+  },
+  {
+    question: "Does eas update --upload-source-maps help here?",
+    answer:
+      "It uploads to EAS Observe only. TT needs the JSON upload step above.",
+  },
+] as const;
+
 export const metadata = marketingGuideMetadata({
   title: TITLE,
   description: DESCRIPTION,
   path: PATH,
+  omitBrandSuffix: true,
 });
 
 export default function ExpoSourceMapsPage() {
@@ -58,6 +89,7 @@ export default function ExpoSourceMapsPage() {
             },
             { name: "Expo source maps", path: PATH },
           ]),
+          faqPageJsonLd(FAQ),
           howToJsonLd({
             name: H1,
             description: DESCRIPTION,
@@ -86,7 +118,7 @@ export default function ExpoSourceMapsPage() {
       <MarketingGuideLayout
         kicker="Error tracking"
         title={H1}
-        updated="2026-10"
+        updated="2026-12"
         lede={
           <p>
             Errors from users on an EAS Update do not use the store build&apos;s
@@ -372,10 +404,16 @@ export default function ExpoSourceMapsPage() {
 
         <h2>Using EAS Observe, Sentry, PostHog or Datadog instead?</h2>
         <p>
-          If you are all-in on EAS, EAS Observe is the simplest option. It
-          supports OTA source-map uploads with EAS CLI ≥ 24.9.0. Whichever
-          tracker you use, check release identity, device file name, and the map
-          from the shipped export.
+          If you are all-in on EAS, EAS Observe is the simplest option. Its
+          error reporting (Expo SDK 57 or later) can store source maps for
+          builds and updates. For EAS Build, set{" "}
+          <code>uploadSourceMaps: true</code> in the build profile in{" "}
+          <code>eas.json</code> (EAS CLI ≥ 22.0.0; builds on EAS servers only,
+          not <code>eas build --local</code>). For EAS Update, pass{" "}
+          <code>eas update --upload-source-maps</code> (EAS CLI ≥ 24.9.0), which
+          uploads the Android and iOS maps from the update&apos;s bundle.
+          Whichever tracker you use, check release identity, device file name,
+          and the map from the shipped export.
         </p>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -562,32 +600,12 @@ export default function ExpoSourceMapsPage() {
           unverified.
         </p>
         <h2>FAQ</h2>
-        <h3>
-          Do I need to re-upload the store build&apos;s map for every update?
-        </h3>
-        <p>
-          No. Each update gets its own map. Keep the embedded map for users who
-          have not updated and for fallback launches.
-        </p>
-        <h3>Does this work with --platform all?</h3>
-        <p>
-          The script loops over platforms in metadata.json; each has its own
-          update ID and MD5. Use --platform all for both export and update. This
-          two-platform path and the iOS device filename are untested by us;
-          inspect a raw iOS frame and adjust its upload name before relying on
-          it.
-        </p>
-        <h3>Can I use the update group ID as the release?</h3>
-        <p>
-          For TT, use the platform update ID with separate app labels. Android
-          and iOS bundles differ.
-        </p>
-        <h3>Do I need Debug IDs?</h3>
-        <p>No. TT matches app + release + file name within the project.</p>
-        <h3>Does eas update --upload-source-maps help here?</h3>
-        <p>
-          It uploads to EAS Observe only. TT needs the JSON upload step above.
-        </p>
+        {FAQ.map((item) => (
+          <div key={item.question}>
+            <h3>{item.question}</h3>
+            <p>{item.answer}</p>
+          </div>
+        ))}
         <GuideCta
           heading="Readable stack traces from every OTA update."
           body="No credit card. Add one upload step after eas update; the Free plan stores 25 source maps per project."
