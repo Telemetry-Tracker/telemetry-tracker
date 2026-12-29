@@ -1,3 +1,4 @@
+import { PRODUCT_META_DESCRIPTION } from "@/lib/product-positioning";
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { GeistSans } from "geist/font/sans";
@@ -28,8 +29,7 @@ export const viewport: Viewport = {
 };
 
 const defaultTitle = "Free Error Tracking for Side Projects | Telemetry Tracker";
-const defaultDescription =
-  "Free error tracking for side projects. No credit card. Install a Next.js, React, Node.js, or React Native SDK and see your first error in minutes. Open source and self-hostable.";
+const defaultDescription = PRODUCT_META_DESCRIPTION;
 
 const metadataBase = metadataBaseOrFallback();
 const googleVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim();

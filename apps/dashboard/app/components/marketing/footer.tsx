@@ -26,6 +26,9 @@ const cols: FooterColumn[] = [
     heading: "Guides",
     links: [
       { label: "Sentry alternative", href: "/sentry-alternative" },
+      { label: "GlitchTip comparison", href: "/compare/glitchtip" },
+      { label: "Bugsink comparison", href: "/compare/bugsink" },
+      { label: "PostHog comparison", href: "/compare/posthog" },
       { label: "Self-hosted error tracking", href: "/self-hosted-error-tracking" },
       { label: "Next.js", href: "/error-tracking/nextjs" },
       { label: "Next.js digest errors", href: "/error-tracking/nextjs/server-components-render-error" },

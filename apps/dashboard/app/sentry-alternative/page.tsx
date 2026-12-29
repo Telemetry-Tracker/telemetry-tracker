@@ -327,6 +327,9 @@ export default function SentryAlternativePage() {
         <GuideRelatedLinks
           heading="Keep reading"
           links={[
+            { href: "/compare/glitchtip", label: "Telemetry Tracker vs GlitchTip" },
+            { href: "/compare/bugsink", label: "Telemetry Tracker vs Bugsink" },
+            { href: "/compare/posthog", label: "Telemetry Tracker vs PostHog" },
             {
               href: "/docs/migrate-from-sentry",
               label: "Migrate from Sentry",
