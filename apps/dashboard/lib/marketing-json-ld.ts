@@ -1,3 +1,4 @@
+import { PRODUCT_DESCRIPTION } from "@/lib/product-positioning";
 import { resolveMetadataBase } from "@/lib/site-url";
 
 const FALLBACK_ORIGIN = "https://telemetry-tracker.com";
@@ -26,8 +27,8 @@ export function marketingJsonLd(origin = marketingSiteOrigin()): Record<string, 
         applicationCategory: "DeveloperApplication",
         operatingSystem: "Web",
         url: home,
-        description:
-          "Free error tracking for side projects. Open-source and self-hostable. SDKs for Next.js, React, Node.js, and React Native.",
+        description: PRODUCT_DESCRIPTION,
+        sameAs: ["https://github.com/Telemetry-Tracker/telemetry-tracker"],
         publisher: { "@id": `${origin}/#organization` },
         offers: {
           "@type": "Offer",

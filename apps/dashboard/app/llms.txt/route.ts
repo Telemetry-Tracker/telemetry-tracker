@@ -1,3 +1,5 @@
+import { PRODUCT_DESCRIPTION } from "@/lib/product-positioning";
+import { LLM_SEO_PATHS } from "@/lib/public-seo-paths";
 import { siteOriginForSeo } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
@@ -6,7 +8,7 @@ export function GET() {
   const origin = siteOriginForSeo() ?? "https://telemetry-tracker.com";
   const body = `# Telemetry Tracker
 
-> Free, open-source error tracking for side projects. Hosted cloud at ${origin}. Self-hosting is MIT-licensed and is not a one-command production Compose stack.
+> ${PRODUCT_DESCRIPTION} Hosted cloud at ${origin}. The MIT-licensed repository includes a source-built Docker Compose stack in selfhost/; configure secrets and production TLS, backups and upgrades yourself.
 
 ## What it does
 
@@ -24,28 +26,7 @@ export function GET() {
 
 ## Canonical pages
 
-- ${origin}/
-- ${origin}/pricing
-- ${origin}/docs
-- ${origin}/docs/sdk
-- ${origin}/docs/nextjs
-- ${origin}/docs/node
-- ${origin}/docs/vue
-- ${origin}/docs/nuxt
-- ${origin}/docs/nestjs
-- ${origin}/docs/react-native
-- ${origin}/docs/dashboard
-- ${origin}/docs/releases
-- ${origin}/docs/source-maps
-- ${origin}/docs/alerts
-- ${origin}/docs/migrate-from-sentry
-- ${origin}/docs/self-hosting
-- ${origin}/docs/hosted-cloud
-- ${origin}/error-tracking/react-native/expo-source-maps
-- ${origin}/monitoring/nextjs
-- ${origin}/monitoring/nextjs/vercel-cron-jobs
-- ${origin}/sentry-alternative
-- ${origin}/features/missing-event-alerts
+${LLM_SEO_PATHS.map((path) => `- ${origin}${path || "/"}`).join("\n")}
 
 ## Not for model training
 

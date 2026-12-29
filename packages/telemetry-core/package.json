@@ -1,8 +1,9 @@
 {
   "name": "@telemetry-tracker/core",
   "version": "1.6.0",
-  "description": "Lightweight telemetry client: events, errors, sessions. Framework-agnostic core.",
+  "description": "Telemetry Tracker SDK for browser JavaScript and TypeScript: errors, custom events, sessions, and Web Vitals.",
   "license": "MIT",
+  "homepage": "https://telemetry-tracker.com/docs/sdk",
   "repository": {
     "type": "git",
     "url": "https://github.com/Telemetry-Tracker/telemetry-tracker.git",

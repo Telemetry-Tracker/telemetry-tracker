@@ -362,6 +362,9 @@ export default function SelfHostedErrorTrackingPage() {
         />
         <GuideRelatedLinks
           links={[
+            { href: "/compare/glitchtip", label: "Telemetry Tracker vs GlitchTip" },
+            { href: "/compare/bugsink", label: "Telemetry Tracker vs Bugsink" },
+            { href: "/compare/posthog", label: "Telemetry Tracker vs PostHog" },
             {
               href: "/docs/self-hosting",
               label: "Self-hosting in the docs",
