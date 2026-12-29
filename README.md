@@ -13,7 +13,7 @@
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/unjica/badge.svg)](https://hub.xerj.org/contributors/unjica.html)
 
 <p align="center">
-  <strong>Open-source error tracking, product analytics, and session telemetry.</strong>
+  <strong>Open-source, self-hostable error tracking and product analytics for JavaScript and TypeScript applications.</strong>
 </p>
 
 <p align="center">

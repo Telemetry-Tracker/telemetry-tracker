@@ -29,6 +29,9 @@ export const PUBLIC_SEO_PATHS = [
   "/terms",
   "/cookies",
   "/sentry-alternative",
+  "/compare/glitchtip",
+  "/compare/bugsink",
+  "/compare/posthog",
   "/self-hosted-error-tracking",
   "/error-tracking/nextjs",
   "/error-tracking/nextjs/server-components-render-error",
@@ -55,6 +58,9 @@ export function sitemapPaths(affiliatesEnabled: boolean): readonly PublicSeoPath
 
 export const MARKETING_GUIDE_PATHS = [
   "/sentry-alternative",
+  "/compare/glitchtip",
+  "/compare/bugsink",
+  "/compare/posthog",
   "/self-hosted-error-tracking",
   "/error-tracking/nextjs",
   "/error-tracking/nextjs/server-components-render-error",
@@ -69,6 +75,17 @@ export const MARKETING_GUIDE_PATHS = [
 
 /** Content date for sitemap lastmod. Bump when public pages change. */
 export const SITEMAP_LAST_MODIFIED = new Date("2026-10-20T00:00:00.000Z");
+
+/** Relevant product/docs URLs for answer engines; exclude account, policy and affiliate pages. */
+export const LLM_SEO_PATHS = PUBLIC_SEO_PATHS.filter(
+  (path) => !["/contact", "/privacy", "/terms", "/cookies"].includes(path)
+);
+
+export function sitemapLastModified(path: PublicSeoPath): Date {
+  return path === "" || path === "/sentry-alternative" || path === "/self-hosted-error-tracking" || path.startsWith("/compare/")
+    ? new Date("2026-12-29T00:00:00.000Z")
+    : SITEMAP_LAST_MODIFIED;
+}
 
 export function sitemapPriority(path: PublicSeoPath): number {
   if (path === "") return 1;

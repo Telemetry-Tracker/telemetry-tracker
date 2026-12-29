@@ -8,6 +8,9 @@ const appDir = join(import.meta.dirname, "..", "app");
 
 const pageFiles: Record<(typeof MARKETING_GUIDE_PATHS)[number], string> = {
   "/sentry-alternative": "sentry-alternative/page.tsx",
+  "/compare/glitchtip": "compare/glitchtip/page.tsx",
+  "/compare/bugsink": "compare/bugsink/page.tsx",
+  "/compare/posthog": "compare/posthog/page.tsx",
   "/self-hosted-error-tracking": "self-hosted-error-tracking/page.tsx",
   "/error-tracking/nextjs": "error-tracking/nextjs/page.tsx",
   "/error-tracking/nextjs/server-components-render-error":
