@@ -75,7 +75,11 @@ export function EventsTable({
               <tr key={row.name}>
                 <td className="max-w-xs sm:max-w-md">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <TableListLink href={hrefForName(row)} className="line-clamp-2">
+                    <TableListLink
+                      href={hrefForName(row)}
+                      className="line-clamp-2"
+                      title={row.name}
+                    >
                       {row.name}
                     </TableListLink>
                     {row.capture_kind ? (
