@@ -96,7 +96,12 @@ function DurationCell({
   return (
     <div className="min-w-0 max-w-[8rem]">
       <div className="flex items-center justify-between gap-2">
-        <span className="whitespace-nowrap tabular-nums text-[13px]">{label}</span>
+        <span className="whitespace-nowrap tabular-nums text-[13px]">
+          {label}
+          {maxDurationSec > 0 ? (
+            <span className="sr-only">, {pct}% of the longest session in these results</span>
+          ) : null}
+        </span>
       </div>
       <div
         className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface"
