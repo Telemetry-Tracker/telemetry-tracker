@@ -165,7 +165,7 @@ Framework packages add ergonomics (Next.js provider, Node process handlers, RN s
 | Alert webhook worker | `node dist/jobs/run-alert-webhook-worker.js` | Deliver queued `AlertWebhookDelivery` rows (always-on poll loop) |
 | Builtin alert-rules backfill | `node dist/jobs/run-builtin-alert-rules-backfill.js` | Idempotent SYSTEM spike/quota AlertRule rows from `alert_settings` (#535) |
 
-Implementation: `apps/api/src/jobs/retention.ts`, `apps/api/src/jobs/alert-rules-evaluator.ts`. Open sessions without `ended_at` are pruned after a 7-day grace period past `retentionDays` based on session start time (`started_at < cutoff - 7d`), not last activity.
+Implementation: `apps/api/src/jobs/retention.ts`, `apps/api/src/jobs/alert-rules-evaluator.ts`. Open sessions without `ended_at` are pruned after a 7-day grace period past `retentionDays` based on session start time (`started_at < cutoff - 7d`), not last activity. Retention deletes at most 500 eligible rows per transaction and validates the project and effective organization plan before each write. Successful batches are committed independently; a failed project logs partial committed counts, returns a failed sweep status, and resumes idempotently at the next run. Stale error groups are removed only after their children are drained; occurrence counters are decremented atomically for deleted rows rather than globally recounted. Dry-run counts remain non-mutating estimates. The default transaction timeout is unchanged.
 
 ---
 
