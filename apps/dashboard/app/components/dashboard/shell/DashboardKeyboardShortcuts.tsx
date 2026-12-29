@@ -83,15 +83,14 @@ export function DashboardKeyboardShortcuts() {
 
   return (
     <>
-      {awaitingGoto ? (
-        <div
-          className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full border border-border bg-popover px-4 py-2 text-[13px] text-muted-foreground shadow-lg"
-          role="status"
-        >
-          Go to… <ShellKbd>O</ShellKbd> overview · <ShellKbd>I</ShellKbd> issues ·{" "}
-          <ShellKbd>E</ShellKbd> events · <ShellKbd>S</ShellKbd> sessions
-        </div>
-      ) : null}
+       <div role="status" aria-live="polite">
+        {awaitingGoto ? (
+          <div className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full border border-border bg-popover px-4 py-2 text-[13px] text-muted-foreground shadow-lg">
+            Go to… <ShellKbd>O</ShellKbd> overview · <ShellKbd>I</ShellKbd> issues ·{" "}
+            <ShellKbd>E</ShellKbd> events · <ShellKbd>S</ShellKbd> sessions
+          </div>
+        ) : null}
+      </div>
 
       {open ? (
         <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[12vh]">
