@@ -196,6 +196,7 @@ export function TimeRangePicker({
               onChange={(e) => setCustomInput(e.target.value)}
               onKeyDown={onCustomKeyDown}
               placeholder="Custom: 2h, 4d, 8w…"
+              aria-label="Custom relative time range"
               className={cn(searchInputClassName, "w-full py-0.5 text-sm")}
             />
           </div>
@@ -205,6 +206,7 @@ export function TimeRangePicker({
               <li>
                 <button
                   type="button"
+                  aria-pressed={isUnselected}
                   className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors ${optionClass(isUnselected)}`}
                   onClick={() => {
                     clearDateFilter();
@@ -226,6 +228,7 @@ export function TimeRangePicker({
                 <li key={preset.key}>
                   <button
                     type="button"
+                    aria-pressed={selected}
                     className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors ${optionClass(selected)}`}
                     onClick={() => {
                       applyPreset(preset.key);
@@ -258,6 +261,7 @@ export function TimeRangePicker({
             {!showAbsolute ? (
               <button
                 type="button"
+                aria-pressed={isAbsolute}
                 className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm text-foreground hover:bg-surface/80"
                 onClick={() => {
                   setFromDate(isoToDateInput(range.gte));
