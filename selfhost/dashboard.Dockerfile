@@ -4,13 +4,38 @@
 # Production on Railway keeps using the repo-root Dockerfile; this one builds a Next.js
 # standalone server (traced node_modules only) and runs it as the unprivileged `node` user.
 
-ARG NODE_VERSION=22
-FROM node:${NODE_VERSION}-trixie-slim AS build
+# Runtime packages are installed from the signed Rocky Linux repositories.
+# Use multi-architecture indexes to preserve native builds; compile native
+# dependencies against the same ABI as the final runtime.
+ARG NODE_VERSION=22.24.0
+ARG NODE_IMAGE=node:22.24.0-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298
+FROM ${NODE_IMAGE} AS node-dist
+FROM rockylinux/rockylinux:10-minimal@sha256:f819149e93579b96a7e2fb7286dae4756173de68aafcc78e7e659650c6867b7b AS runtime-base
+RUN set -eux; \
+    if command -v microdnf >/dev/null; then pm=microdnf; else pm=dnf; fi; \
+    "$pm" -y --setopt=install_weak_deps=0 upgrade; \
+    "$pm" -y --setopt=install_weak_deps=0 install ca-certificates openssl libgcc libstdc++ tzdata zlib-ng-compat; \
+    for pkg in glibc glibc-common glibc-minimal-langpack; do \
+      v="$(rpm -q --qf '%{VERSION}-%{RELEASE}' "$pkg")"; \
+      test "$(rpm --eval "%{lua:print(rpm.vercmp('$v','2.39-147.el10_3.3'))}")" -ge 0; \
+    done; \
+    "$pm" clean all
+COPY --from=node-dist /usr/local/bin/node /usr/local/bin/node
+ARG NODE_VERSION
+RUN test "$(node --version)" = "v${NODE_VERSION}" && openssl version && test -s /etc/pki/tls/certs/ca-bundle.crt
+ENV SSL_CERT_FILE=/etc/pki/tls/certs/ca-bundle.crt
+
+FROM runtime-base AS base
+COPY --from=node-dist /usr/local/lib/node_modules/corepack /usr/local/lib/node_modules/corepack
+RUN ln -s /usr/local/lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
+    corepack enable && corepack prepare pnpm@9.15.9 --activate
+
+FROM base AS build
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
-RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y python-is-python3 build-essential pkg-config && \
-    rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+    if command -v microdnf >/dev/null; then pm=microdnf; else pm=dnf; fi; \
+    "$pm" -y --setopt=install_weak_deps=0 install python3 gcc gcc-c++ make pkgconf-pkg-config; \
+    "$pm" clean all
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/dashboard/package.json apps/dashboard/package.json
@@ -49,6 +74,8 @@ COPY --from=build --chown=1000:1000 /app/apps/dashboard/.next/standalone ./
 COPY --from=build --chown=1000:1000 /app/apps/dashboard/.next/static ./apps/dashboard/.next/static
 COPY --from=build --chown=1000:1000 /app/apps/dashboard/public ./apps/dashboard/public
 USER 1000:1000
+# Verify traced Sharp native dependency can load and perform a real transform.
+RUN node -e 'const p=require("node:path"); const q=require("node:module").createRequire(p.resolve("apps/dashboard/server.js")); require("node:module").createRequire(q.resolve("next/package.json"))("sharp")(Buffer.from("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"4\"><rect width=\"4\" height=\"4\" fill=\"red\"/></svg>")).resize(2,2).png().toBuffer().then(b=>{if(b.length<8 || b.toString("hex",0,8)!=="89504e470d0a1a0a") throw Error("Sharp validation failed")}).catch(e=>{console.error(e);process.exitCode=1})'
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=6 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
