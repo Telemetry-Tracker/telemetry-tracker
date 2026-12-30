@@ -49,7 +49,9 @@ export function ErrorsTopTypesPanel({
                     style={{ backgroundColor: ERROR_TYPE_CHART_COLORS[row.type] ?? "#94a3b8" }}
                     aria-hidden
                   />
-                  <p className="truncate text-[13px] font-medium">{row.type}</p>
+                  <p className="truncate text-[13px] font-medium" title={row.type}>
+                    {row.type}
+                  </p>
                 </div>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">
                   {formatCompact(row.count)} occurrences · {formatPct(row.sharePct, 1)}

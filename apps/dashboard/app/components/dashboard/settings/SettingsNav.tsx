@@ -82,7 +82,9 @@ function SettingsNavLink({
           : "text-muted-foreground hover:bg-surface/60 hover:text-foreground"
       }`}
     >
-      <span className="min-w-0 truncate">{label}</span>
+      <span className="min-w-0 truncate" title={label}>
+        {label}
+      </span>
       {comingSoon ? (
         <ComingSoonBadge />
       ) : badge ? (
