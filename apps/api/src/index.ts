@@ -21,7 +21,22 @@ function migrateDeployBeforeListen(): void {
   });
 }
 
-migrateDeployBeforeListen();
+if (process.env.TT_RESTRICTED_RUNTIME_DB === "1") {
+  const { PrismaClient } = await import("@prisma/client");
+  const { assertRuntimeDatabaseReady } = await import("./lib/runtime-database-gate.js");
+  const verificationClient = new PrismaClient();
+  try {
+    await assertRuntimeDatabaseReady(verificationClient);
+  } catch {
+    console.error("[api] Restricted runtime database verification failed");
+    process.exitCode = 1;
+  } finally {
+    await verificationClient.$disconnect();
+  }
+  if (process.exitCode) process.exit(1);
+} else {
+  migrateDeployBeforeListen();
+}
 
 /** Sentry must init before any module that should be auto-instrumented (http, pg, …). Static imports of `./app.js` would load Fastify/Prisma/routes first. */
 await initSentryIfConfigured();
