@@ -10,7 +10,7 @@ import {
   SettingsPill,
   SettingsStat,
 } from "@/app/components/dashboard/settings/settings-ui";
-import { Table, TableWrap, tableDateColumnClass } from "@/app/components/ui/Table";
+import { Table, Th, TableWrap, tableDateColumnClass } from "@/app/components/ui/Table";
 import {
   canResolveNeedsAttention,
   commissionDisplayState,
@@ -297,11 +297,11 @@ export function AffiliateDetailClient({ affiliate }: { affiliate: AffiliateDetai
             <Table>
               <thead>
                 <tr>
-                  <th>Organization</th>
-                  <th>Plan</th>
-                  <th>Status</th>
-                  <th className={tableDateColumnClass}>Attributed</th>
-                  <th>Needs attention</th>
+                  <Th>Organization</Th>
+                  <Th>Plan</Th>
+                  <Th>Status</Th>
+                  <Th className={tableDateColumnClass}>Attributed</Th>
+                  <Th>Needs attention</Th>
                 </tr>
               </thead>
               <tbody>
@@ -350,12 +350,12 @@ export function AffiliateDetailClient({ affiliate }: { affiliate: AffiliateDetai
             <Table>
               <thead>
                 <tr>
-                  <th>Invoice</th>
-                  <th>Organization</th>
-                  <th className="text-right">Amount</th>
-                  <th>State</th>
-                  <th className={tableDateColumnClass}>Paid by customer</th>
-                  <th className={tableDateColumnClass}>Payable from</th>
+                  <Th>Invoice</Th>
+                  <Th>Organization</Th>
+                  <Th className="text-right">Amount</Th>
+                  <Th>State</Th>
+                  <Th className={tableDateColumnClass}>Paid by customer</Th>
+                  <Th className={tableDateColumnClass}>Payable from</Th>
                 </tr>
               </thead>
               <tbody>
@@ -390,9 +390,9 @@ export function AffiliateDetailClient({ affiliate }: { affiliate: AffiliateDetai
             <Table>
               <thead>
                 <tr>
-                  <th className={tableDateColumnClass}>Paid on</th>
-                  <th className="text-right">Amount</th>
-                  <th>Reference</th>
+                  <Th className={tableDateColumnClass}>Paid on</Th>
+                  <Th className="text-right">Amount</Th>
+                  <Th>Reference</Th>
                 </tr>
               </thead>
               <tbody>
@@ -415,10 +415,10 @@ export function AffiliateDetailClient({ affiliate }: { affiliate: AffiliateDetai
             <Table>
               <thead>
                 <tr>
-                  <th className={tableDateColumnClass}>Created</th>
-                  <th className="text-right">Amount</th>
-                  <th>Reason</th>
-                  <th>Settled</th>
+                  <Th className={tableDateColumnClass}>Created</Th>
+                  <Th className="text-right">Amount</Th>
+                  <Th>Reason</Th>
+                  <Th>Settled</Th>
                 </tr>
               </thead>
               <tbody>

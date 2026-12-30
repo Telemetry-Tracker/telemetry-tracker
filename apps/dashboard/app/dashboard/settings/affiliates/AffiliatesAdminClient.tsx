@@ -12,7 +12,7 @@ import {
   SettingsInput,
   SettingsPill,
 } from "@/app/components/dashboard/settings/settings-ui";
-import { Table, TableWrap } from "@/app/components/ui/Table";
+import { Table, Th, TableWrap } from "@/app/components/ui/Table";
 import {
   AFFILIATE_APPLICATION_FILTERS,
   type AffiliateApplicationFilter,
@@ -207,15 +207,15 @@ function AffiliatesTable({ affiliates }: { affiliates: AffiliateListRow[] }) {
           <Table>
             <thead>
               <tr>
-                <th>Affiliate / code</th>
-                <th className="text-right">Referred</th>
-                <th className="text-right">Paying</th>
-                <th className="text-right">Pending</th>
-                <th className="text-right">Payable</th>
-                <th className="text-right">Paid</th>
-                <th>
+                <Th>Affiliate / code</Th>
+                <Th className="text-right">Referred</Th>
+                <Th className="text-right">Paying</Th>
+                <Th className="text-right">Pending</Th>
+                <Th className="text-right">Payable</Th>
+                <Th className="text-right">Paid</Th>
+                <Th>
                   <span className="sr-only">Actions</span>
-                </th>
+                </Th>
               </tr>
             </thead>
             <tbody>

@@ -11,7 +11,7 @@ import {
 } from "@/app/dashboard/actions";
 import { Section, SettingsAvatar, SettingsBtn, SettingsInput } from "@/app/components/dashboard/settings/settings-ui";
 import { toDashboardAvatarUrl } from "@/lib/avatar-url";
-import { Table, TableWrap, tableDateColumnClass } from "@/app/components/ui/Table";
+import { Table, Th, TableWrap, tableDateColumnClass } from "@/app/components/ui/Table";
 import { TimeAgo } from "@/app/components/TimeAgo";
 import { toast } from "sonner";
 
@@ -215,12 +215,12 @@ export function TeamMembersClient({
             <Table>
               <thead>
                 <tr>
-                  <th className="w-10" aria-label="Avatar" />
-                  <th>Email</th>
-                  <th className="hidden sm:table-cell">Name</th>
-                  <th>Role</th>
-                  <th className={tableDateColumnClass}>Joined</th>
-                  {canManageMembers ? <th className="w-24">Actions</th> : null}
+                  <Th className="w-10" aria-label="Avatar" />
+                  <Th>Email</Th>
+                  <Th className="hidden sm:table-cell">Name</Th>
+                  <Th>Role</Th>
+                  <Th className={tableDateColumnClass}>Joined</Th>
+                  {canManageMembers ? <Th className="w-24">Actions</Th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -295,10 +295,10 @@ export function TeamMembersClient({
               <Table>
                 <thead>
                   <tr>
-                    <th>Email</th>
-                    <th>Role</th>
-                    <th className={tableDateColumnClass}>Expires</th>
-                    <th className="w-24">Actions</th>
+                    <Th>Email</Th>
+                    <Th>Role</Th>
+                    <Th className={tableDateColumnClass}>Expires</Th>
+                    <Th className="w-24">Actions</Th>
                   </tr>
                 </thead>
                 <tbody>
