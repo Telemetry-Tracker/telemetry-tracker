@@ -54,7 +54,10 @@ export function IssueListItem({
           {environment ? <Badge>{environment}</Badge> : null}
           {resolved ? <ResolvedBadge /> : null}
         </div>
-        <p className="mt-1 line-clamp-1 break-all text-[14px] font-medium text-destructive">
+        <p
+          className="mt-1 line-clamp-1 break-all text-[14px] font-medium text-destructive"
+          title={message}
+        >
           {message}
         </p>
         {topStack ? (
@@ -90,7 +93,12 @@ export function OverviewListItem({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             {badges ? <div className="flex flex-wrap items-center gap-2">{badges}</div> : null}
-            <p className={`mt-0.5 line-clamp-1 break-all text-[13px] ${titleClassName}`}>{title}</p>
+            <p
+              className={`mt-0.5 line-clamp-1 break-all text-[13px] ${titleClassName}`}
+              title={title}
+            >
+              {title}
+            </p>
             <div className="mt-0.5 break-words text-[12px] text-muted-foreground">{meta}</div>
           </div>
         </div>
@@ -161,7 +169,11 @@ export function IssuesTable({
           {rows.map((row) => (
             <tr key={row.id}>
               <td className="max-w-xs sm:max-w-md">
-                <TableListLink href={hrefForRow(row)} className="line-clamp-2 text-destructive">
+                <TableListLink
+                  href={hrefForRow(row)}
+                  className="line-clamp-2 text-destructive"
+                  title={row.message}
+                >
                   {row.message}
                 </TableListLink>
               </td>
