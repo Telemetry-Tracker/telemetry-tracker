@@ -31,6 +31,12 @@ export function DashboardKeyboardShortcuts() {
   const close = useCallback(() => setOpen(false), []);
 
   useEffect(() => {
+    if (!isPending) return;
+    if (open) close();
+    if (awaitingGoto) setAwaitingGoto(false);
+  }, [awaitingGoto, close, isPending, open]);
+
+  useEffect(() => {
     if (!awaitingGoto) return;
     const timer = setTimeout(() => setAwaitingGoto(false), 1500);
     return () => clearTimeout(timer);

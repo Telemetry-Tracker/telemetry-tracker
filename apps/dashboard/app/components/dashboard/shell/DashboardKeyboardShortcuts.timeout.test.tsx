@@ -12,6 +12,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  navigation.isPending = false;
   cleanup();
   vi.useRealTimers();
   navigation.push.mockClear();
@@ -49,4 +50,27 @@ it("clears the timer when unmounted", () => {
 
   unmount();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("closes the Go to hint when navigation starts", () => {
+  const { rerender } = render(<DashboardKeyboardShortcuts />);
+  fireEvent.keyDown(window, { key: "g" });
+  expect(screen.queryByText(/Go to/)).not.toBeNull();
+
+  navigation.isPending = true;
+  rerender(<DashboardKeyboardShortcuts />);
+
+  expect(screen.queryByText(/Go to/)).toBeNull();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("closes the shortcuts dialog when navigation starts", () => {
+  const { rerender } = render(<DashboardKeyboardShortcuts />);
+  fireEvent.keyDown(window, { key: "?" });
+  expect(screen.queryByRole("dialog")).not.toBeNull();
+
+  navigation.isPending = true;
+  rerender(<DashboardKeyboardShortcuts />);
+
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
