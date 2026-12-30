@@ -167,12 +167,12 @@ export async function pruneCheckIns(tx: Tx, projectId: string, cutoff: Date, dry
     FROM "CheckIn" c JOIN "CheckInMonitor" m ON m.id = c.monitor_id WHERE m.project_id = ${projectId}`;
   let count: number;
   if (dryRun) {
-    const rows = await tx.$queryRaw<{ count: bigint }[]>`SELECT COUNT(*)::bigint AS count FROM (${ranked}) ranked WHERE received_at < ${cutoff} OR position > 1000`;
+    const rows = await tx.$queryRaw<{ count: bigint }[]>`SELECT COUNT(*)::bigint AS count FROM (${ranked}) ranked WHERE received_at < (${cutoff}::timestamptz AT TIME ZONE 'UTC') OR position > 1000`;
     count = Number(rows[0]?.count ?? 0);
   } else {
     // Delete inside PostgreSQL rather than materializing an unbounded list of
     // expired IDs in the retention process or exceeding its parameter limit.
-    count = await tx.$executeRaw`DELETE FROM "CheckIn" WHERE id IN (SELECT id FROM (${ranked}) ranked WHERE received_at < ${cutoff} OR position > 1000)`;
+    count = await tx.$executeRaw`DELETE FROM "CheckIn" WHERE id IN (SELECT id FROM (${ranked}) ranked WHERE received_at < (${cutoff}::timestamptz AT TIME ZONE 'UTC') OR position > 1000)`;
     await tx.checkInRun.deleteMany({ where: { monitor: { project_id: projectId }, OR: [{ finished_at: { lt: cutoff } }, { started_at: { lt: cutoff } }] } });
     await tx.checkInNotice.deleteMany({ where: { project_id: projectId, delivered_at: { not: null }, created_at: { lt: cutoff } } });
   }
