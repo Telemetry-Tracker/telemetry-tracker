@@ -5,10 +5,15 @@ import { ErrorsListToolbar } from "@/app/components/dashboard/ErrorsListToolbar"
 import { IssuesTable } from "@/app/components/dashboard/IssueList";
 import { AnalyticsListTableFrame } from "@/app/components/dashboard/AnalyticsListTableFrame";
 import { ListResultCount } from "@/app/components/dashboard/ListResultCount";
-import { EmptyState } from "@/app/components/EmptyState";
+import { AlertTriangle } from "lucide-react";
+import { EmptyState, EMPTY_STATE_SETUP_ACTIONS } from "@/app/components/EmptyState";
 import { ErrorState } from "@/app/components/ErrorState";
 import { Pagination } from "@/app/components/ui/Pagination";
-import { mergeListQuery } from "@/lib/list-filters-url";
+import {
+  buildClearFiltersHref,
+  hasActiveDateRangeFilter,
+  mergeListQuery,
+} from "@/lib/list-filters-url";
 import { buildErrorGroupDetailHref } from "@/lib/overview-scope-url";
 import type { ParsedTimeRange } from "@/lib/time-range";
 import { isUnselectedTimeRange } from "@/lib/time-range";
@@ -129,6 +134,15 @@ export function ErrorsClientListSection({
     [patchListQuery]
   );
 
+  const hasOtherFilters = Boolean(
+    appFilter || q || environment || platform || release || (status && status !== "all")
+  );
+  const hasDateRangeFilter = hasActiveDateRangeFilter(liveUrlParams);
+  const hasActiveFilters = hasOtherFilters || hasDateRangeFilter;
+  const clearFiltersHref = buildClearFiltersHref(path, liveUrlParams, {
+    resetDateRange: !hasOtherFilters && hasDateRangeFilter,
+  });
+
   return (
     <>
       <ErrorsListToolbar
@@ -188,11 +202,20 @@ export function ErrorsClientListSection({
           <ErrorState message={error instanceof Error ? error.message : String(error)} />
         ) : (
           <EmptyState
-            title="No errors recorded"
+            icon={<AlertTriangle className="h-5 w-5" aria-hidden="true" />}
+            headingAs="h2"
+            title={hasActiveFilters ? "No matching errors" : "No errors recorded yet"}
             message={
-              appFilter
-                ? `No error groups for "${appFilter}" with these filters.`
-                : "No error groups match these filters. Try another date range or clear filters."
+              hasActiveFilters
+                ? appFilter
+                  ? `No error groups for "${appFilter}" match the current filters. Try another date range or clear filters.`
+                  : "No error groups match the current filters. Try another date range or clear filters."
+                : "Connect an app and send telemetry with an SDK to track errors here. Works with both self-hosted and hosted cloud setups."
+            }
+            actions={
+              hasActiveFilters
+                ? [{ label: "Clear filters", href: clearFiltersHref, variant: "secondary" }]
+                : EMPTY_STATE_SETUP_ACTIONS
             }
           />
         )}

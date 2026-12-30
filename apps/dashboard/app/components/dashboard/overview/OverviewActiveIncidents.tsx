@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CheckCircle2 } from "lucide-react";
 import type { OverviewActiveIssue } from "@/lib/overview-api";
 import { DashboardPanel } from "@/app/components/dashboard/dashboard-ui";
 import { EmptyState } from "@/app/components/EmptyState";
@@ -25,6 +26,7 @@ export function OverviewActiveIncidents({ issues }: { issues: OverviewActiveIssu
       {issues.length === 0 ? (
         <div className="px-4 py-5">
           <EmptyState
+            icon={<CheckCircle2 className="h-5 w-5" aria-hidden="true" />}
             title="No open issues"
             message="Unresolved error groups with activity in this range will appear here."
           />

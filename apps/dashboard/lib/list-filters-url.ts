@@ -2,6 +2,7 @@ import {
   DEFAULT_DASHBOARD_TIME_RANGE,
   hasExplicitTimeRangeQuery,
   isUnselectedTimeRange,
+  tryParseCustomRelativeInput,
 } from "./time-range";
 
 /**
@@ -73,6 +74,57 @@ export function redirectHrefIfMissingTimeRange(
     from: null,
     to: null,
   });
+}
+
+/**
+ * True when URL params select a non-default date filter:
+ * - explicit absolute `from` / `to` (trimmed), or
+ * - a valid non-default preset/relative `range` token (e.g. `1h`, `7d`, `6h`, `2w`, `3m`).
+ *
+ * Bare `range=custom` without `from`/`to`, whitespace-only values, invalid tokens,
+ * open-ended `none`/`all`, and the default preset (normalized, e.g. `24h`/`24H`)
+ * return `false`.
+ */
+export function hasActiveDateRangeFilter(
+  params: { range?: string; from?: string; to?: string },
+  defaultKey: string = DEFAULT_DASHBOARD_TIME_RANGE
+): boolean {
+  if (params.from?.trim() || params.to?.trim()) {
+    return true;
+  }
+  const normalizedRange = tryParseCustomRelativeInput(params.range ?? "");
+  if (!normalizedRange) {
+    return false;
+  }
+  return normalizedRange !== defaultKey.trim().toLowerCase();
+}
+
+/**
+ * Build a "Clear filters" href that always includes an explicit time range so
+ * list pages do not hit `redirectHrefIfMissingTimeRange` on click.
+ */
+export function buildClearFiltersHref(
+  path: string,
+  current: Record<string, string>,
+  options?: { resetDateRange?: boolean; defaultKey?: string }
+): string {
+  const defaultKey = options?.defaultKey ?? DEFAULT_DASHBOARD_TIME_RANGE;
+  const range = current.range?.trim() || "";
+  const from = current.from?.trim() || "";
+  const to = current.to?.trim() || "";
+  if (!options?.resetDateRange) {
+    if (from || to) {
+      return mergeListQuery(path, {}, {
+        range: range || null,
+        from: from || null,
+        to: to || null,
+      });
+    }
+    if (range && range !== "custom") {
+      return mergeListQuery(path, {}, { range });
+    }
+  }
+  return mergeListQuery(path, {}, { range: defaultKey });
 }
 
 /**
