@@ -1,11 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { BRIEF_MAX_SNAPSHOT_BYTES, BRIEF_SCHEMA_VERSION } from "./brief-constants.js";
-import type { BriefSnapshotRequest } from "./brief-contracts.js";
+import { assert, describe, expect, it } from "vitest";
+import {
+  BRIEF_MAX_PROJECTS,
+  BRIEF_MAX_SNAPSHOT_BYTES,
+  BRIEF_MESSAGE_MAX_CHARS,
+  BRIEF_SCHEMA_VERSION,
+} from "./brief-constants.js";
+import { briefSnapshotRequestSchema, type BriefSnapshotRequest } from "./brief-contracts.js";
 import { enforceBriefSnapshotSizeLimits, snapshotByteLength } from "./brief-snapshot-size.js";
 
-const PROJECT_A = "a0000000-0000-4000-8000-000000000001";
-const PROJECT_B = "b0000000-0000-4000-8000-000000000002";
 const ORG_ID = "c0000000-0000-4000-8000-000000000003";
+
+function projectId(index: number) {
+  return `${String(index).padStart(8, "0")}-0000-4000-8000-000000000001`;
+}
 
 function candidate(message: string) {
   return {
@@ -57,90 +64,79 @@ function projectSnapshot(projectId: string, name: string, errors: number, events
   };
 }
 
-function oversizedSnapshot(): BriefSnapshotRequest {
-  const hugeMessage = "Error: " + "x".repeat(200_000);
+function snapshot(projects: BriefSnapshotRequest["projects"]): BriefSnapshotRequest {
   return {
     schemaVersion: BRIEF_SCHEMA_VERSION,
     requestId: "e0000000-0000-4000-8000-000000000005",
     generatedAt: "2026-07-14T12:00:00.000Z",
     organizationId: ORG_ID,
     viewer: {},
-    projects: Array.from({ length: 20 }, (_, i) => {
-      const id = `${String(i).padStart(8, "0")}-0000-4000-8000-000000000001`;
-      return {
-        ...projectSnapshot(id, `project-${i}`, 100 - i, 1000 - i),
-        errorGroups: {
-          firstSeenInWindow: Array.from({ length: 10 }, () => candidate(hugeMessage)),
-          byOccurrenceCount: Array.from({ length: 10 }, () => candidate(hugeMessage)),
-          byAbsoluteDelta: Array.from({ length: 10 }, () => candidate(hugeMessage)),
-        },
-      };
-    }),
+    projects,
   };
 }
 
 describe("enforceBriefSnapshotSizeLimits", () => {
   it("does not mutate the original snapshot", () => {
-    const original = {
-      schemaVersion: BRIEF_SCHEMA_VERSION,
-      requestId: "e0000000-0000-4000-8000-000000000005",
-      generatedAt: "2026-07-14T12:00:00.000Z",
-      organizationId: ORG_ID,
-      viewer: {},
-      projects: [projectSnapshot(PROJECT_A, "Alpha", 5, 50)],
-    };
+    const original = snapshot([projectSnapshot(projectId(0), "Alpha", 5, 50)]);
     const cloneBefore = structuredClone(original);
     const result = enforceBriefSnapshotSizeLimits(original);
     expect(original).toEqual(cloneBefore);
     expect(result.ok).toBe(true);
   });
 
-  it("returns a snapshot under the byte limit", () => {
-    const result = enforceBriefSnapshotSizeLimits(oversizedSnapshot());
-    if (result.ok) {
-      expect(result.meta.byteLength).toBeLessThanOrEqual(BRIEF_MAX_SNAPSHOT_BYTES);
-      expect(snapshotByteLength(result.snapshot)).toBeLessThanOrEqual(
-        BRIEF_MAX_SNAPSHOT_BYTES
-      );
-    } else {
-      expect(result.code).toBe("snapshot_too_large");
-    }
+  it("truncates oversized snapshots and reports the resulting byte length", () => {
+    const message = "x".repeat(BRIEF_MESSAGE_MAX_CHARS);
+    const projects = Array.from({ length: 20 }, (_, i) => {
+      return {
+        ...projectSnapshot(projectId(i), `project-${i}`, 100 - i, 1000 - i),
+        errorGroups: {
+          firstSeenInWindow: Array.from({ length: 10 }, () => candidate(message)),
+          byOccurrenceCount: Array.from({ length: 10 }, () => candidate(message)),
+          byAbsoluteDelta: Array.from({ length: 10 }, () => candidate(message)),
+        },
+      };
+    });
+    const original = snapshot(projects);
+    expect(snapshotByteLength(original)).toBeGreaterThan(BRIEF_MAX_SNAPSHOT_BYTES);
+
+    const result = enforceBriefSnapshotSizeLimits(original);
+    assert(result.ok);
+    expect(result.meta.truncated).toBe(true);
+    expect(result.meta.byteLength).toBe(snapshotByteLength(result.snapshot));
+    expect(result.meta.byteLength).toBeLessThanOrEqual(BRIEF_MAX_SNAPSHOT_BYTES);
   });
 
-  it("records dropped project IDs when projects are removed", () => {
-    const snapshot: BriefSnapshotRequest = {
-      schemaVersion: BRIEF_SCHEMA_VERSION,
-      requestId: "e0000000-0000-4000-8000-000000000005",
-      generatedAt: "2026-07-14T12:00:00.000Z",
-      organizationId: ORG_ID,
-      viewer: {},
-      projects: [
-        projectSnapshot(PROJECT_A, "Alpha", 1, 1),
-        projectSnapshot(PROJECT_B, "Beta", 100, 1000),
-      ],
-    };
-    const huge = "z".repeat(120_000);
-    for (const project of snapshot.projects) {
-      project.errorGroups.firstSeenInWindow = [candidate(huge)];
-      project.errorGroups.byOccurrenceCount = [candidate(huge)];
-      project.errorGroups.byAbsoluteDelta = [candidate(huge)];
-    }
+  it("records the lowest-activity project when shortening messages is insufficient", () => {
+    // Three-byte characters keep the payload over budget after the 100-character
+    // message cut, without exceeding any field's character limit.
+    const projects = Array.from({ length: BRIEF_MAX_PROJECTS }, (_, i) => {
+      const project = projectSnapshot(projectId(i), "界".repeat(64), i === 1 ? 1 : 100, 100);
+      return {
+        ...project,
+        projectName: "界".repeat(120),
+        errorGroups: {
+          ...project.errorGroups,
+          firstSeenInWindow: Array.from({ length: 3 }, () => ({
+            ...candidate("界".repeat(100)),
+            app: "界".repeat(64),
+            environment: "界".repeat(64),
+            release: "界".repeat(128),
+            occurrences: { count: 1_000_000, previous: 900_000 },
+            affectedUsersPct: { value: 25, previous: 20 },
+          })),
+        },
+      };
+    });
+    const original = briefSnapshotRequestSchema.parse(snapshot(projects));
+    const lowest = projectId(1);
 
-    const result = enforceBriefSnapshotSizeLimits(snapshot);
-    if (result.ok && result.meta.droppedProjectIds.length > 0) {
-      expect(result.meta.truncationSteps.some((step) => step.startsWith("dropped.project:"))).toBe(
-        true
-      );
-      expect(result.meta.droppedProjectIds).toContain(PROJECT_A);
-    } else if (!result.ok) {
-      expect(result.droppedProjectIds.length).toBeGreaterThanOrEqual(0);
-    }
-  });
-
-  it("never returns an oversized payload on success", () => {
-    const result = enforceBriefSnapshotSizeLimits(oversizedSnapshot());
-    if (result.ok) {
-      expect(result.meta.byteLength).toBeLessThanOrEqual(BRIEF_MAX_SNAPSHOT_BYTES);
-    }
+    const result = enforceBriefSnapshotSizeLimits(original);
+    assert(result.ok);
+    expect(result.meta.droppedProjectIds[0]).toBe(lowest);
+    expect(result.meta.truncationSteps).toContain(`dropped.project:${lowest}`);
+    expect(result.snapshot.projects.map((p) => p.projectId)).not.toContain(lowest);
+    expect(Buffer.byteLength(JSON.stringify(result.snapshot))).toBeLessThanOrEqual(
+      BRIEF_MAX_SNAPSHOT_BYTES
+    );
   });
 });
