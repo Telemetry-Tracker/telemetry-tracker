@@ -2,6 +2,8 @@
 
 Node.js integration: automatic reporting of `uncaughtException` and `unhandledRejection`, plus optional request middleware. Uses `@telemetry-tracker/core` under the hood; all payloads include anonymous id and SDK version (see [telemetry-core](sdk-core.md)).
 
+The SDK consumer runtime is separate from the server/repository Node policy. See [runtime compatibility](sdk-runtime-compatibility.md) for ESM and legacy CommonJS dynamic import.
+
 ## Install
 
 In a monorepo workspace:

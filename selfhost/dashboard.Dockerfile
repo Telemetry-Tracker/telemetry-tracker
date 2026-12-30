@@ -4,7 +4,7 @@
 # Production on Railway keeps using the repo-root Dockerfile; this one builds a Next.js
 # standalone server (traced node_modules only) and runs it as the unprivileged `node` user.
 
-ARG NODE_VERSION=20
+ARG NODE_VERSION=24
 FROM node:${NODE_VERSION}-slim AS build
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@9.15.9 --activate

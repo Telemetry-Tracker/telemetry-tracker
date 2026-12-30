@@ -25,8 +25,9 @@ Comment on an issue before opening a PR if you want to confirm scope.
 
 ## Prerequisites
 
-- **Node.js** 18+ supported; 20+ recommended.
-- **pnpm** 9 (see `package.json` / CI).
+- **Node.js** 22.13+ on 22.x, or 24.x / 26.x LTS; 24.x recommended. Use the latest security-patched release in the chosen line.
+- **pnpm** 9 (see `package.json` / CI). For Node 26, install the pinned pnpm version directly (e.g. `npm install --global pnpm@9.15.9`) if Corepack is unavailable.
+- SDK consumers have a separate [runtime compatibility policy](docs/sdk-runtime-compatibility.md).
 - **PostgreSQL** 16 for local development and for API integration tests.
 
 ## Quick start

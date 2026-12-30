@@ -106,7 +106,7 @@ Anwendungen senden Fehler, Ereignisse und Sitzungen über `@telemetry-tracker/*`
 
 Lokale Telemetry-Tracker-Installation in weniger als 5 Minuten.
 
-**Voraussetzungen:** Node.js 18+, pnpm 9, PostgreSQL 16 (oder Docker).
+**Voraussetzungen:** Node.js 22.13+ (22.x, 24.x oder 26.x; 24 empfohlen), pnpm 9, PostgreSQL 16 (oder Docker).
 
 ```bash
 git clone https://github.com/Telemetry-Tracker/telemetry-tracker.git

@@ -107,7 +107,7 @@ Les applications envoient les erreurs, événements et sessions à l'**API** via
 
 Faites fonctionner Telemetry Tracker localement en moins de 5 minutes.
 
-**Prérequis :** Node.js 18+, pnpm 9, PostgreSQL 16 (Docker fonctionne).
+**Prérequis :** Node.js 22.13+ (22.x, 24.x ou 26.x ; 24 recommandé), pnpm 9, PostgreSQL 16 (Docker fonctionne).
 
 ```bash
 git clone https://github.com/Telemetry-Tracker/telemetry-tracker.git

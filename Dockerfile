@@ -2,12 +2,12 @@
 # Railway dashboard service: Root Directory = empty, Build → Dockerfile path = this file. Do not use for API.
 # syntax = docker/dockerfile:1
 
-ARG NODE_VERSION=20
+ARG NODE_VERSION=24
 FROM node:${NODE_VERSION}-slim AS base
 
 WORKDIR /app
 
-# Pin pnpm 9 (matches CI / lockfile v9). pnpm 11+ requires Node 22+ and breaks on node:20-slim.
+# Pin pnpm 9 (matches CI / lockfile v9).
 RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 
 FROM base AS build

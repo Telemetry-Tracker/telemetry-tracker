@@ -138,6 +138,8 @@ Declared build args: `NEXT_PUBLIC_AFFILIATES_ENABLED`, `NEXT_PUBLIC_AFFILIATE_PR
 
 ## Build and run
 
+For source builds and host processes, use Node.js 22.13+ on 22.x, or 24.x / 26.x LTS (latest security patch, 24.x recommended) and pnpm 9. Docker image defaults to Node 24; Docker hosts do not need Node. See [SDK compatibility](docs/sdk-runtime-compatibility.md) for SDK consumers.
+
 From repo root:
 
 ```bash
@@ -168,7 +170,7 @@ pnpm --filter api exec prisma migrate deploy
 
 ### Running the API and dashboard in production
 
-- **The API does not load `apps/api/.env` by itself at startup.** Put its variables in the real process environment (systemd `EnvironmentFile=`, your process manager, or `node --env-file=.env dist/index.js` from `apps/api` on Node 20.6+). If `NODE_ENV=production` is only in `.env`, the API skips its migrate-before-listen step. Prisma loads the rest of `.env` later, so everything else looks fine and the skip is easy to miss. Run `pnpm --filter api exec prisma migrate deploy` before starting a new version either way.
+- **The API does not load `apps/api/.env` by itself at startup.** Put its variables in the real process environment (systemd `EnvironmentFile=`, your process manager, or `node --env-file=.env dist/index.js` from `apps/api` on a supported project Node version). If `NODE_ENV=production` is only in `.env`, the API skips its migrate-before-listen step. Prisma loads the rest of `.env` later, so everything else looks fine and the skip is easy to miss. Run `pnpm --filter api exec prisma migrate deploy` before starting a new version either way.
 - `pnpm --filter api start` and `pnpm --filter dashboard start` keep a `pnpm` process running next to each server (about 106 MiB RSS each, measured below). Under a process manager, start the servers directly instead: `node --env-file=.env dist/index.js` in `apps/api`, and `./node_modules/.bin/next start` in `apps/dashboard` (Next.js reads the dashboard `.env` itself).
 
 ### Requirements and resource usage (measured, Node processes)
