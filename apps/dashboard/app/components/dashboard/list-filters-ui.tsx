@@ -97,7 +97,7 @@ export function FilterSegmentItem({
   return (
     <label className="relative cursor-pointer">
       <input type="radio" className="peer sr-only" {...props} />
-      <span className="flex h-9 items-center px-3 text-[13px] text-muted-foreground transition-colors hover:bg-surface/60 peer-checked:bg-muted peer-checked:text-foreground peer-focus-visible:outline-none">
+      <span className="flex h-9 items-center px-3 text-[13px] text-muted-foreground transition-colors hover:bg-surface/60 peer-checked:bg-muted peer-checked:text-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-ring">
         {children}
       </span>
     </label>
