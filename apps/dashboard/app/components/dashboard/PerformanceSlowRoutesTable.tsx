@@ -5,7 +5,7 @@ import {
 } from "@/app/components/dashboard/analytics-ui";
 import { EmptyState } from "@/app/components/EmptyState";
 import { Pagination } from "@/app/components/ui/Pagination";
-import { Table } from "@/app/components/ui/Table";
+import { Table, Th } from "@/app/components/ui/Table";
 import { formatPct } from "@/lib/overview-format";
 import {
   buildSlowRouteEventsHref,
@@ -70,12 +70,12 @@ export function PerformanceSlowRoutesTable({
             <Table>
               <thead>
                 <tr>
-                  <th>Method</th>
-                  <th>URL / path</th>
-                  <th className="text-right">Count</th>
-                  <th className="hidden sm:table-cell text-right">p50</th>
-                  <th className="text-right">p95</th>
-                  <th className="text-right">Error rate</th>
+                  <Th>Method</Th>
+                  <Th>URL / path</Th>
+                  <Th className="text-right">Count</Th>
+                  <Th className="hidden sm:table-cell text-right">p50</Th>
+                  <Th className="text-right">p95</Th>
+                  <Th className="text-right">Error rate</Th>
                 </tr>
               </thead>
               <tbody>

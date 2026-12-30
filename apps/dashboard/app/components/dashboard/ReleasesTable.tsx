@@ -2,6 +2,7 @@ import Link from "next/link";
 import { TimeAgo } from "@/app/components/TimeAgo";
 import {
   Table,
+  Th,
   TableWrap,
   tableDateColumnClass,
 } from "@/app/components/ui/Table";
@@ -95,16 +96,16 @@ export function ReleasesTable({
       <Table>
         <thead>
           <tr>
-            <th>Release</th>
-            <th className={tableDateColumnClass}>First seen</th>
-            <th className={`hidden md:table-cell ${tableDateColumnClass}`}>Last seen</th>
-            <th className="text-right">Sessions</th>
-            <th className="hidden sm:table-cell text-right">Users</th>
-            <th className="hidden lg:table-cell text-right">Events</th>
-            <th className="text-right">Errors</th>
-            <th className="text-right">Error rate</th>
-            <th className="text-right">Adoption</th>
-            <th className="hidden sm:table-cell">Open</th>
+            <Th>Release</Th>
+            <Th className={tableDateColumnClass}>First seen</Th>
+            <Th className={`hidden md:table-cell ${tableDateColumnClass}`}>Last seen</Th>
+            <Th className="text-right">Sessions</Th>
+            <Th className="hidden sm:table-cell text-right">Users</Th>
+            <Th className="hidden lg:table-cell text-right">Events</Th>
+            <Th className="text-right">Errors</Th>
+            <Th className="text-right">Error rate</Th>
+            <Th className="text-right">Adoption</Th>
+            <Th className="hidden sm:table-cell">Open</Th>
           </tr>
         </thead>
         <tbody>

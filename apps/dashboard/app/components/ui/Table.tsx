@@ -36,6 +36,10 @@ export function Table({
   return <table className={cn(tableClass, className)}>{children}</table>;
 }
 
+export function Th({ scope = "col", ...props }: ComponentPropsWithoutRef<"th">) {
+  return <th scope={scope} {...props} />;
+}
+
 export type TableListLinkProps = ComponentPropsWithoutRef<typeof Link>;
 
 export function TableListLink({ className, ...props }: TableListLinkProps) {
