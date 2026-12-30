@@ -61,9 +61,9 @@ RUN pnpm --filter @telemetry-tracker/core build && \
     pnpm --filter dashboard build && \
     rm -rf apps/dashboard/.next/cache
 
-FROM gcr.io/distroless/cc-debian13:nonroot AS runner
-# Keep the release ABI and exclude build-only tooling and system utilities.
-COPY --from=build /usr/local/bin/node /usr/local/bin/node
+FROM runtime-base AS runner
+# Runtime excludes Node package managers and build toolchain.
+RUN set -eux; ! command -v npm; ! command -v pnpm; ! command -v corepack
 ENV HOME=/tmp
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
