@@ -11,6 +11,11 @@ Contributors: add user-facing changes under **[Unreleased]** in your PR to `deve
 
 ## [Unreleased]
 
+### Fixed
+
+- **Retention sweep**: bound deletion transactions to at most 500 eligible rows, retain original per-plan cutoffs and stale-open-session grace, revalidate the active project and plan before each transaction, and report committed work if a later batch fails so the next run can safely resume. No transaction timeout increase.
+- **Session retention**: prune stale open sessions (`ended_at = null`) whose session start time (`started_at`, not last activity) is older than `retentionDays + 7` days while retaining open sessions started within the window. ([#69](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/69))
+
 ---
 
 ## [1.22.43] - 2026-12-24

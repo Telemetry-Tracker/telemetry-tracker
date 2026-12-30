@@ -1,0 +1,38 @@
+name: Isolated retention worker validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - apps/api/src/jobs/retention.ts
+      - apps/api/src/jobs/retention.test.ts
+      - apps/api/src/retention.integration.test.ts
+      - apps/api/src/lib/checkins.ts
+      - scripts/retention-validation/**
+      - .github/workflows/retention-runtime-ci.yml
+permissions:
+  contents: read
+concurrency:
+  group: retention-worker-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  isolated-retention:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Validate generic worker with an isolated synthetic database
+        id: worker
+        run: bash scripts/retention-validation/validate-retention-runtime.sh
+      - name: Scan worker without emitting raw findings or saving scan artifacts
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          image-ref: ${{ steps.worker.outputs.image }}
+          format: json
+          output: ${{ runner.temp }}/retention-scan.json
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false

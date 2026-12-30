@@ -11,14 +11,31 @@
 
 # Matches production (railway ssh api: node -v = v22.23.3, 2026-10-09).
 # Matches production Railpack runtime (railway ssh api: node -v = v22.23.3, 2026-10-09).
-ARG NODE_VERSION=22
-FROM node:${NODE_VERSION}-trixie-slim AS base
-# Prisma needs OpenSSL at generate time and at runtime.
-RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y openssl ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
-# Pin pnpm to the root package.json `packageManager` (pnpm@9.15.9).
-RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+# Runtime packages are installed from the signed Rocky Linux repositories.
+# Use multi-architecture indexes to preserve native builds; compile native
+# dependencies against the same ABI as the final runtime.
+ARG NODE_VERSION=22.24.0
+ARG NODE_IMAGE=node:22.24.0-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298
+FROM ${NODE_IMAGE} AS node-dist
+FROM rockylinux/rockylinux:10-minimal@sha256:f819149e93579b96a7e2fb7286dae4756173de68aafcc78e7e659650c6867b7b AS runtime-base
+RUN set -eux; \
+    if command -v microdnf >/dev/null; then pm=microdnf; else pm=dnf; fi; \
+    "$pm" -y --setopt=install_weak_deps=0 upgrade; \
+    "$pm" -y --setopt=install_weak_deps=0 install ca-certificates openssl libgcc libstdc++ tzdata zlib-ng-compat; \
+    for pkg in glibc glibc-common glibc-minimal-langpack; do \
+      v="$(rpm -q --qf '%{VERSION}-%{RELEASE}' "$pkg")"; \
+      test "$(rpm --eval "%{lua:print(rpm.vercmp('$v','2.39-147.el10_3.3'))}")" -ge 0; \
+    done; \
+    "$pm" clean all
+COPY --from=node-dist /usr/local/bin/node /usr/local/bin/node
+ARG NODE_VERSION
+RUN test "$(node --version)" = "v${NODE_VERSION}" && openssl version && test -s /etc/pki/tls/certs/ca-bundle.crt
+ENV SSL_CERT_FILE=/etc/pki/tls/certs/ca-bundle.crt
+
+FROM runtime-base AS base
+COPY --from=node-dist /usr/local/lib/node_modules/corepack /usr/local/lib/node_modules/corepack
+RUN ln -s /usr/local/lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
+    corepack enable && corepack prepare pnpm@9.15.9 --activate
 WORKDIR /repo
 
 FROM base AS build
@@ -33,13 +50,18 @@ RUN pnpm --filter api build
 RUN pnpm --filter api deploy --prod /out && \
     cd /out && node node_modules/prisma/build/index.js generate
 
-FROM gcr.io/distroless/cc-debian13:nonroot AS runner
-# Keep the release ABI and exclude build-only tooling and system utilities.
-COPY --from=base /usr/local/bin/node /usr/local/bin/node
+RUN case "$(uname -m)" in x86_64) target=rhel-openssl-3.0.x;; aarch64) target=linux-arm64-openssl-3.0.x;; *) echo 'Unsupported Prisma architecture'; exit 1;; esac; \
+    test -n "$(find /out/node_modules -name "libquery_engine-$target.so.node" -print -quit)" && \
+    test -n "$(find /out/node_modules -name "schema-engine-$target" -print -quit)"
+
+FROM runtime-base AS runner
+# Runtime excludes Node package managers and build toolchain.
+RUN set -eux; ! command -v npm; ! command -v pnpm; ! command -v corepack
 ENV HOME=/tmp
 ENV NODE_ENV=production
 WORKDIR /app
-COPY --from=build /out /app
+COPY --from=build --chown=0:1000 /out /app
+RUN chmod -R g+rX /app
 USER 1000:1000
 # Railway sets PORT (8080); the API defaults to 3001 when unset.
 EXPOSE 8080
