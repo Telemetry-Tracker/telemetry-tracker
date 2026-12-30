@@ -5,7 +5,7 @@ import {
 } from "@/app/components/dashboard/analytics-ui";
 import { EmptyState } from "@/app/components/EmptyState";
 import { Pagination } from "@/app/components/ui/Pagination";
-import { Table } from "@/app/components/ui/Table";
+import { Table, Th } from "@/app/components/ui/Table";
 import {
   buildSlowPageWebVitalEventsHref,
   scopeForPerformanceEventsDrillDown,
@@ -74,10 +74,10 @@ export function PerformanceSlowPagesTable({
             <Table>
               <thead>
                 <tr>
-                  <th>Page / path</th>
-                  <th className="text-right">LCP p75</th>
-                  <th className="hidden sm:table-cell text-right">CLS</th>
-                  <th className="text-right">Samples</th>
+                  <Th>Page / path</Th>
+                  <Th className="text-right">LCP p75</Th>
+                  <Th className="hidden sm:table-cell text-right">CLS</Th>
+                  <Th className="text-right">Samples</Th>
                 </tr>
               </thead>
               <tbody>

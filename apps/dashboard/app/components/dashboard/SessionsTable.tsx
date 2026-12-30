@@ -3,6 +3,7 @@ import { Badge } from "@/app/components/Badge";
 import { SessionStatusBadge } from "@/app/components/dashboard/analytics-ui";
 import {
   Table,
+  Th,
   TableListLink,
   TableViewLink,
   TableWrap,
@@ -132,17 +133,17 @@ export function SessionsTable({
       <Table>
         <thead>
           <tr>
-            <th>User</th>
-            <th className="hidden md:table-cell">Country</th>
-            <th className="hidden lg:table-cell">Platform</th>
-            <th className="hidden lg:table-cell">Device</th>
-            <th>Duration</th>
-            <th className="hidden sm:table-cell text-right">Pages / Events</th>
-            <th className={tableDateColumnClass}>Started</th>
-            <th className="hidden md:table-cell">Status</th>
-            <th className="hidden sm:table-cell" aria-hidden>
+            <Th>User</Th>
+            <Th className="hidden md:table-cell">Country</Th>
+            <Th className="hidden lg:table-cell">Platform</Th>
+            <Th className="hidden lg:table-cell">Device</Th>
+            <Th>Duration</Th>
+            <Th className="hidden sm:table-cell text-right">Pages / Events</Th>
+            <Th className={tableDateColumnClass}>Started</Th>
+            <Th className="hidden md:table-cell">Status</Th>
+            <Th className="hidden sm:table-cell" aria-hidden>
               View
-            </th>
+            </Th>
           </tr>
         </thead>
         <tbody>

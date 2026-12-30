@@ -14,7 +14,7 @@ import {
   SettingsInput,
   SettingsPill,
 } from "@/app/components/dashboard/settings/settings-ui";
-import { Table, TableWrap, tableDateColumnClass } from "@/app/components/ui/Table";
+import { Table, Th, TableWrap, tableDateColumnClass } from "@/app/components/ui/Table";
 import { TimeAgo } from "@/app/components/TimeAgo";
 import { toast } from "sonner";
 import { HOSTED_API_URL } from "@/lib/hosted-cloud";
@@ -217,13 +217,13 @@ export function ApiKeysClient({ keys }: { keys: ApiKeyRow[] }) {
             <Table>
               <thead>
                 <tr>
-                  <th>Label</th>
-                  <th className="hidden md:table-cell">Allowed app</th>
-                  <th className="hidden lg:table-cell">Public id</th>
-                  <th className={tableDateColumnClass}>Created</th>
-                  <th className={`hidden sm:table-cell ${tableDateColumnClass}`}>Last used</th>
-                  <th>Status</th>
-                  <th aria-label="Actions" />
+                  <Th>Label</Th>
+                  <Th className="hidden md:table-cell">Allowed app</Th>
+                  <Th className="hidden lg:table-cell">Public id</Th>
+                  <Th className={tableDateColumnClass}>Created</Th>
+                  <Th className={`hidden sm:table-cell ${tableDateColumnClass}`}>Last used</Th>
+                  <Th>Status</Th>
+                  <Th aria-label="Actions" />
                 </tr>
               </thead>
               <tbody>
