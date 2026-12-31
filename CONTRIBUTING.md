@@ -25,7 +25,7 @@ Comment on an issue before opening a PR if you want to confirm scope.
 
 ## Prerequisites
 
-- **Node.js** 18+ supported; 20+ recommended.
+- **Node.js** 20+ for the repository apps and tooling (root `engines` and CI). The published SDK packages support Node.js 18+ for ESM and CommonJS `await import()`; synchronous `require()` needs Node.js 20.19+ or 22.12+.
 - **pnpm** 9 (see `package.json` / CI).
 - **PostgreSQL** 16 for local development and for API integration tests.
 

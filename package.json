@@ -15,6 +15,7 @@
     "publish:packages": "pnpm run build && node scripts/publish-packages.mjs",
     "publish:dry": "pnpm run build && node scripts/publish-packages.mjs --dry-run",
     "test:publish-guards": "node --test scripts/lib/publish-guards.test.mjs",
+    "test:sdk-consumers": "node scripts/test-sdk-consumer.mjs",
     "sdk:sizes": "node scripts/measure-sdk-sizes.mjs"
   },
   "devDependencies": {
