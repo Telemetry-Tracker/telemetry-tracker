@@ -1,3 +1,4 @@
+import { PRODUCT_DESCRIPTION } from "@/lib/product-positioning";
 import Link from "next/link";
 import { HeroDashboardScreenshot } from "@/app/components/marketing/HeroDashboardScreenshot";
 import { MarketingNavLink } from "@/app/components/marketing/MarketingNavLink";
@@ -45,9 +46,8 @@ export function Hero({ isAuthenticated = false }: { isAuthenticated?: boolean })
         </h1>
 
         <p className="mx-auto mt-6 max-w-xl text-balance text-base text-muted-foreground sm:text-lg">
-          Catch and investigate application errors from Next.js, React, Node.js, and React Native.
-          Grouped issues, symbolicated stacks when you upload source maps — without a large
-          observability stack.
+          {PRODUCT_DESCRIPTION} Group errors, read source-mapped stacks, and understand
+          activity across Next.js, React, Node.js and React Native.
         </p>
 
         <div className="mt-9 flex flex-wrap items-center justify-center gap-2">

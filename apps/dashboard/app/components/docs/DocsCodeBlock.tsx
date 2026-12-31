@@ -30,10 +30,14 @@ export function DocsCodeBlock({
         <button
           type="button"
           onClick={copy}
+          aria-label="Copy code"
           className="font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground"
         >
           {copied ? "Copied" : "Copy"}
         </button>
+      </div>
+      <div className="sr-only" aria-live="polite">
+        {copied ? "Copied" : ""}
       </div>
       <pre className="code-scroll p-4 font-mono text-[13px] leading-relaxed text-foreground/90">
         <code>{children}</code>

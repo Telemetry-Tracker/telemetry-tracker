@@ -3,6 +3,7 @@ import { TimeAgo } from "@/app/components/TimeAgo";
 import { MiniSparkline, type SparklinePoint } from "@/app/components/dashboard/MiniSparkline";
 import {
   Table,
+  Th,
   TableListLink,
   TableViewLink,
   TableWrap,
@@ -51,21 +52,21 @@ export function EventsTable({
       <Table>
         <thead>
           <tr>
-            <th>Event name</th>
-            <th className="hidden md:table-cell">Kind</th>
-            <th className="hidden md:table-cell">App</th>
-            <th className="hidden lg:table-cell">Environment</th>
-            <th className="hidden lg:table-cell">Platform</th>
-            <th className="hidden md:table-cell">Release</th>
-            <th className="hidden md:table-cell text-right">Users</th>
-            <th className="hidden lg:table-cell text-right">Trend</th>
-            <th className="text-right">Count</th>
-            <th className="hidden sm:table-cell text-right">Share</th>
-            <th className={tableDateColumnClass}>First seen</th>
-            <th className={tableDateColumnClass}>Last seen</th>
-            <th className="hidden sm:table-cell" aria-hidden>
+            <Th>Event name</Th>
+            <Th className="hidden md:table-cell">Kind</Th>
+            <Th className="hidden md:table-cell">App</Th>
+            <Th className="hidden lg:table-cell">Environment</Th>
+            <Th className="hidden lg:table-cell">Platform</Th>
+            <Th className="hidden md:table-cell">Release</Th>
+            <Th className="hidden md:table-cell text-right">Users</Th>
+            <Th className="hidden lg:table-cell text-right">Trend</Th>
+            <Th className="text-right">Count</Th>
+            <Th className="hidden sm:table-cell text-right">Share</Th>
+            <Th className={tableDateColumnClass}>First seen</Th>
+            <Th className={tableDateColumnClass}>Last seen</Th>
+            <Th className="hidden sm:table-cell" aria-hidden>
               View
-            </th>
+            </Th>
           </tr>
         </thead>
         <tbody>

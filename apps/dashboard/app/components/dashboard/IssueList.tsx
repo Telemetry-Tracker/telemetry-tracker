@@ -11,6 +11,7 @@ import { ERROR_TYPE_CHART_COLORS } from "@/app/components/dashboard/ErrorsStacke
 import { MiniSparkline, type SparklinePoint } from "@/app/components/dashboard/MiniSparkline";
 import {
   Table,
+  Th,
   TableListLink,
   TableViewLink,
   TableWrap,
@@ -140,20 +141,20 @@ export function IssuesTable({
       <Table>
         <thead>
           <tr>
-            <th>Error</th>
-            <th className="hidden md:table-cell">Type</th>
-            <th className="hidden md:table-cell">App</th>
-            <th className="hidden lg:table-cell">Environment</th>
-            <th className="hidden lg:table-cell">Release</th>
-            <th className="hidden sm:table-cell">Status</th>
-            <th className="hidden lg:table-cell text-right">Trend</th>
-            <th className="text-right">Count</th>
-            <th className="hidden md:table-cell text-right">Users</th>
-            <th className="hidden md:table-cell text-right">Sessions</th>
-            <th className={tableDateColumnClass}>Last seen</th>
-            <th className="hidden sm:table-cell" aria-hidden>
+            <Th>Error</Th>
+            <Th className="hidden md:table-cell">Type</Th>
+            <Th className="hidden md:table-cell">App</Th>
+            <Th className="hidden lg:table-cell">Environment</Th>
+            <Th className="hidden lg:table-cell">Release</Th>
+            <Th className="hidden sm:table-cell">Status</Th>
+            <Th className="hidden lg:table-cell text-right">Trend</Th>
+            <Th className="text-right">Count</Th>
+            <Th className="hidden md:table-cell text-right">Users</Th>
+            <Th className="hidden md:table-cell text-right">Sessions</Th>
+            <Th className={tableDateColumnClass}>Last seen</Th>
+            <Th className="hidden sm:table-cell" aria-hidden>
               View
-            </th>
+            </Th>
           </tr>
         </thead>
         <tbody>

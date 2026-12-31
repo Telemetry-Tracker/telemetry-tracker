@@ -1,3 +1,4 @@
+import { PRODUCT_META_DESCRIPTION } from "@/lib/product-positioning";
 import type { Metadata } from "next";
 import { Nav } from "@/app/components/marketing/nav";
 import { Hero } from "@/app/components/marketing/hero";
@@ -14,8 +15,7 @@ import { metadataBaseOrFallback } from "@/lib/site-url";
 import { getDashboardSessionId } from "@/lib/dashboard-project";
 
 const homeTitle = "Free Error Tracking for Side Projects | Telemetry Tracker";
-const homeDescription =
-  "Free error tracking for side projects. No credit card. Install a Next.js, React, Node.js, or React Native SDK and see your first error in minutes. Open source and self-hostable.";
+const homeDescription = PRODUCT_META_DESCRIPTION;
 
 export function generateMetadata(): Metadata {
   const origin = metadataBaseOrFallback().origin;
