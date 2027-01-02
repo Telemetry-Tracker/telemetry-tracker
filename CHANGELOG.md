@@ -18,6 +18,7 @@ Contributors: add user-facing changes under **[Unreleased]** in your PR to `deve
 
 ### Fixed
 
+- **`@telemetry-tracker/next` 1.3.4 (unpublished)**: `TelemetryProvider` no longer shuts the SDK down when it unmounts, so render crashes that show Next.js's "This page couldn't load" screen are reported. Apps that unmount the provider to stop tracking must now call `shutdown()`; the dashboard does this when you leave `/dashboard`. `/docs/nextjs` and `/monitoring/nextjs` recommend `instrumentation-client.ts` on Next.js 15.3+. ([#932](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/932))
 - **Dashboard tables**: column headers now have `scope="col"` so screen readers can link them to their cells. ([#368])
 
 ---

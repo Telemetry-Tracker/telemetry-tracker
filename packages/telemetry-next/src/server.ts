@@ -87,7 +87,7 @@ export type RequestErrorContext = {
     | "server-rendering";
 };
 
-export const SERVER_SDK_VERSION = "1.3.3";
+export const SERVER_SDK_VERSION = "1.3.4";
 
 export type ServerErrorPayload = {
   app: string;

@@ -48,13 +48,18 @@ export class TelemetryErrorBoundary extends React.Component {
         return this.props.children;
     }
 }
+/**
+ * Starts the SDK on mount. It keeps running after the provider unmounts: when a render crash
+ * replaces the page, React unmounts the provider before the browser reports the error.
+ * Call `shutdown()` to stop it.
+ */
 export function TelemetryProvider({ config, children, }) {
     // Layout effect so init/session exist before child useEffects (e.g. useTrackPage).
     React.useLayoutEffect(() => {
-        init(config);
-        return () => {
+        // Send queued events and end the session under the old config before it is replaced.
+        if (initialized)
             shutdown();
-        };
+        init(config);
     }, [config.ingestUrl, config.app]);
     return _jsx(_Fragment, { children: children });
 }
