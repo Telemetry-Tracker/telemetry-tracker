@@ -20,6 +20,8 @@ Contributors: add user-facing changes under **[Unreleased]** in your PR to `deve
 
 - **Dashboard tables**: column headers now have `scope="col"` so screen readers can link them to their cells. ([#368])
 
+- **Dashboard tables**: check-ins, audit log, notifications and source maps column headers now have `scope="col"`. ([#1077](https://github.com/Telemetry-Tracker/telemetry-tracker/issues/1077))
+
 ---
 
 ## [1.22.42] - 2026-12-11
