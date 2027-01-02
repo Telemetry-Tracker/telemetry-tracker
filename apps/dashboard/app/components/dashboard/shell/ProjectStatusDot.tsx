@@ -26,7 +26,8 @@ export function ProjectStatusDot({
     <span
       className={cn("h-1.5 w-1.5 shrink-0 rounded-full", STATUS_DOT[status], className)}
       title={STATUS_LABEL[status]}
-      aria-hidden
+      role="img"
+      aria-label={STATUS_LABEL[status]}
     />
   );
 }

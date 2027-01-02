@@ -23,7 +23,7 @@ import { useDashboardNavigation } from "@/lib/use-dashboard-navigation";
 import { cn } from "@/lib/utils";
 import { DashboardPopover, ShellKbd } from "./DashboardPopover";
 import { NavPickerSection } from "./NavPickerSection";
-import { ProjectStatusDot } from "./ProjectStatusDot";
+import { ProjectStatusDot, projectStatusLabel } from "./ProjectStatusDot";
 import { NavPickerLabel, NavPickerTrigger } from "./shell-primitives";
 
 const IDLE_STATUS: ProjectNavHealthStatus = "idle";
@@ -140,7 +140,7 @@ export function TopNavAppSwitcher({
         <NavPickerTrigger
           onClick={toggle}
           aria-expanded={isOpen}
-          aria-label="App"
+          aria-label={`App: ${displayApp}, ${projectStatusLabel(triggerStatus)}`}
           aria-busy={isPending ? "true" : undefined}
           disabled={isPending}
           className={cn("max-w-[6.25rem] min-[375px]:max-w-[8rem] sm:max-w-[11rem]", isPending && "opacity-80")}
@@ -241,10 +241,10 @@ export function TopNavAppSwitcher({
             ) : null}
 
             {apps.length > 0 &&
-            !showAllAppsRow &&
-            sections.pinned.length === 0 &&
-            sections.recent.length === 0 &&
-            sections.all.length === 0 ? (
+              !showAllAppsRow &&
+              sections.pinned.length === 0 &&
+              sections.recent.length === 0 &&
+              sections.all.length === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-muted-foreground">
                 No apps match.
               </p>

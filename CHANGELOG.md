@@ -20,6 +20,8 @@ Contributors: add user-facing changes under **[Unreleased]** in your PR to `deve
 
 - **Dashboard tables**: column headers now have `scope="col"` so screen readers can link them to their cells. ([#368])
 
+- **Project status dot**: screen readers now announce the health status. ([#366])
+
 ---
 
 ## [1.22.42] - 2026-12-11
