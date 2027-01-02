@@ -25,6 +25,7 @@ import {
   type NotificationDigest,
   type NotificationPreferences,
 } from "@/lib/notification-preferences-shared";
+import { Th } from "@/app/components/ui/Table";
 
 const CHANNELS: { id: NotificationChannel; label: string; desc: string; disabled?: boolean }[] = [
   { id: "inapp", label: "In-app", desc: "Notification center bell" },
@@ -161,11 +162,11 @@ export function NotificationsSettingsClient({
             <table className="min-w-full text-[13px]">
               <thead>
                 <tr className="border-b border-border text-left text-[11px] uppercase tracking-wider text-muted-foreground">
-                  <th className="px-2 py-2">Category</th>
+                  <Th className="px-2 py-2">Category</Th>
                   {CHANNELS.map((c) => (
-                    <th key={c.id} className="px-2 py-2 text-center">
+                    <Th key={c.id} className="px-2 py-2 text-center">
                       {c.label}
-                    </th>
+                    </Th>
                   ))}
                 </tr>
               </thead>

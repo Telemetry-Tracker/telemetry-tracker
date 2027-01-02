@@ -2,6 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { checkInAction } from "./actions";
+import { Th } from "@/app/components/ui/Table";
 
 type Config = {
   name: string; schedule_type: "INTERVAL" | "CRON"; interval_seconds: number | null;
@@ -68,7 +69,7 @@ export function CheckInsClient({ initial }: { initial: Data }) {
       <div className="flex items-end gap-2"><button className={buttonClass} disabled={busy}>Save</button><button type="button" className={buttonClass} onClick={() => setForm(false)}>Cancel</button></div>
     </form>}
     {!data.monitors.length && <p>No monitors yet. New monitors start detecting misses after their first check-in.</p>}
-    <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Name", "Status", "Schedule", "Last check-in", "Next expected", "Actions"].map(h => <th className="p-3" key={h}>{h}</th>)}</tr></thead><tbody>
+    <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Name", "Status", "Schedule", "Last check-in", "Next expected", "Actions"].map(h => <Th className="p-3" key={h}>{h}</Th>)}</tr></thead><tbody>
       {data.monitors.map(m => <tr key={m.id} className="border-t border-border"><td className="p-3">{m.name}</td><td className="p-3">{m.status}</td><td className="p-3">{m.schedule_type === "CRON" ? `${m.cron_expr} (${m.timezone})` : `Every ${m.interval_seconds} seconds`}</td><td className="p-3">{date(m.last_ping_at)}</td><td className="p-3">{date(m.next_due_at)}</td><td className="flex flex-wrap gap-2 p-3">
         <button className={buttonClass} disabled={busy} onClick={() => run(async () => { const result = await checkInAction("GET", m.id, "checkins"); setHistory({ name: m.name, rows: result.checkins }); })}>History</button>
         {data.canEdit && <><button className={buttonClass} onClick={() => showUrl(m)}>URL</button><button className={buttonClass} disabled={busy} onClick={() => run(() => openForm(m))}>Edit</button>

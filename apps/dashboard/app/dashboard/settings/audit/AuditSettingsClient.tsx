@@ -11,6 +11,7 @@ import { EmptyState } from "@/app/components/EmptyState";
 import { Section, SettingsBtn, SettingsPill } from "@/app/components/dashboard/settings/settings-ui";
 import type { AuditLogEvent } from "@/lib/audit-log";
 import { formatAbsoluteTime } from "@/lib/format-time";
+import { Th } from "@/app/components/ui/Table";
 
 export function AuditSettingsClient({
   organizationId,
@@ -57,10 +58,10 @@ export function AuditSettingsClient({
                 <table className="min-w-full text-[13px]">
                   <thead>
                     <tr className="border-b border-border text-left text-[11px] uppercase tracking-wider text-muted-foreground">
-                      <th className="px-2 py-2">Time</th>
-                      <th className="px-2 py-2">Actor</th>
-                      <th className="px-2 py-2">Action</th>
-                      <th className="px-2 py-2">Target</th>
+                      <Th className="px-2 py-2">Time</Th>
+                      <Th className="px-2 py-2">Actor</Th>
+                      <Th className="px-2 py-2">Action</Th>
+                      <Th className="px-2 py-2">Target</Th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">

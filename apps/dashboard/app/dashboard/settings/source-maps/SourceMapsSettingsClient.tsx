@@ -10,6 +10,7 @@ import {
 import { EmptyState } from "@/app/components/EmptyState";
 import { ErrorState } from "@/app/components/ErrorState";
 import { Field } from "@/app/components/dashboard/settings/settings-ui";
+import { Th } from "@/app/components/ui/Table";
 
 type ArtifactRow = SourceMapArtifactSummaryRow;
 
@@ -136,10 +137,10 @@ export function SourceMapsSettingsClient({
           <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="border-b border-border bg-surface/60 text-[11px] uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="px-4 py-2 font-medium">Bundle</th>
-                <th className="px-4 py-2 font-medium">Size</th>
-                <th className="px-4 py-2 font-medium">SHA-256</th>
-                <th className="px-4 py-2 font-medium">Uploaded</th>
+                <Th className="px-4 py-2 font-medium">Bundle</Th>
+                <Th className="px-4 py-2 font-medium">Size</Th>
+                <Th className="px-4 py-2 font-medium">SHA-256</Th>
+                <Th className="px-4 py-2 font-medium">Uploaded</Th>
               </tr>
             </thead>
             <tbody>
