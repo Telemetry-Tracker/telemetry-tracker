@@ -49,7 +49,7 @@ export type RequestErrorContext = {
     routeType: "render" | "route" | "action" | "middleware" | "proxy";
     renderSource?: "react-server-components" | "react-server-components-payload" | "server-rendering";
 };
-export declare const SERVER_SDK_VERSION = "1.3.3";
+export declare const SERVER_SDK_VERSION = "1.3.4";
 export type ServerErrorPayload = {
     app: string;
     message: string;

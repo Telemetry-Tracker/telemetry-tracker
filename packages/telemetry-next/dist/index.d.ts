@@ -19,6 +19,11 @@ export declare class TelemetryErrorBoundary extends React.Component<ErrorBoundar
     componentDidCatch(error: Error): void;
     render(): React.ReactNode;
 }
+/**
+ * Starts the SDK on mount. It keeps running after the provider unmounts: when a render crash
+ * replaces the page, React unmounts the provider before the browser reports the error.
+ * Call `shutdown()` to stop it.
+ */
 export declare function TelemetryProvider({ config, children, }: {
     config: TelemetryNextConfig;
     children: React.ReactNode;

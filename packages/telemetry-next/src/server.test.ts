@@ -106,7 +106,7 @@ describe("serverErrorPayload", () => {
     expect(payload.message).toBe("edge handler failed");
     expect(payload.stack).toContain(".next/server/edge.js");
     expect(payload.context.digest).toBe("EDGE1");
-    expect(payload.sdk_version).toBe("1.3.3");
+    expect(payload.sdk_version).toBe("1.3.4");
   });
 });
 

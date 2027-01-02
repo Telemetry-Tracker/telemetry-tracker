@@ -51,6 +51,14 @@ function TrackPage() {
 }
 ```
 
+On Next.js 15.3 and later, you can call `init` in `instrumentation-client.ts` instead of using the provider. It runs before hydration, so it also reports crashes during the first render, which happen before the provider starts the SDK. See [Minimal setup](https://telemetry-tracker.com/error-tracking/nextjs#setup).
+
+### When tracking stops
+
+From 1.3.4, the SDK keeps running when `TelemetryProvider` unmounts. A render crash that replaces the root layout unmounts the provider before the browser reports the error, and earlier versions dropped it.
+
+If you unmount the provider to stop tracking, for example on some routes or when a user withdraws consent, call `shutdown()` as well.
+
 ### Error boundary
 
 Wrap a section of the tree to report React errors and optionally show a fallback:
@@ -74,6 +82,7 @@ If you don’t pass `fallback`, the boundary renders nothing when it catches an 
 | `trackEvent(name, properties?)` | Send a named event (re-exported from core). |
 | `trackError(error, context?)` | Report an error with optional context. |
 | `screen(name)` | Record a screen/view (re-exported from core). |
+| `shutdown()` | Send queued events, end the session and stop tracking until the next `init`. |
 | `TelemetryProvider({ config, children })` | Client component that calls `init(config)` on mount. |
 | `useTrackPage(pathname)` | Sends `screen(pathname)` when pathname changes (client-only). |
 | `TelemetryErrorBoundary` | Class component that reports errors in `componentDidCatch` and optionally renders a fallback. |

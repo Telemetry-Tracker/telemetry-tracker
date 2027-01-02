@@ -73,6 +73,16 @@ export default function DocsNextJsPage() {
       </p>
       <CodeBlock code={nextProviderSetup} lang="tsx" caption="app/layout.tsx" />
       <CodeBlock code={nextTrackPageView} lang="tsx" caption="app/track-page-view.tsx" />
+      <p>
+        <strong>Next.js 15.3 and later:</strong> call <code>init()</code> in{" "}
+        <code>instrumentation-client.ts</code> instead of using the provider. It runs before
+        hydration, so it also reports crashes during the first render, which happen before the
+        provider starts the SDK. Copy the files from the{" "}
+        <Link href="/error-tracking/nextjs#setup" className="text-brand hover:underline">
+          Next.js error tracking guide
+        </Link>
+        .
+      </p>
 
       <h2>4. Verify your first error</h2>
       <p>

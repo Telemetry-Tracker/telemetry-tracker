@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import { usePathname } from "next/navigation";
-import { TelemetryProvider, useTrackPage } from "@telemetry-tracker/next";
+import { shutdown, TelemetryProvider, useTrackPage } from "@telemetry-tracker/next";
 import {
   getProductTelemetryConfig,
   shouldTrackProductTelemetry,
@@ -22,6 +22,11 @@ export function ProductTelemetry() {
   const pathname = usePathname();
   const config = useMemo(() => getProductTelemetryConfig(), []);
   const shouldTrack = Boolean(config && shouldTrackProductTelemetry(pathname));
+
+  // TelemetryProvider leaves the SDK running when it unmounts, so stop it outside /dashboard.
+  useLayoutEffect(() => {
+    if (!shouldTrack) shutdown();
+  }, [shouldTrack]);
 
   if (!shouldTrack || !config) return null;
 

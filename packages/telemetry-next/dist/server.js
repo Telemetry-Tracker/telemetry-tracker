@@ -53,7 +53,7 @@ const reportedErrors = new WeakSet();
  */
 const digestsThisTurn = new Set();
 let digestTurnEpoch = 0;
-export const SERVER_SDK_VERSION = "1.3.3";
+export const SERVER_SDK_VERSION = "1.3.4";
 function detectRuntime() {
     return typeof globalThis.EdgeRuntime === "string"
         ? "edge"
