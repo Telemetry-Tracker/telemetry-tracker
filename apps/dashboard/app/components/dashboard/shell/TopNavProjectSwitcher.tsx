@@ -21,7 +21,7 @@ import { useDashboardNavigation, useDashboardNavLinkProps } from "@/lib/use-dash
 import { cn } from "@/lib/utils";
 import { DashboardPopover, ShellKbd } from "./DashboardPopover";
 import { NavPickerSection } from "./NavPickerSection";
-import { ProjectStatusDot } from "./ProjectStatusDot";
+import { ProjectStatusDot, projectStatusLabel } from "./ProjectStatusDot";
 import { NavPickerTrigger } from "./shell-primitives";
 import {
   ORGANIZATION_SETTINGS_NEW_PROJECT_URL,
@@ -166,7 +166,7 @@ export function TopNavProjectSwitcher({
           onClick={toggle}
           disabled={pending}
           aria-expanded={isOpen}
-          aria-label={`Project: ${all ? "All projects" : displayName}${workspaceName ? ` · ${workspaceName}` : ""}`}
+          aria-label={`Project: ${all ? "All projects" : displayName}${workspaceName ? ` · ${workspaceName}` : ""}${all ? "" : `, ${projectStatusLabel(currentSummary.status)}`}`}
           className={triggerClassName}
         >
           {all ? <Layers aria-hidden className="size-3 shrink-0" /> : <ProjectStatusDot status={currentSummary.status} />}
@@ -255,8 +255,8 @@ export function TopNavProjectSwitcher({
             ) : null}
 
             {sections.pinned.length === 0 &&
-            sections.recent.length === 0 &&
-            sections.all.length === 0 ? (
+              sections.recent.length === 0 &&
+              sections.all.length === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-muted-foreground">
                 No projects match.
               </p>
